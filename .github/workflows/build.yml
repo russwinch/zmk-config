@@ -10,7 +10,8 @@ jobs:
   # fast-forwarded to the branch) isn't built again: its release is promoted
   # to main's (no longer a prerelease, the latest, titled as main's), so a
   # change takes one release, and the firmware tried is main's byte for byte.
-  # Anything else builds as before.
+  # Commits on top that only redraw pictures (docs/, keymap-drawer/) don't
+  # count. Anything else builds as before.
   promote:
     runs-on: ubuntu-latest
     permissions:
@@ -24,16 +25,25 @@ jobs:
       - id: promote
         if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch
         run: |
+          # back past commits that only touch docs/ or keymap-drawer/ (the
+          # "Draw screens"/"Draw keymap" workflows' redrawn pictures, whose
+          # pushes build nothing): the firmware is the commit's beneath them
+          sha="$GITHUB_SHA"
+          for _ in 1 2 3 4 5; do
+            other="$(gh api "repos/$GH_REPO/commits/$sha" --jq '[.files[].filename | select(test("^(docs|keymap-drawer)/") | not)] | length')"
+            [ "$other" = 0 ] || break
+            sha="$(gh api "repos/$GH_REPO/commits/$sha" --jq '.parents[0].sha')"
+          done
           tag="$(gh api "repos/$GH_REPO/releases?per_page=50" \
-            --jq "[.[] | select(.target_commitish == \"$GITHUB_SHA\" and (.draft | not))][0].tag_name // empty")"
+            --jq "[.[] | select(.target_commitish == \"$sha\" and (.draft | not))][0].tag_name // empty")"
           if [ -z "$tag" ]; then
-            echo "No release of $GITHUB_SHA yet: building it."
+            echo "No release of $sha yet: building $GITHUB_SHA."
             exit 0
           fi
-          subject="$(gh api "repos/$GH_REPO/commits?sha=$GITHUB_SHA&per_page=20" \
+          subject="$(gh api "repos/$GH_REPO/commits?sha=$sha&per_page=20" \
             --jq '[.[] | select(.parents | length == 1)][0].commit.message | split("\n")[0]')"
           gh release edit "$tag" --prerelease=false --latest --title "$GITHUB_REF_NAME · $subject" \
-            --notes "Built from $GITHUB_SHA; now on $GITHUB_REF_NAME."
+            --notes "Built from $sha; now on $GITHUB_REF_NAME at $GITHUB_SHA."
           echo "Promoted $tag to $GITHUB_REF_NAME's release."
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
