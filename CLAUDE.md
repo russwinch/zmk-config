@@ -185,9 +185,10 @@ user's own computer: a cloud session can't see USB drives.
   Its look is comic shading: each material's five bands are tones, darkest
   first, and a face is dithered between two of them by how lit it is
   (`show_dither`, `FILL_DITHER`, a 4x4 Bayer pattern written a word at a
-  time); an ink line round each solid but none inside it (`LOOK_INK`); the
-  comic dots are `board_dot`'s (the burst round pressed keys, `board_glow`)
-  and `board_backdrop`'s. The dongle's screen shows the whole board from
+  time); an ink line round each solid but none inside it. A shortcut's
+  impact is one of `BOARD_IMPACT_*`, picked at random: ink on paper and
+  screentone (`board_impact_draw`), or halftone dots and speed lines over
+  the board as it is (`board_burst`). The key glow and streaks stay plain. The dongle's screen shows the whole board from
   the wide shot, drawn again every fourth frame at 56x48, from higher than
   the wide shot (`board_thumb`, through `draw_w`/`draw_h`) and mapped on
   ray by ray (`FILL_PICTURE`). The backdrop is drawn after the solids, only

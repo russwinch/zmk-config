@@ -3643,8 +3643,8 @@ static void showroom_frame(uint8_t *fb, const struct fx_input *in) {
  * face dithered through tones of its colour by how lit it is, a thin ink
  * line round each solid, on a flat backdrop with dots along the horizon. While you type, the camera
  * cuts from key to key, closer and quicker the faster you go, drifting and
- * tilting within each shot, the pressed keys lit with a burst of dots round
- * them and dithered ink speed lines on a fast move. A shortcut (a key with Ctrl, Alt or
+ * tilting within each shot, the pressed keys glowing and the edges
+ * streaking on a fast move. A shortcut (a key with Ctrl, Alt or
  * Cmd) gets an impact frame on its key; then its keys over the picture, with a count if they come one
  * after another. When you stop, it slows at once and pulls back to the
  * whole board, panning slowly.
@@ -3652,24 +3652,28 @@ static void showroom_frame(uint8_t *fb, const struct fx_input *in) {
  * A shortcut gets an impact frame: for a third of a second the picture
  * turns, a fifteenth of a second each, from an ink drawing on paper with
  * speed lines to screentone (dots, bigger nearer the key, and lines
- * across) and back.
+ * across) and back; or else (each shortcut picks one) the board stays as
+ * it is while halftone dots burst out from the key on the backdrop and
+ * ink speed lines rush in.
  *
  * It is in the theme's colours (board_colors). The palette is Showroom's
  * (so its fills draw as they are), coloured differently, and these after it.
  */
 #define BOARD_EDGE (SHOW_CAPTION + SHOW_CAPTION_N) /* each material's edge: SHOW_MATS of them */
 #define BOARD_CREASE (BOARD_EDGE + SHOW_MATS)       /* and where two of its faces meet, dimmer */
-#define BOARD_GLOW (BOARD_CREASE + SHOW_MATS)       /* the dots round a pressed key */
-#define BOARD_DARK (BOARD_GLOW + 1)    /* the impact frames': ink, */
+#define BOARD_GLOW (BOARD_CREASE + SHOW_MATS)       /* round a glowing key: 2, nearest first */
+#define BOARD_TRAIL (BOARD_GLOW + 2)                /* streaking behind the edges: BOARD_TRAILS, brightest first */
+#define BOARD_TRAILS 4
+#define BOARD_DARK (BOARD_TRAIL + BOARD_TRAILS) /* the impact frames': ink, */
 #define BOARD_LIGHT (BOARD_DARK + 1)   /* paper, */
 #define BOARD_BRIGHT (BOARD_LIGHT + 1) /* lines on the screentone, */
 #define BOARD_TONE (BOARD_BRIGHT + 1)  /* its dots and the keys pressed, */
 #define BOARD_SHADE (BOARD_TONE + 1)   /* and its shading */
-#define BOARD_INK (BOARD_SHADE + 1)    /* the lines, thickened, and the speed lines */
+#define BOARD_INK (BOARD_SHADE + 1)    /* the lines, and the halftone impact's speed lines */
 #define BOARD_FLOOR (BOARD_INK + 1)    /* the backdrop: the floor, */
 #define BOARD_SKY (BOARD_FLOOR + 1)    /* the sky */
 #define BOARD_SKY_DOT (BOARD_SKY + 1)  /* and the dots along the horizon */
-#define BOARD_RING (BOARD_SKY_DOT + 1) /* board_glow's rings, while it works: BOARD_RINGS for each of RING_ON's */
+#define BOARD_BURST (BOARD_SKY_DOT + 1) /* the halftone impact's dots */
 
 #define BOARD_CALM 24.0f    /* 30ths of a second without a key before it pulls back */
 #define BOARD_IMPACT 10.0f  /* the impact frame's length, 30ths of a second */
@@ -3687,6 +3691,8 @@ static float board_quiet;  /* 30ths of a second since a key */
 static float board_shot;   /* left of this shot */
 static float board_pan;    /* the pulled-back view's pan, radians */
 static float board_impact; /* into the impact frame, or < 0 */
+static uint8_t board_impact_style; /* which: BOARD_IMPACT_* */
+enum { BOARD_IMPACT_INK, BOARD_IMPACT_HALFTONE, BOARD_IMPACT_STYLES };
 static float board_shown;  /* left of the shortcut showing */
 static float board_since;  /* since the last shortcut */
 static uint8_t board_count; /* shortcuts one after another */
@@ -3814,7 +3820,12 @@ static void board_colors(uint16_t *palette) {
         palette[BOARD_CREASE + m] = color565(hot ? mix(base, e, 200) : ink);
     }
     palette[SHOW_PICTURE] = color565(mix(base, t->label, 120));
-    palette[BOARD_GLOW] = color565(light ? t->layer : mix(t->layer, t->bright, 70));
+    palette[BOARD_GLOW] = color565(mix(base, t->layer, 150));
+    palette[BOARD_GLOW + 1] = color565(mix(base, t->layer, 70));
+    for (int i = 0; i < BOARD_TRAILS; i++) {
+        palette[BOARD_TRAIL + i] = color565(mix(base, t->label, 170 - i * 40));
+    }
+    palette[BOARD_BURST] = color565(light ? t->layer : mix(t->layer, t->bright, 70));
     const struct color paper = light ? t->bg : mix(t->text, t->bright, 128);
     palette[BOARD_DARK] = color565(light ? t->text : black);
     palette[BOARD_LIGHT] = color565(paper);
@@ -3901,19 +3912,14 @@ static inline bool board_hot_at(uint8_t c) {
 
 /* What each colour is to the edges and the glow (board_looks): */
 #define LOOK_HOT 1   /* a glowing key's (board_hot_at) */
-#define LOOK_CASE 2  /* the case's or the cover's, which the glow's dots show on */
-#define LOOK_INK 4   /* a line in ink (an edge or crease, but not round a pressed key) */
+#define LOOK_CASE 2 /* the case's or the cover's, which the glow shows on */
 static uint8_t board_look[256];
 static uint8_t board_mat_of[256]; /* board_mat's, looked up */
 
 static void board_looks(void) {
     for (int c = 0; c < 256; c++) {
-        const bool line = (c >= BOARD_EDGE && c < BOARD_GLOW && (c - BOARD_EDGE) % SHOW_MATS < MAT_HOT) ||
-                          (c >= BOARD_EDGE && c < BOARD_GLOW && (c - BOARD_EDGE) % SHOW_MATS >= MAT_AWAY) ||
-                          c == BOARD_INK;
         board_look[c] = (board_hot_at((uint8_t)c) ? LOOK_HOT : 0) |
-                        (c >= SHOW_MAT && c < SHOW_MAT + 2 * SHOW_BANDS ? LOOK_CASE : 0) |
-                        (line ? LOOK_INK : 0);
+                        (c >= SHOW_MAT && c < SHOW_MAT + 2 * SHOW_BANDS ? LOOK_CASE : 0);
         board_mat_of[c] = board_mat((uint8_t)c);
     }
 }
@@ -3983,94 +3989,83 @@ static void board_edges_draw(uint8_t *fb) {
     }
 }
 
-/* Whether (x, y) is a dot of the comic shading `level` pixels out from a
- * pressed key, 0 nearest: on a 3 by 3 grid, two by two near, then one,
- * then every other one. */
-static inline bool board_dot(int x, int y, int level) {
-    const int cx = (x + (y / 3 & 1)) % 3, cy = y % 3;
-    return level < 2 ? cx < 2 && cy < 2 : level < 4 ? !cx && !cy : !cx && !cy && !((x / 3 + y / 3) & 1);
-}
-
-/* A pressed key: a burst of dots
- * round it, smaller further out, on the backdrop, the case, the cover and
- * the ink lines (so it reaches past the key's own).
- * The burst grows a ring a pass, then each ring's pixels are dots or go
- * back to what they were: which that was is kept in the ring's colour,
- * BOARD_RING + its distance + BOARD_RINGS times what it is over (RING_ON). */
-#define BOARD_RINGS 6
-enum { RING_BACKDROP, RING_SHADE, RING_CASE, RING_COVER, RING_INK, RING_ON };
+/* The glow round a pressed key: on the backdrop and the case beside it,
+ * two pixels out from where the glowing keys are. */
 static void board_glow(uint8_t *fb) {
     if (hot_x1 < hot_x0) {
         return;
     }
-    const int y0 = hot_y0 > BOARD_RINGS ? hot_y0 - BOARD_RINGS : 0;
-    const int y1 = hot_y1 + BOARD_RINGS < FX_H ? hot_y1 + BOARD_RINGS : FX_H - 1;
-    for (int pass = 0; pass < BOARD_RINGS; pass++) {
-        /* only as far out as this pass reaches */
-        const int from = hot_x0 - 1 - pass > 0 ? hot_x0 - 1 - pass : 0;
-        const int to = hot_x1 + 1 + pass < FX_W - 1 ? hot_x1 + 1 + pass : FX_W - 1;
+    for (int pass = 0; pass < 2; pass++) {
+        const uint8_t to = (uint8_t)(BOARD_GLOW + pass);
+        const int x0 = hot_x0 > 1 + pass ? hot_x0 - 1 - pass : 0, y0 = hot_y0 > 1 + pass ? hot_y0 - 1 - pass : 0;
+        const int x1 = hot_x1 + 1 + pass < FX_W ? hot_x1 + 1 + pass : FX_W - 1;
+        const int y1 = hot_y1 + 1 + pass < FX_H ? hot_y1 + 1 + pass : FX_H - 1;
         for (int y = y0; y <= y1; y++) {
-            for (int x = from; x <= to; x++) {
+            for (int x = x0; x <= x1; x++) {
                 const int i = y * FX_W + x;
                 const uint8_t c = fb[i];
-                if ((canvas[i] && !(board_look[c] & (LOOK_CASE | LOOK_INK))) ||
-                    (c >= BOARD_RING && c < BOARD_RING + BOARD_RINGS * RING_ON)) {
+                if ((canvas[i] && !(board_look[c] & LOOK_CASE)) || c == BOARD_GLOW) {
                     continue;
                 }
-#define BOARD_NEAR(j)                                                                                              \
-    (pass ? fb[j] >= BOARD_RING && fb[j] < BOARD_RING + BOARD_RINGS * RING_ON &&                                   \
-                (fb[j] - BOARD_RING) % BOARD_RINGS == pass - 1                                                     \
-          : (board_look[fb[j]] & LOOK_HOT) != 0)
+#define BOARD_NEAR(j) (pass ? fb[j] == BOARD_GLOW : (board_look[fb[j]] & LOOK_HOT))
                 if ((x > 0 && BOARD_NEAR(i - 1)) || (x < FX_W - 1 && BOARD_NEAR(i + 1)) ||
                     (y > 0 && BOARD_NEAR(i - FX_W)) || (y < FX_H - 1 && BOARD_NEAR(i + FX_W))) {
-                    const int band = (c - SHOW_MAT) % SHOW_BANDS;
-                    const int on = !canvas[i]          ? RING_BACKDROP
-                                   : c == BOARD_INK || (board_look[c] & LOOK_INK) ? RING_INK
-                                   : band <= 1         ? RING_SHADE
-                                   : c < SHOW_MAT + SHOW_BANDS ? RING_CASE
-                                                               : RING_COVER;
-                    fb[i] = (uint8_t)(BOARD_RING + pass + BOARD_RINGS * on);
+                    fb[i] = to;
                 }
 #undef BOARD_NEAR
             }
         }
     }
-    const int x0 = hot_x0 > BOARD_RINGS ? hot_x0 - BOARD_RINGS : 0;
-    const int x1 = hot_x1 + BOARD_RINGS < FX_W ? hot_x1 + BOARD_RINGS : FX_W - 1;
-    static const uint8_t was[RING_ON] = {0, SHOW_MAT + MAT_CASE * SHOW_BANDS + 1, SHOW_MAT + MAT_CASE * SHOW_BANDS + 3,
-                                         SHOW_MAT + MAT_COVER * SHOW_BANDS + 3, BOARD_INK};
-    for (int y = y0; y <= y1; y++) {
-        float rise, step;
-        board_rise(y, &rise, &step);
-        rise += step * x0;
-        for (int x = x0; x <= x1; x++, rise += step) {
-            const int i = y * FX_W + x, k = fb[i] - BOARD_RING;
-            if (k < 0 || k >= BOARD_RINGS * RING_ON) {
-                continue;
-            }
-            const int on = k / BOARD_RINGS;
-            fb[i] = board_dot(x, y, k % BOARD_RINGS) ? BOARD_GLOW
-                    : on == RING_BACKDROP           ? board_backdrop(x, y, rise)
-                                                    : was[on];
-        }
-    }
 }
 
-/* Speed lines behind the ink lines, `length` pixels the way the picture is
- * moving from (`way` 1: they trail to the right), on the backdrop: in ink,
- * dithered thinner further from the line. */
+/* Streaks behind the edges, `length` pixels the way the picture is moving
+ * from (`way` 1: they trail to the right), on the backdrop. */
 static void board_trails(uint8_t *fb, int length, int way) {
     for (int y = 0; y < FX_H; y++) {
         int left = 0;
         for (int k = 0; k < FX_W; k++) {
             const int x = way > 0 ? k : FX_W - 1 - k, i = y * FX_W + x;
-            if (board_look[fb[i]] & LOOK_INK) {
+            const uint8_t c = fb[i];
+            if (c >= BOARD_EDGE && c < BOARD_EDGE + SHOW_MATS) {
                 left = length;
             } else if (left > 0) {
-                if (!canvas[i] && bayer4[y & 3][x & 3] * length < left * 16) {
-                    fb[i] = BOARD_INK;
+                if (!canvas[i]) {
+                    const int level = (length - left) * BOARD_TRAILS / length;
+                    fb[i] = (uint8_t)(BOARD_TRAIL + level);
                 }
                 left--;
+            }
+        }
+    }
+}
+
+/* The halftone impact, `t` 30ths of a second in, on (cx, cy): the board as
+ * it is, and round it on the backdrop Ben-Day dots bursting out from the
+ * key, biggest nearest, with ink speed lines rushing in. */
+static void board_burst(uint8_t *fb, float cx, float cy, float t) {
+    const float reach = 70 + t * 24, seed = (float)board_flicker;
+    for (int y = 0; y < FX_H; y++) {
+        for (int x = 0; x < FX_W; x++) {
+            const int i = y * FX_W + x;
+            if (canvas[i]) {
+                continue;
+            }
+            const float dx = x + 0.5f - cx, dy = y + 0.5f - cy, ax = fabsf(dx), ay = fabsf(dy);
+            const float d = ax > ay ? ax + 0.4f * ay : ay + 0.4f * ax; /* near enough the distance */
+            /* the lines: by direction, a cheap angle round the key (0 to 4), every so many */
+            const float turn = ax + ay > 0 ? (dy >= 0 ? (dx >= 0 ? dy / (ax + ay) : 2 - dy / (ax + ay))
+                                                     : (dx < 0 ? 2 - dy / (ax + ay) : 4 + dy / (ax + ay)))
+                                           : 0;
+            const uint32_t h = hash((int)(turn * 24), (int)seed);
+            if (d > 16 && h % 3 == 0 && d > 16 + (h >> 8) % 30) {
+                fb[i] = BOARD_INK;
+                continue;
+            }
+            /* a dot in each 4 by 4 (every other row half a cell along), shrinking outward */
+            const float r = 2.2f * (1 - d / reach);
+            const float ox = (float)((x + ((y >> 2) & 1) * 2) & 3) - 1.5f, oy = (float)(y & 3) - 1.5f;
+            if (r > 0 && ox * ox + oy * oy < r * r) {
+                fb[i] = BOARD_BURST;
             }
         }
     }
@@ -4207,6 +4202,7 @@ static void board_frame(uint8_t *fb, const struct fx_input *in) {
         board_count = board_since < BOARD_STREAK ? board_count + 1 : 1;
         board_since = 0;
         board_impact = 0;
+        board_impact_style = (uint8_t)(rnd() % BOARD_IMPACT_STYLES);
         board_shown = BOARD_SHOWN;
         static const char mod_glyph[4] = {FX_GLYPH_CTRL, FX_GLYPH_ALT, FX_GLYPH_SHIFT, FX_GLYPH_GUI};
         static const uint8_t mod_bit[4] = {0x11, 0x44, 0x22, 0x88}; /* HID bits, left and right */
@@ -4265,11 +4261,13 @@ static void board_frame(uint8_t *fb, const struct fx_input *in) {
     show_half(fb, in, cam.pos[0] > 0 ? -1 : 1);
 
     const bool impact = board_impact >= 0 && board_impact < BOARD_IMPACT;
-    if (!impact) {
-        board_floor(fb); /* round the solids: the impact frame draws its own */
+    /* the ink-on-paper impact draws its own; the halftone one draws over the board as it is */
+    const bool ink_impact = impact && board_impact_style == BOARD_IMPACT_INK;
+    if (!ink_impact) {
+        board_floor(fb);
     }
     stage("FLR");
-    if (impact) {
+    if (ink_impact) {
         float at[3], c[3];
         board_key_at(board_aim, at);
         to_cam(at, c);
@@ -4279,12 +4277,23 @@ static void board_frame(uint8_t *fb, const struct fx_input *in) {
         board_impact_draw(fb, cx, cy, (int)(board_impact / 2) % 2 == 0);
         board_impact += s;
     } else {
-        board_impact = -1;
         board_edges_draw(fb);
         board_glow(fb);
-        const float swing = fabsf(board_drift.yaw);
-        if (board_quiet <= BOARD_CALM && swing > 0.8f) {
-            board_trails(fb, (int)clampf(swing * 3, 2, 8), board_drift.yaw > 0 ? 1 : -1);
+        if (impact) {
+            float at[3], c[3];
+            board_key_at(board_aim, at);
+            to_cam(at, c);
+            const float cx = c[2] > 1 ? FX_W / 2 + cam.focal * c[0] / c[2] : FX_W / 2;
+            const float cy = c[2] > 1 ? FX_H / 2 - cam.focal * c[1] / c[2] : FX_H / 2;
+            board_flicker++;
+            board_burst(fb, cx, cy, board_impact);
+            board_impact += s;
+        } else {
+            board_impact = -1;
+            const float swing = fabsf(board_drift.yaw);
+            if (board_quiet <= BOARD_CALM && swing > 0.8f) {
+                board_trails(fb, (int)clampf(swing * 3, 2, 8), board_drift.yaw > 0 ? 1 : -1);
+            }
         }
     }
     if (board_shown > 0) {
