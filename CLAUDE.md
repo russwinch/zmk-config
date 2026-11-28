@@ -9,6 +9,9 @@
   (`git push origin <branch>:main`). Don't force-push `main`.
 - If `main` has moved on, rebase the branch onto it first and wait for the
   build again.
+- `main` doesn't build a commit a branch has already released: the build
+  workflow's `promote` job makes that release `main`'s (not a prerelease, the
+  latest). So the build to name after merging is the branch's, not a new one.
 
 ## Commits
 

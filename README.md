@@ -71,7 +71,9 @@ hour idle.
 ## Flashing
 
 Every push builds all firmware and publishes a release, `build-<run number>`
-(branches other than `main` are prereleases). Each has `firmware.zip`, each
+(branches other than `main` are prereleases). When `main` catches up with a
+branch's build, that release becomes `main`'s instead of building it again
+(so the numbers skip one). Each has `firmware.zip`, each
 `.uf2` on its own, and a still of each dongle screen (`screen-<n>_<name>.png`, and
 `screen-<n>_<name>_<board>.png` for those that draw the board).
 
