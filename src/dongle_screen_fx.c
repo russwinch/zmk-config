@@ -1508,8 +1508,9 @@ static void frame_cb(struct k_work *work) {
         schedule_frame(DEBUG_FRAME_MS);
         return;
     }
-    /* always leave the queue a moment for LVGL's own tick and the backlight */
-    schedule_frame(took + 5 < FRAME_MS ? FRAME_MS - took : 5);
+    /* always leave the queue a moment for LVGL's own tick and the backlight:
+     * anything waiting on it runs first, so a millisecond is enough */
+    schedule_frame(took + 1 < FRAME_MS ? FRAME_MS - took : 1);
 }
 
 /* The animation itself is set up by the first frame, once LVGL is done. */
