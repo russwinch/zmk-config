@@ -76,10 +76,25 @@ dongle's numbers on the PC, best first:
 | 384 | 7 | 80 ms (SCR 15, solids 30, FLR 28, EDG 8) | 50 ms after it (CPU 13, SPI 37) | wide shot |
 | 399 | 12-13 | 68-73 ms (SCR 5, DGL 2, CAS 8, SHD 4, KEY 16-20, FLR 17-27, EDG 5-14) | 40 ms (CPU 5, SPI 35) while the next frame is drawn | ~7 ms more between frames |
 | 412 | 10-14 | 64-94 ms (SCR 6-10, DGL 1-2, CAS 9-11, SHD 3-7, KEY 16-23, FLR 20-28, EDG 5-19) | 49-54 ms (CPU 14-17, SPI 34-37), WAIT 0 | inked look, desk shadows, the swirling floor drawn under everything |
+| 413 | 16 wide, 10-12 close | 54 ms wide (SCR 7, DGL 2, CAS 9, SHD 4, KEY 17, FLR 9, EDG 5); 73-90 ms close (SCR 8, DGL 2-12, CAS 10-14, SHD 6-9, KEY 23-27, FLR 11-13, EDG 15-20) | 34-53 ms (CPU 10-16, SPI 24-37), WAIT 0 | the floor drawn after the solids |
 
 `SEND`'s CPU part grew from 5 ms to ~15 with Scale2x (since 399). It runs on
 the sending thread while the next frame is drawn, but it is CPU the drawing
 doesn't get: with WAIT at 0 the frame rate is set by drawing plus that.
+Close-ups are the slowest: big faces, the case filled under the keys, and
+outlines everywhere. The dongle's own screen (SCR) is ~30 ms in one frame of
+four, shown averaged.
+
+Counting instructions in the preview ranks where the work is well enough,
+as long as a change does less work rather than the same work differently
+(the fixed-point floor below): build `tools/fx_preview` with
+`-O2 -g -fno-inline`, run Board (`3 300 15`) under
+`valgrind --tool=callgrind`, and read `callgrind_annotate --inclusive=yes`.
+At 413 Board's frames took 538M instructions in all: the solids 243M (keys
+135M, cases 59M), Scale2x 134M, edges 78M, floor 69M, desk shadows 52M,
+glow 43M, the dongle's screen 36M. To check a change leaves every pixel as
+it was, hash the preview's raw output for Board and Showroom on each board
+(`FX_PREVIEW_BOARD`), 300 frames each, before and after.
 
 ## What helped (biggest first)
 
@@ -118,6 +133,24 @@ doesn't get: with WAIT at 0 the frame rate is set by drawing plus that.
 - **1 ms between frames instead of 5.** Work already waiting on the display
   queue runs first anyway.
 
+- **The round after 413** (every pixel the same; Board 538M to 443M
+  instructions in the preview, Scale2x 134M to 124M; measure on the dongle):
+  - Scale2x: four pixels at a time where the rows above and below are the
+    same (a flat face), one palette lookup when the four are one colour,
+    and a pixel's two quarters on a row stored as one word.
+  - A face's rows only look at the edges that span them (sorted by their
+    tops) instead of every edge, and a face wholly off the picture's sides
+    returns at once. Fills 235M to 159M.
+  - A part (key, dial, roller) wholly off the picture is skipped before
+    anything is worked out for it (a ball round it against the picture's
+    sides). It still takes its solid numbers, so the edges come out the same.
+  - The shadow of a half's foot was never seen (the case is over it), so
+    only the keycaps' reach is shaded on the desk, and that skips four
+    pixels under solids at a time. Desk shadows 52M to 18M.
+  - The glow only looks at rows next to a glowing key's (a bit per row from
+    the edges pass), not the whole box round all of them. 43M to 33M.
+  - A shadow on the case finds the tone without a `%` per pixel.
+
 ## What didn't, and what broke
 
 - **Fixed-point floor (build 395)**: twice as slow on the dongle (FLR 35-50
@@ -154,14 +187,16 @@ doesn't get: with WAIT at 0 the frame rate is set by drawing plus that.
 
 Clear ones as of build 412-413, most likely gain first:
 
-- **Scale2x off the sending thread's CPU** (`SEND` CPU ~15 ms, was 5):
-  it competes with drawing. Doubling only the bands that changed, or a
-  cheaper doubling on fast camera moves, would give most of it back.
-- **Desk shadows** (part of `FLR`): each half's outline is filled twice
-  (its foot, and lifted by the keycaps' height), every row testing every
-  edge. One hull of both, or an edge list sorted by y once per polygon,
-  would roughly halve it.
-- **`KEY` (16-23 ms)**: see the culling and level-of-detail ideas below.
+- **Scale2x** (`SEND` CPU ~15 ms at 413, was 5): quicker on flat faces
+  since the round after 413, but about half the pixels (the dithered
+  floor) still go one at a time. Measure what is left.
+- **`EDG` (15-20 ms on close-ups at 413)**: what is left in the edges is
+  the per-pixel test at outlines (small keys have a lot of outline); then
+  the glow and the streaks.
+- **The dongle's screen's hitch**: ~30 ms in one frame of four. Drawing a
+  quarter of it each frame (by rows, into `show_thumb`) would even that
+  out, though the picture on it would tear a little.
+- **`KEY` (16-27 ms)**: see the level-of-detail idea below.
 - **The swirl every other frame**: it moves slowly, so its ~300 points
   could be worked out on alternate frames (the per-pixel fill still runs
   each frame, as the solids move over it).
@@ -169,8 +204,6 @@ Clear ones as of build 412-413, most likely gain first:
 
 At build 399 each was judged to be worth under 1 fps on its own.
 
-- `KEY` (16-20 ms) is now the biggest stage. Cull keys facing away, or
-  draw each key's top and sides with fewer points.
 - `FLR` (20-28 ms at build 412, the floor and the desk shadows on it):
   build 412's swirling floor was drawn over the whole picture before the
   solids, a pixel at a time (~17 instructions a pixel). Build 413 draws it
@@ -193,15 +226,12 @@ At build 399 each was judged to be worth under 1 fps on its own.
   - Level of detail by size on screen. A key under ~8 px across could be
     its top face plus one darker side, not a full cap, and lose its
     shadow. Most keys in the wide shot qualify.
-  - Skip whole parts off screen. On close-ups most keys are outside the
-    frame but are still projected and clipped corner by corner. One
-    bounding-box check per part would skip them.
   - A cheaper backdrop than the grid floor (17-27 ms): worked out once per
     row, sparse points (stars), or glyphs. The styles pass may do this
     anyway.
-  - Already in: back faces skipped (`show_face`), the floor in perspective
-    every 8 px, the dongle's screen as a smaller, sparser copy every
-    fourth frame, edges skipping flat runs.
+  - Already in: back faces skipped (`show_face`), parts off the picture
+    skipped, the floor in perspective every 8 px, the dongle's screen as a
+    smaller, sparser copy every fourth frame, edges skipping flat runs.
 - The SPI wait (~35 ms) is the floor for a full-screen change. Past that,
   only sending less helps: smaller changed areas, or fewer bands sent when
   the camera moves slowly.

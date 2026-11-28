@@ -2604,6 +2604,9 @@ static inline int floor_int(float v) {
     return i - ((float)i > v);
 }
 
+/* Whether a word of four canvas or frame bytes has a 0 in it. */
+#define HAS_ZERO_BYTE(w) (((w) - 0x01010101u) & ~(w) & 0x80808080u)
+
 /* Fill the face whose points, in the camera's space, are `pts`: in `color`,
  * marking the canvas with show_id; or as `mode` says. */
 static void show_fill(uint8_t *fb, float (*pts)[3], int n, uint8_t color, uint8_t mode, uint8_t from_id) {
@@ -2614,7 +2617,10 @@ static void show_fill(uint8_t *fb, float (*pts)[3], int n, uint8_t color, uint8_
         const float *a = pts[i], *b = pts[(i + 1) % n];
         const bool in_a = a[2] >= SHOW_NEAR, in_b = b[2] >= SHOW_NEAR;
         if (in_a && m < SHOW_PTS + 4) {
-            memcpy(clipped[m++], a, sizeof(clipped[0]));
+            clipped[m][0] = a[0];
+            clipped[m][1] = a[1];
+            clipped[m][2] = a[2];
+            m++;
         }
         if (in_a != in_b && m < SHOW_PTS + 4) {
             const float k = (SHOW_NEAR - a[2]) / (b[2] - a[2]);
@@ -2627,30 +2633,62 @@ static void show_fill(uint8_t *fb, float (*pts)[3], int n, uint8_t color, uint8_
     if (m < 3) {
         return;
     }
-    float top = draw_h, bottom = -1;
+    float top = draw_h, bottom = -1, left = draw_w, right = -1;
     for (int i = 0; i < m; i++) {
         const float per_z = cam.focal / clipped[i][2];
         xy[i][0] = draw_w * 0.5f + clipped[i][0] * per_z;
         xy[i][1] = draw_h * 0.5f - clipped[i][1] * per_z;
         top = xy[i][1] < top ? xy[i][1] : top;
         bottom = xy[i][1] > bottom ? xy[i][1] : bottom;
+        left = xy[i][0] < left ? xy[i][0] : left;
+        right = xy[i][0] > right ? xy[i][0] : right;
     }
-    /* each edge's x across a row down it, once, not on every row it crosses */
+    if (right <= 0 || left >= draw_w) {
+        return; /* off the picture's side: no row would have a pixel */
+    }
+    /* each edge's x across a row down it, once, not on every row it crosses;
+     * and the edges in the order their tops come, so each row only looks at
+     * those it is between the top and bottom of (live). On the stack: the
+     * Waterfowl dongle has no RAM to spare, and the display thread's stack
+     * has a few KB */
     static float slope[SHOW_PTS + 4];
+    float low[SHOW_PTS + 4], high[SHOW_PTS + 4];
+    uint8_t by_top[SHOW_PTS + 4], live[SHOW_PTS + 4];
     xy[m][0] = xy[0][0];
     xy[m][1] = xy[0][1];
+    int edges = 0;
     for (int i = 0; i < m; i++) {
-        const float dy = xy[i + 1][1] - xy[i][1];
+        const float y0 = xy[i][1], y1 = xy[i + 1][1], dy = y1 - y0;
         slope[i] = dy != 0 ? (xy[i + 1][0] - xy[i][0]) / dy : 0;
+        if (dy == 0) {
+            continue; /* level: never crossed */
+        }
+        low[i] = y0 < y1 ? y0 : y1;
+        high[i] = y0 < y1 ? y1 : y0;
+        int j = edges++;
+        for (; j > 0 && low[by_top[j - 1]] > low[i]; j--) {
+            by_top[j] = by_top[j - 1];
+        }
+        by_top[j] = (uint8_t)i;
     }
+    int next = 0, n_live = 0;
     const uint8_t glint = color + (BAND_GLINT - (color - SHOW_MAT) % SHOW_BANDS);
     for (int y = top < 0 ? 0 : (int)top; y < draw_h && y <= (int)bottom; y++) {
         const float yc = y + 0.5f;
+        /* crossed when low <= yc < high, as (a <= yc) != (b <= yc) is */
+        for (; next < edges && low[by_top[next]] <= yc; next++) {
+            live[n_live++] = by_top[next];
+        }
         float xs[32];
         int k = 0;
-        for (int i = 0; i < m && k < 32; i++) {
-            const float *a = xy[i], *b = xy[i + 1];
-            if ((a[1] <= yc) != (b[1] <= yc)) {
+        for (int l = 0; l < n_live; l++) {
+            const int i = live[l];
+            if (high[i] <= yc) {
+                live[l--] = live[--n_live];
+                continue;
+            }
+            if (k < 32) {
+                const float *a = xy[i];
                 const float x = a[0] + (yc - a[1]) * slope[i];
                 int j = k++;
                 for (; j > 0 && xs[j - 1] > x; j--) {
@@ -2670,6 +2708,10 @@ static void show_fill(uint8_t *fb, float (*pts)[3], int n, uint8_t color, uint8_
             switch (mode) {
             case FILL_FLOOR_SHADOW:
                 for (int x = x0; x <= x1; x++) {
+                    if (!(x & 3) && x + 3 <= x1 && !HAS_ZERO_BYTE(*(const uint32_t *)(ids + x))) {
+                        x += 3; /* four under solids */
+                        continue;
+                    }
                     if (ids[x] == 0 && row[x] >= SHOW_BG && row[x] < SHOW_SHADOWED) {
                         row[x] += SHOW_BG_N;
                     }
@@ -2679,7 +2721,7 @@ static void show_fill(uint8_t *fb, float (*pts)[3], int n, uint8_t color, uint8_
                 for (int x = x0; x <= x1; x++) {
                     if (ids[x] >= from_id && row[x] >= SHOW_MAT && row[x] < SHOW_MAT + 2 * SHOW_BANDS) {
                         /* the case or the cover, in shadow: Board's two tones darker */
-                        const int band = (row[x] - SHOW_MAT) % SHOW_BANDS;
+                        const int band = row[x] - SHOW_MAT - (row[x] >= SHOW_MAT + SHOW_BANDS ? SHOW_BANDS : 0);
                         row[x] -= show_toned ? (band < 2 ? band : 2) : band;
                     }
                 }
@@ -3028,6 +3070,40 @@ static void show_part(uint8_t *fb, const struct fx_input *in, const struct fx_pa
     }
 }
 
+/* Whether all of part `p` is off the picture: a ball round everything
+ * show_part draws for it (keys, dials and rollers stand at most this far
+ * above or below the case's top) is wholly past one of the picture's sides
+ * or behind the near limit. Nothing it would draw could show. */
+static bool show_part_off(const struct fx_part *p) {
+    const float hw = p->w / 2.0f, hh = p->h / 2.0f, roller = 1.75f * hw + SHOW_PRESS;
+    const float high = roller > 44 ? roller : 44;
+    const float r = sqrtf(hw * hw + hh * hh + high * high);
+    float mid[3], c[3];
+    part_point(mid, p, 0, 0, SHOW_PCB);
+    to_cam(mid, c);
+    if (c[2] + r < SHOW_NEAR) {
+        return true;
+    }
+    /* each side's plane through the camera: focal * x against half the width * depth */
+    const float hw2 = draw_w * 0.5f, hh2 = draw_h * 0.5f, f = cam.focal;
+    const float side_x = r * sqrtf(f * f + hw2 * hw2), side_y = r * sqrtf(f * f + hh2 * hh2);
+    return f * c[0] - hw2 * c[2] > side_x || -f * c[0] - hw2 * c[2] > side_x || f * c[1] - hh2 * c[2] > side_y ||
+           -f * c[1] - hh2 * c[2] > side_y;
+}
+
+/* How many solids show_part numbers for part `p` (show_next), so one left
+ * out still takes its numbers and those after it are as they would be. */
+static int show_part_ids(const struct fx_part *p) {
+    switch (p->kind & FX_PART_KIND) {
+    case FX_PART_KEY:
+        return show_stems && draw_w == FX_W ? 2 : 1;
+    case FX_PART_DIAL:
+        return 2;
+    default:
+        return 1;
+    }
+}
+
 /* Half `side` (1 left, -1 right): the case, the cover, then its parts far to near. */
 static void show_half(uint8_t *fb, const struct fx_input *in, int side) {
     show_extrude(fb, shape->outline, shape->n_outline, 0, SHOW_PCB, side, MAT_CASE);
@@ -3087,6 +3163,12 @@ static void show_half(uint8_t *fb, const struct fx_input *in, int side) {
     }
     stage("SHD");
     for (int i = 0; i < n; i++) {
+        if (show_part_off(&parts[i])) {
+            for (int k = show_part_ids(&parts[i]); k > 0; k--) {
+                show_next();
+            }
+            continue;
+        }
         show_part(fb, in, &parts[i], keys[i]);
     }
     stage("KEY");
@@ -3200,7 +3282,8 @@ static void show_desk_shadows(uint8_t *fb) {
     }
     show_shadow(fb, (const float(*)[3])hull, h, FILL_FLOOR_SHADOW, 0);
 
-    /* a half's: its foot, and as far as its keycaps' shadows reach */
+    /* a half's: as far as its keycaps' shadows reach (its foot's own shadow is
+     * always under the case, which covers its foot) */
     const float lift = SHOW_PCB + SHOW_SWITCH + SHOW_CAP * 0.7f;
     for (int side = -1; side <= 1; side += 2) {
         static float outline[SHOW_PTS][3];
@@ -3208,7 +3291,6 @@ static void show_desk_shadows(uint8_t *fb) {
         for (int i = 0; i < n; i++) {
             show_point(outline[i], shape->outline[2 * i], shape->outline[2 * i + 1], 0, side);
         }
-        show_shadow(fb, (const float(*)[3])outline, n, FILL_FLOOR_SHADOW, 0);
         for (int i = 0; i < n; i++) {
             outline[i][0] -= show_light[0] * lift / show_light[2];
             outline[i][1] -= show_light[1] * lift / show_light[2];
@@ -3880,7 +3962,6 @@ static void board_turn_step(void) {
  * dongle's screen, where the swirl would only be noise), one dark tone. The
  * swirl's tones go four pixels to a word, and four pixels the solids cover
  * are skipped. */
-#define HAS_ZERO_BYTE(w) (((w) - 0x01010101u) & ~(w) & 0x80808080u)
 static void board_floor(uint8_t *fb, bool plain) {
     if (plain) {
         for (int y = 0; y < draw_h; y++) {
@@ -3975,6 +4056,17 @@ static void board_looks(void) {
 
 /* Where the glowing keys are, from board_edges_draw: x0 > x1 when none are. */
 static int hot_x0, hot_x1, hot_y0, hot_y1;
+static uint32_t hot_rows[(FX_H + 31) / 32]; /* and which rows they are on */
+
+/* Whether a glowing key is on a row from y0 to y1. */
+static bool board_hot_rows(int y0, int y1) {
+    for (int y = y0 < 0 ? 0 : y0; y <= y1 && y < FX_H; y++) {
+        if (hot_rows[y >> 5] >> (y & 31) & 1) {
+            return true;
+        }
+    }
+    return false;
+}
 
 /* The edges: round each solid (on its pixels next to one drawn before it,
  * as show_ink), and dimmer where two of its faces meet. And where the
@@ -3983,6 +4075,7 @@ static int hot_x0, hot_x1, hot_y0, hot_y1;
 static void board_edges_draw(uint8_t *fb) {
     hot_x0 = hot_y0 = FX_W + FX_H;
     hot_x1 = hot_y1 = -1;
+    memset(hot_rows, 0, sizeof(hot_rows));
     const uint8_t screen_id = show_screen_id;
     for (int y = 0; y < draw_h; y++) {
         uint8_t *const f = fb + y * FX_W;
@@ -4033,6 +4126,7 @@ static void board_edges_draw(uint8_t *fb) {
         if (hot) {
             hot_y0 = y < hot_y0 ? y : hot_y0;
             hot_y1 = y;
+            hot_rows[y >> 5] |= 1u << (y & 31);
         }
     }
 }
@@ -4049,6 +4143,10 @@ static void board_glow(uint8_t *fb) {
         const int x1 = hot_x1 + 1 + pass < FX_W ? hot_x1 + 1 + pass : FX_W - 1;
         const int y1 = hot_y1 + 1 + pass < FX_H ? hot_y1 + 1 + pass : FX_H - 1;
         for (int y = y0; y <= y1; y++) {
+            /* only next to a glowing key's row, and next to those the first pass reached */
+            if (!board_hot_rows(y - 1 - pass, y + 1 + pass)) {
+                continue;
+            }
             for (int x = x0; x <= x1; x++) {
                 const int i = y * FX_W + x;
                 const uint8_t c = fb[i];
