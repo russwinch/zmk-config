@@ -3679,17 +3679,13 @@ static int board_thumb_due; /* frames until the dongle's screen is drawn again, 
 static char board_label[12];
 
 /* the backdrop (board_floor) */
-#define BOARD_SWIRL_N 6                         /* its tones, at SHOW_BG, darkest first; */
-#define BOARD_STATIC (SHOW_BG + BOARD_SWIRL_N)  /* the static's: dim, then bright */
+#define BOARD_SWIRL_N 6 /* its tones, at SHOW_BG, darkest first */
 #define BOARD_CELL 8
 #define BOARD_SWIRL_SIZE 46.0f /* the swirl's features, about, in pixels */
 #define BOARD_TOP ((BOARD_SWIRL_N - 1) * 256 - 8) /* a tone in 256ths, at most (room for rounding) */
 
 static float board_time;    /* seconds */
 static float board_turn[3]; /* where the camera looks: heading (unwrapped), pitch, radians; the last heading */
-static int8_t board_slip_off;  /* a band slipping sideways: by this, */
-static uint8_t board_slip_y, board_slip_rows, board_slip_left; /* which rows, for how many more frames */
-static uint8_t board_lost_y, board_lost_rows, board_lost_left; /* and a band lost to static */
 
 static int direction(float dx, float dy);
 static uint32_t hash(int x, int y);
@@ -3779,17 +3775,12 @@ static void board_colors(uint16_t *palette) {
     const bool light = brightness_of(t->bg) > brightness_of(t->text);
     const struct color black = {0, 0, 0}, base = light ? t->bg : black, ink = light ? t->text : black;
     palette[BOARD_INK] = color565(ink);
-    /* the backdrop (board_floor): the swirl's tones and the static, and each in shadow */
+    /* the backdrop (board_floor): the swirl's tones, and each in shadow */
     static const uint8_t swirl[2][BOARD_SWIRL_N] = {{10, 24, 40, 58, 80, 106}, {12, 24, 36, 50, 64, 80}};
-    struct color back[BOARD_SWIRL_N + 2];
     for (int i = 0; i < BOARD_SWIRL_N; i++) {
-        back[i] = mix(base, t->layer, swirl[light][i]);
-    }
-    back[BOARD_SWIRL_N] = mix(base, light ? t->dim : t->label, light ? 120 : 80);
-    back[BOARD_SWIRL_N + 1] = mix(base, t->text, light ? 170 : 140);
-    for (int i = 0; i < BOARD_SWIRL_N + 2; i++) {
-        palette[SHOW_BG + i] = color565(back[i]);
-        palette[SHOW_SHADOWED + i] = color565(light ? mix(back[i], t->text, 50) : mix(base, back[i], 110));
+        const struct color tone = mix(base, t->layer, swirl[light][i]);
+        palette[SHOW_BG + i] = color565(tone);
+        palette[SHOW_SHADOWED + i] = color565(light ? mix(tone, t->text, 50) : mix(base, tone, 110));
     }
     /* each material lit; a pressed key's own colour; a half not connected: red, grey or green */
     const struct color own[MAT_HOT] = {
@@ -3838,7 +3829,6 @@ static void board_start(uint16_t *palette) {
     show_stems = false;      /* the caps hide them all but a few pixels, and they cost ~1 fps */
     show_toned = true;       /* its faces in tones of their colour */
     board_time = (float)(rnd() % 600);
-    board_slip_left = board_lost_left = 0;
     board_looks();
     show_glint = -10000; /* no glint sweeping over it */
     show_live = true;    /* the dongle's screen shows the last frame */
@@ -3858,9 +3848,7 @@ static void board_start(uint16_t *palette) {
 /* The backdrop: a dead channel, as if seen very far off (it turns and tilts
  * with the camera). A slow swirl like interference, in BOARD_SWIRL_N dark
  * tones of the layer colour, dithered (a 4x4 Bayer pattern) and striped
- * with scanlines; a brighter bar rolling slowly down it, wavering as it
- * goes; static, more the faster you type; now and then a band of rows
- * slipping sideways, and more rarely a band lost to static. The swirl is
+ * with scanlines, and a brighter bar rolling slowly down it. The swirl is
  * worked out every BOARD_CELL pixels and in straight lines between. */
 /* sin(x), near enough and with no library call: a parabola, refined. */
 static inline float quick_sin(float x) {
@@ -3889,22 +3877,12 @@ static void board_turn_step(void) {
     board_turn[2] = h;
 }
 
-/* Rows y0.. (n of them) slid `off` pixels along, smeared behind. */
-static void board_slide(uint8_t *fb, int y0, int n, int off) {
-    for (int y = y0; y < y0 + n && y < FX_H; y++) {
-        uint8_t *row = fb + y * FX_W;
-        if (off > 0) {
-            memmove(row + off, row, FX_W - off);
-        } else if (off < 0) {
-            memmove(row, row - off, FX_W + off);
-        }
-    }
-}
-
-/* The backdrop, over the whole picture (the solids are drawn over it); or,
- * `plain` (the dongle's screen, where the swirl would only be noise), one
- * dark tone where no solid is. */
-static void board_floor(uint8_t *fb, bool plain, const struct fx_input *in) {
+/* The backdrop where no solid is (drawn after them); or, `plain` (the
+ * dongle's screen, where the swirl would only be noise), one dark tone. The
+ * swirl's tones go four pixels to a word, and four pixels the solids cover
+ * are skipped. */
+#define HAS_ZERO_BYTE(w) (((w) - 0x01010101u) & ~(w) & 0x80808080u)
+static void board_floor(uint8_t *fb, bool plain) {
     if (plain) {
         for (int y = 0; y < draw_h; y++) {
             uint8_t *row = fb + y * FX_W;
@@ -3918,11 +3896,10 @@ static void board_floor(uint8_t *fb, bool plain, const struct fx_input *in) {
         return;
     }
     static const uint8_t bayer[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
-    enum { COLS = (FX_W + BOARD_CELL - 1) / BOARD_CELL + 1 };
+    enum { COLS = FX_W / BOARD_CELL + 2 };
     const float t = board_time * 1.5f, roll = board_now.roll * (TWO_PI / 360), c = cosf(roll), sn = sinf(roll);
     const float ox = board_turn[0] * cam.focal, oy = -board_turn[1] * cam.focal;
-    /* the bar rolling down, and how far it is from row y */
-    const float bar = fmodf(t * 9, FX_H + 60) - 30;
+    const float bar = fmodf(t * 9, FX_H + 60) - 30; /* the bar rolling down */
     int top[COLS], bottom[COLS], here[COLS];
     for (int band = 0; band * BOARD_CELL < FX_H; band++) {
         for (int i = 0; i < COLS; i++) {
@@ -3947,61 +3924,33 @@ static void board_floor(uint8_t *fb, bool plain, const struct fx_input *in) {
                 const int v = top[i] + (bottom[i] - top[i]) * r / BOARD_CELL + lift;
                 here[i] = v < 8 ? 8 : v > BOARD_TOP ? BOARD_TOP : v;
             }
+            /* the dither, with the first tone's colour added in */
             const uint8_t *b = bayer + (y & 3) * 4;
-            const int dither[4] = {b[0] * 16, b[1] * 16, b[2] * 16, b[3] * 16};
+            const int d0 = b[0] * 16 + (SHOW_BG << 8), d1 = b[1] * 16 + (SHOW_BG << 8);
+            const int d2 = b[2] * 16 + (SHOW_BG << 8), d3 = b[3] * 16 + (SHOW_BG << 8);
             uint8_t *row = fb + y * FX_W;
-            for (int i = 0, x = 0; x < FX_W; i++) {
-                int v = here[i];
-                const int dv = (here[i + 1] - v) / BOARD_CELL;
-                for (int k = 0; k < BOARD_CELL && x < FX_W; k++, x++, v += dv) {
-                    row[x] = (uint8_t)(SHOW_BG + ((v + dither[k & 3]) >> 8));
+            uint32_t *const words = (uint32_t *)row;
+            const uint32_t *const id_words = (const uint32_t *)(canvas + y * FX_W);
+            for (int g = 0; g < FX_W / 4; g++) {
+                const uint32_t id = id_words[g];
+                if (!HAS_ZERO_BYTE(id)) {
+                    continue; /* all four under solids */
                 }
-            }
-            /* the bar wavers; static over it all, more the faster you type and in the bar */
-            if (d < 10) {
-                board_slide(fb, y, 1, (int)(2.5f * quick_sin(y * 0.9f + t * 23)));
-            }
-            const int n = (int)((0.005f + 0.022f * board_pace + (d < 10 ? 0.03f : 0)) * FX_W + (rnd() & 1));
-            for (int k = 0; k < n; k++) {
-                const uint32_t h = rnd();
-                const int x = (int)((h & 0xff) * FX_W >> 8), run = 1 + (int)((h >> 8) & 3) / 2;
-                for (int j = x; j < x + run && j < FX_W; j++) {
-                    row[j] = (uint8_t)(BOARD_STATIC + ((h >> 12) % 6 == 0));
+                const int i = g >> 1, dv = (here[i + 1] - here[i]) >> 3, v = here[i] + ((g & 1) ? 4 * dv : 0);
+                const uint32_t w = (uint32_t)((v + d0) >> 8) | (uint32_t)((v + dv + d1) >> 8) << 8 |
+                                   (uint32_t)((v + 2 * dv + d2) >> 8) << 16 |
+                                   (uint32_t)((v + 3 * dv + d3) >> 8) << 24;
+                if (!id) {
+                    words[g] = w;
+                } else {
+                    for (int k = 0; k < 4; k++) {
+                        if (!((id >> (k * 8)) & 0xff)) {
+                            row[g * 4 + k] = (uint8_t)(w >> (k * 8));
+                        }
+                    }
                 }
             }
         }
-    }
-
-    /* now and then a band slips sideways for a few frames */
-    if (board_slip_left) {
-        board_slide(fb, board_slip_y, board_slip_rows, board_slip_off + (int)(rnd() % 3) - 1);
-        board_slip_left--;
-    } else if ((rnd() & 0xffff) < (uint32_t)((0.012f + 0.05f * board_pace) * in->step * 65536)) {
-        const uint32_t h = rnd();
-        board_slip_y = (uint8_t)(h % FX_H);
-        board_slip_rows = (uint8_t)(3 + (h >> 8) % 12);
-        const int off = 3 + (int)((h >> 12) % 16);
-        board_slip_off = (int8_t)((h >> 16) & 1 ? off : -off);
-        board_slip_left = (uint8_t)(2 + (h >> 20) % 5);
-    }
-    /* and more rarely a band is lost to static */
-    if (board_lost_left) {
-        for (int y = board_lost_y; y < board_lost_y + board_lost_rows && y < FX_H; y++) {
-            uint8_t *row = fb + y * FX_W;
-            for (int x = 0; x < FX_W; x += 4) {
-                const uint32_t h = rnd();
-                for (int k = 0; k < 4 && x + k < FX_W; k++) {
-                    const int s = (h >> (k * 8)) & 0xff;
-                    row[x + k] = (uint8_t)(s < 90 ? SHOW_BG : s < 200 ? BOARD_STATIC : BOARD_STATIC + 1);
-                }
-            }
-        }
-        board_lost_left--;
-    } else if ((rnd() & 0xffff) < (uint32_t)(0.0025f * in->step * 65536)) {
-        const uint32_t h = rnd();
-        board_lost_y = (uint8_t)(h % FX_H);
-        board_lost_rows = (uint8_t)(3 + (h >> 8) % 10);
-        board_lost_left = (uint8_t)(2 + (h >> 16) % 3);
     }
 }
 
@@ -4279,7 +4228,7 @@ static void board_thumb(uint8_t *fb, const struct fx_input *in) {
     show_dongle(fb);
     show_half(fb, in, cam.pos[0] > 0 ? 1 : -1);
     show_half(fb, in, cam.pos[0] > 0 ? -1 : 1);
-    board_floor(fb, true, in);
+    board_floor(fb, true);
     board_edges_draw(fb);
     for (int y = 0; y < THUMB_H; y++) {
         memcpy(show_thumb[y], fb + y * FX_W, THUMB_W);
@@ -4370,23 +4319,24 @@ static void board_frame(uint8_t *fb, const struct fx_input *in) {
     }
 
     const bool impact = board_impact >= 0 && board_impact < BOARD_IMPACT;
-    /* the ink-on-paper impact draws its own; otherwise the backdrop and the shadows on it, then the solids */
+    /* the ink-on-paper impact draws its own backdrop */
     const bool ink_impact = impact && board_impact_style == BOARD_IMPACT_INK;
     memset(canvas, 0, PIXELS);
     board_fog(board_now.dist);
     board_time += in->step * (1 / 30.0f);
     board_turn_step();
-    if (!ink_impact) {
-        board_floor(fb, false, in);
-        show_desk_shadows(fb);
-    }
-    stage("FLR");
     show_id = 0;
     show_dongle(fb);
     stage("DGL");
     /* each half: its case and cover (CAS), the keys' shadows (SHD), its keys and knobs (KEY) */
     show_half(fb, in, cam.pos[0] > 0 ? 1 : -1);
     show_half(fb, in, cam.pos[0] > 0 ? -1 : 1);
+    /* then the backdrop where no solid is, and the shadows on it (only where no solid is either) */
+    if (!ink_impact) {
+        board_floor(fb, false);
+        show_desk_shadows(fb);
+    }
+    stage("FLR");
 
     if (ink_impact) {
         float at[3], c[3];

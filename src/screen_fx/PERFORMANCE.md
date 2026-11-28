@@ -26,6 +26,28 @@ The user-facing docs are `README.md` here and the repo's own README.
   `tools/fx_preview.py --stills` before and after, and compare the PNGs
   pixel for pixel. Most changes here were pixel-for-pixel the same.
 
+## Estimating without flashing (not built yet)
+
+Flashing is the slow part of each round. Two ways to get nearer the
+dongle's numbers on the PC, best first:
+
+- **Run the real Cortex-M4 code in an emulator.** `clang` here targets
+  `thumbv7em-none-eabihf -mcpu=cortex-m4`, and the Unicorn emulator (`pip
+  install unicorn`, with capstone to decode) runs Thumb-2 with the FPU.
+  Build `fx.c` with a small shim (`memmove`, the few `libm` calls,
+  `snprintf`), call `board_start`/`board_frame` on a fixed script of
+  frames, hook `stage()` and count instructions per stage, weighted by
+  the M4's cycle costs (1 for most, 2 for a load, 2-12 for `sdiv`, 14 for
+  `vdiv`, 2-4 for a taken branch). That sees what callgrind can't: soft
+  float library calls, division, Thumb code size. It still misses flash
+  wait states and the sending thread, so calibrate it once against one
+  build's dongle numbers (e.g. the 412 row above).
+- **Callgrind per stage, calibrated.** Quicker to set up (the preview
+  already builds): instructions per stage per frame on x86, times a
+  factor per stage from one dongle measurement. It ranks pixel loops well
+  (the floor changes here), and float against fixed point badly (see the
+  fixed-point floor below).
+
 ## The hardware
 
 - nRF52840: one Cortex-M4F at 64 MHz with a single-precision FPU. It has
@@ -53,9 +75,11 @@ The user-facing docs are `README.md` here and the repo's own README.
 | 374 | 5 | ~140 ms | 55 ms after it | before any of this |
 | 384 | 7 | 80 ms (SCR 15, solids 30, FLR 28, EDG 8) | 50 ms after it (CPU 13, SPI 37) | wide shot |
 | 399 | 12-13 | 68-73 ms (SCR 5, DGL 2, CAS 8, SHD 4, KEY 16-20, FLR 17-27, EDG 5-14) | 40 ms (CPU 5, SPI 35) while the next frame is drawn | ~7 ms more between frames |
+| 412 | 10-14 | 64-94 ms (SCR 6-10, DGL 1-2, CAS 9-11, SHD 3-7, KEY 16-23, FLR 20-28, EDG 5-19) | 49-54 ms (CPU 14-17, SPI 34-37), WAIT 0 | inked look, desk shadows, the swirling floor drawn under everything |
 
-Since 399, `SEND` also does Scale2x on Board and Showroom: expect its CPU part
-to grow by a few ms. That hasn't been measured on the dongle yet.
+`SEND`'s CPU part grew from 5 ms to ~15 with Scale2x (since 399). It runs on
+the sending thread while the next frame is drawn, but it is CPU the drawing
+doesn't get: with WAIT at 0 the frame rate is set by drawing plus that.
 
 ## What helped (biggest first)
 
@@ -128,18 +152,35 @@ to grow by a few ms. That hasn't been measured on the dongle yet.
 
 ## Ideas not done yet
 
+Clear ones as of build 412-413, most likely gain first:
+
+- **Scale2x off the sending thread's CPU** (`SEND` CPU ~15 ms, was 5):
+  it competes with drawing. Doubling only the bands that changed, or a
+  cheaper doubling on fast camera moves, would give most of it back.
+- **Desk shadows** (part of `FLR`): each half's outline is filled twice
+  (its foot, and lifted by the keycaps' height), every row testing every
+  edge. One hull of both, or an edge list sorted by y once per polygon,
+  would roughly halve it.
+- **`KEY` (16-23 ms)**: see the culling and level-of-detail ideas below.
+- **The swirl every other frame**: it moves slowly, so its ~300 points
+  could be worked out on alternate frames (the per-pixel fill still runs
+  each frame, as the solids move over it).
+
+
 At build 399 each was judged to be worth under 1 fps on its own.
 
 - `KEY` (16-20 ms) is now the biggest stage. Cull keys facing away, or
   draw each key's top and sides with fewer points.
-- `FLR`: the grid floor (17-27 ms at build 399) became a flat backdrop
-  in the comic restyle, and after build 411 a dead channel: a swirl
-  worked out every 8 pixels (~300 points, a quick parabola sine, no
-  library calls) and filled with an integer step and a dither per pixel,
-  then a little static and a few rows slid. It fills the whole picture
-  before the solids (for the shadows), so it is about 17,000 pixels of
-  plain work; measure it, and if it is too slow, fill only where no solid
-  is after drawing them and lay the shadows after it.
+- `FLR` (20-28 ms at build 412, the floor and the desk shadows on it):
+  build 412's swirling floor was drawn over the whole picture before the
+  solids, a pixel at a time (~17 instructions a pixel). Build 413 draws it
+  after the solids, only where none is, four pixels to a word (an integer
+  step and a dither each, ~6 a pixel), and skips a word the solids cover
+  whole; the shadows go on after. On the PC (callgrind, 200 frames) the
+  floor fell 42% and the shadows 21%; measure it on the dongle. The swirl
+  itself is ~300 points a frame with a parabola sine (no library calls),
+  which is cheap. Most of what is left in the shadows is finding each
+  row's crossings over every edge of the halves' outlines, twice each.
   Faces are flat fills as before, in tones (`show_toned`).
 - `EDG`: only over the rows and columns the solids reach.
 - Game-style techniques, parked for now (most likely gain first). On this
