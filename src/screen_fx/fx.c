@@ -3634,9 +3634,8 @@ static void showroom_frame(uint8_t *fb, const struct fx_input *in) {
  * A shortcut gets an impact frame: for a third of a second the picture
  * turns, a fifteenth of a second each, from an ink drawing on paper with
  * speed lines to screentone (dots, bigger nearer the key, and lines
- * across) and back; or else (each shortcut picks one) the board stays as
- * it is while halftone dots burst out from the key on the backdrop and
- * ink speed lines rush in.
+ * across) and back; or else (each shortcut picks one) the picture tears,
+ * as if the signal broke, and comes back (board_tear).
  *
  * It is in the theme's colours (board_colors). The palette is Showroom's
  * (so its fills draw as they are), coloured differently, and these after it.
@@ -3651,12 +3650,11 @@ static void showroom_frame(uint8_t *fb, const struct fx_input *in) {
 #define BOARD_BRIGHT (BOARD_LIGHT + 1) /* lines on the screentone, */
 #define BOARD_TONE (BOARD_BRIGHT + 1)  /* its dots and the keys pressed, */
 #define BOARD_SHADE (BOARD_TONE + 1)   /* and its shading */
-#define BOARD_INK (BOARD_SHADE + 1)    /* the lines, and the halftone impact's speed lines */
+#define BOARD_INK (BOARD_SHADE + 1)    /* the lines, and the torn impact's dead rows */
 #define BOARD_FLOOR (BOARD_INK + 1)    /* the backdrop: the floor, */
 #define BOARD_SKY (BOARD_FLOOR + 1)    /* the sky */
 #define BOARD_SKY_DOT (BOARD_SKY + 1)  /* and the dots along the horizon */
-#define BOARD_BURST (BOARD_SKY_DOT + 1) /* the halftone impact's dots */
-#define BOARD_FLOOR_SHADOW (BOARD_BURST + 1) /* the board's shadow on the floor */
+#define BOARD_FLOOR_SHADOW (BOARD_SKY_DOT + 1) /* the board's shadow on the floor */
 
 #define BOARD_CALM 24.0f    /* 30ths of a second without a key before it pulls back */
 #define BOARD_IMPACT 10.0f  /* the impact frame's length, 30ths of a second */
@@ -3675,7 +3673,7 @@ static float board_shot;   /* left of this shot */
 static float board_pan;    /* the pulled-back view's pan, radians */
 static float board_impact; /* into the impact frame, or < 0 */
 static uint8_t board_impact_style; /* which: BOARD_IMPACT_* */
-enum { BOARD_IMPACT_INK, BOARD_IMPACT_HALFTONE, BOARD_IMPACT_STYLES };
+enum { BOARD_IMPACT_INK, BOARD_IMPACT_TEAR, BOARD_IMPACT_STYLES };
 static float board_shown;  /* left of the shortcut showing */
 static float board_since;  /* since the last shortcut */
 static uint8_t board_count; /* shortcuts one after another */
@@ -3809,7 +3807,6 @@ static void board_colors(uint16_t *palette) {
     for (int i = 0; i < BOARD_TRAILS; i++) {
         palette[BOARD_TRAIL + i] = color565(mix(base, t->label, 170 - i * 40));
     }
-    palette[BOARD_BURST] = color565(light ? t->layer : mix(t->layer, t->bright, 70));
     const struct color paper = light ? t->bg : mix(t->text, t->bright, 128);
     palette[BOARD_DARK] = color565(light ? t->text : black);
     palette[BOARD_LIGHT] = color565(paper);
@@ -4024,34 +4021,39 @@ static void board_trails(uint8_t *fb, int length, int way) {
     }
 }
 
-/* The halftone impact, `t` 30ths of a second in, on (cx, cy): the board as
- * it is, and round it on the backdrop Ben-Day dots bursting out from the
- * key, biggest nearest, with ink speed lines rushing in. */
-static void board_burst(uint8_t *fb, float cx, float cy, float t) {
-    const float reach = 70 + t * 24, seed = (float)board_flicker;
-    for (int y = 0; y < FX_H; y++) {
-        for (int x = 0; x < FX_W; x++) {
-            const int i = y * FX_W + x;
-            if (canvas[i]) {
-                continue;
+/* The torn impact, `t` 30ths of a second in: the frame as if the signal
+ * broke and is coming back. Bands of rows slide sideways, leaving their
+ * old pixels smeared behind; blocks drop out and smear down from their top
+ * row; a few rows go dead. It changes every other frame and dies away. */
+static void board_tear(uint8_t *fb, float t) {
+    const float left = 1 - clampf(t / BOARD_IMPACT, 0, 1);
+    const int seed = board_flicker / 2, reach = (int)(22 * left * left + 2);
+    for (int y = 0; y < FX_H;) {
+        const uint32_t h = hash(y, seed);
+        const int rows = 2 + (int)(h % 9);
+        if (h % 3 == 0) {
+            const int off = (int)((h >> 8) % (2 * reach + 1)) - reach;
+            for (int r = y; r < y + rows && r < FX_H; r++) {
+                uint8_t *row = fb + r * FX_W;
+                if (off > 0) {
+                    memmove(row + off, row, FX_W - off);
+                } else if (off < 0) {
+                    memmove(row, row - off, FX_W + off);
+                }
             }
-            const float dx = x + 0.5f - cx, dy = y + 0.5f - cy, ax = fabsf(dx), ay = fabsf(dy);
-            const float d = ax > ay ? ax + 0.4f * ay : ay + 0.4f * ax; /* near enough the distance */
-            /* the lines: by direction, a cheap angle round the key (0 to 4), every so many */
-            const float turn = ax + ay > 0 ? (dy >= 0 ? (dx >= 0 ? dy / (ax + ay) : 2 - dy / (ax + ay))
-                                                     : (dx < 0 ? 2 - dy / (ax + ay) : 4 + dy / (ax + ay)))
-                                           : 0;
-            const uint32_t h = hash((int)(turn * 24), (int)seed);
-            if (d > 16 && h % 3 == 0 && d > 16 + (h >> 8) % 30) {
-                fb[i] = BOARD_INK;
-                continue;
-            }
-            /* a dot in each 4 by 4 (every other row half a cell along), shrinking outward */
-            const float r = 2.2f * (1 - d / reach);
-            const float ox = (float)((x + ((y >> 2) & 1) * 2) & 3) - 1.5f, oy = (float)(y & 3) - 1.5f;
-            if (r > 0 && ox * ox + oy * oy < r * r) {
-                fb[i] = BOARD_BURST;
-            }
+        } else if (h % 11 == 1 && left > 0.3f) {
+            fx_fill(fb + y * FX_W, BOARD_INK, FX_W); /* a dead row */
+        }
+        y += rows;
+    }
+    /* blocks of 8, a few of them, smeared down from their top row */
+    const int blocks = (int)(10 * left);
+    for (int k = 0; k < blocks; k++) {
+        const uint32_t h = hash(k * 7 + 3, seed);
+        const int bx = (int)(h % (FX_W / 8)) * 8, by = (int)((h >> 8) % (FX_H / 8)) * 8;
+        const int w = 8 * (1 + (int)((h >> 16) % 3)), height = 8 * (1 + (int)((h >> 20) % 2));
+        for (int r = by + 1; r < by + height && r < FX_H; r++) {
+            memcpy(fb + r * FX_W + bx, fb + by * FX_W + bx, (size_t)(bx + w <= FX_W ? w : FX_W - bx));
         }
     }
 }
@@ -4275,13 +4277,8 @@ static void board_frame(uint8_t *fb, const struct fx_input *in) {
         board_edges_draw(fb);
         board_glow(fb);
         if (impact) {
-            float at[3], c[3];
-            board_key_at(board_aim, at);
-            to_cam(at, c);
-            const float cx = c[2] > 1 ? FX_W / 2 + cam.focal * c[0] / c[2] : FX_W / 2;
-            const float cy = c[2] > 1 ? FX_H / 2 - cam.focal * c[1] / c[2] : FX_H / 2;
             board_flicker++;
-            board_burst(fb, cx, cy, board_impact);
+            board_tear(fb, board_impact);
             board_impact += s;
         } else {
             board_impact = -1;

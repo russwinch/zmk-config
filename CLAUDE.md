@@ -190,8 +190,8 @@ user's own computer: a cloud session can't see USB drives.
   `show_floor[0]` into `[1]`), then the solids. Dithering the faces
   between tones (build 407) looked like glitches on the panel. A shortcut's
   impact is one of `BOARD_IMPACT_*`, picked at random: ink on paper and
-  screentone (`board_impact_draw`), or halftone dots and speed lines over
-  the board as it is (`board_burst`). The key glow and streaks stay plain. The dongle's screen shows the whole board from
+  screentone (`board_impact_draw`), or the picture torn like a broken
+  video signal (`board_tear`: bands of rows slid, blocks smeared). The key glow and streaks stay plain. The dongle's screen shows the whole board from
   the wide shot, drawn again every fourth frame at 56x48, from higher than
   the wide shot (`board_thumb`, through `draw_w`/`draw_h`) and mapped on
   ray by ray (`FILL_PICTURE`). The backdrop is drawn after the solids, only
