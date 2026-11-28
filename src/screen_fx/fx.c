@@ -3919,10 +3919,26 @@ static void board_edges_draw(uint8_t *fb) {
         const int up = y > 0 ? -FX_W : 0, down = y < draw_h - 1 ? FX_W : 0;
         bool hot = false;
         for (int x = 0; x < draw_w; x++) {
-            /* empty floor four at a time (rows start 4-byte aligned) */
-            if (!(x & 3) && x + 4 <= draw_w && !*(const uint32_t *)(c + x)) {
-                x += 3;
-                continue;
+            if (!(x & 3) && x + 4 < draw_w) { /* four at a time (rows start 4-byte aligned) */
+                const uint32_t ids = *(const uint32_t *)(c + x);
+                if (!ids) { /* empty floor */
+                    x += 3;
+                    continue;
+                }
+                /* inside one solid, all one colour, the same as round them: nothing to draw */
+                const uint32_t colors = *(const uint32_t *)(f + x);
+                if (ids == (ids & 0xff) * 0x01010101u && ids == *(const uint32_t *)(c + x + up) &&
+                    ids == *(const uint32_t *)(c + x + down) && c[x + (x > 0 ? -1 : 0)] == (uint8_t)ids &&
+                    c[x + 4] == (uint8_t)ids && colors == (colors & 0xff) * 0x01010101u &&
+                    f[x + 4] == (uint8_t)colors && colors == *(const uint32_t *)(f + x + down)) {
+                    if (board_look[(uint8_t)colors] & LOOK_HOT) {
+                        hot = true;
+                        hot_x0 = x < hot_x0 ? x : hot_x0;
+                        hot_x1 = x + 3 > hot_x1 ? x + 3 : hot_x1;
+                    }
+                    x += 3;
+                    continue;
+                }
             }
             const uint8_t id = c[x];
             if (!id) {
