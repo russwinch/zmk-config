@@ -2553,15 +2553,11 @@ static void part_point(float *out, const struct fx_part *p, float u, float v, fl
  * at the top left of it (rows FX_W apart all the same). */
 static int draw_w = FX_W, draw_h = FX_H;
 
-enum { FILL_SOLID, FILL_GLINT, FILL_FLOOR_SHADOW, FILL_TOP_SHADOW, FILL_PICTURE, FILL_DITHER };
+enum { FILL_SOLID, FILL_GLINT, FILL_FLOOR_SHADOW, FILL_TOP_SHADOW, FILL_PICTURE };
 
-/* Board's shading (show_dither): each material's SHOW_BANDS entries are tones,
- * darkest first, and a face is dithered between two neighbouring ones,
- * show_dither_hi where the 4x4 Bayer threshold is under show_dither_level
- * (16ths), so its light falls off smoothly from face to face. */
-static bool show_dither;
-static uint8_t show_dither_hi, show_dither_level;
-static const uint8_t bayer4[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
+/* Board's shading: each material's SHOW_BANDS entries are tones, darkest
+ * first, and a face is flat in the one nearest how lit it is. */
+static bool show_toned;
 
 /* What the dongle's screen shows along row y from x0 to x1: where the ray
  * through each pixel meets the screen, in show_thumb. The ray moves by
@@ -2680,9 +2676,9 @@ static void show_fill(uint8_t *fb, float (*pts)[3], int n, uint8_t color, uint8_
             case FILL_TOP_SHADOW:
                 for (int x = x0; x <= x1; x++) {
                     if (ids[x] >= from_id && row[x] >= SHOW_MAT && row[x] < SHOW_MAT + 2 * SHOW_BANDS) {
-                        /* the case or the cover, in shadow: Board's two tones darker, its dither kept */
+                        /* the case or the cover, in shadow: Board's two tones darker */
                         const int band = (row[x] - SHOW_MAT) % SHOW_BANDS;
-                        row[x] -= show_dither ? (band < 2 ? band : 2) : band;
+                        row[x] -= show_toned ? (band < 2 ? band : 2) : band;
                     }
                 }
                 break;
@@ -2690,28 +2686,6 @@ static void show_fill(uint8_t *fb, float (*pts)[3], int n, uint8_t color, uint8_
                 show_picture_row(row, x0, x1, y);
                 memset(ids + x0, show_id, x1 - x0 + 1);
                 break;
-            case FILL_DITHER: {
-                /* the row's four pixels' pattern, by x & 3 (rows start 4-byte aligned): a word at a time */
-                const uint8_t *th = bayer4[y & 3];
-                uint8_t pat[4];
-                for (int k = 0; k < 4; k++) {
-                    pat[k] = th[k] < show_dither_level ? show_dither_hi : color;
-                }
-                int x = x0;
-                for (; x <= x1 && (x & 3); x++) {
-                    row[x] = pat[x & 3];
-                }
-                uint32_t word;
-                memcpy(&word, pat, 4);
-                for (; x + 3 <= x1; x += 4) {
-                    *(uint32_t *)(row + x) = word;
-                }
-                for (; x <= x1; x++) {
-                    row[x] = pat[x & 3];
-                }
-                memset(ids + x0, show_id, x1 - x0 + 1);
-                break;
-            }
             case FILL_GLINT: {
                 memset(row + x0, color, x1 - x0 + 1);
                 memset(ids + x0, show_id, x1 - x0 + 1);
@@ -2759,17 +2733,13 @@ static void show_face(uint8_t *fb, const float (*pts)[3], int n, const float *no
     }
     float view[3] = {to_cam_v[0], to_cam_v[1], to_cam_v[2]};
     norm3(view);
-    if (show_dither && mat >= 0 && (mode == FILL_SOLID || mode == FILL_GLINT)) {
+    if (show_toned && mat >= 0 && (mode == FILL_SOLID || mode == FILL_GLINT)) {
         /* how lit, 0 to SHOW_BANDS - 1 in tones: the key light, some fill from all round, and the
-         * light from behind catching it side on */
+         * light from behind catching it side on; flat in the nearest */
         const float lit = dot3(normal, show_light), back = dot3(normal, show_back);
-        float tone = 0.35f + 3.4f * (lit > 0 ? lit : 0) + (back > 0.3f && dot3(normal, view) < 0.6f ? 1.4f * back : 0);
-        tone = tone > SHOW_BANDS - 1 ? SHOW_BANDS - 1 : tone;
-        const int whole = (int)tone;
-        show_dither_level = (uint8_t)((tone - whole) * 16);
-        const uint8_t base = (uint8_t)(SHOW_MAT + mat * SHOW_BANDS + whole);
-        show_dither_hi = (uint8_t)(whole < SHOW_BANDS - 1 ? base + 1 : base);
-        show_fill(fb, c, n, base, FILL_DITHER, 0);
+        const float tone = 0.2f + 3.6f * (lit > 0 ? lit : 0) + (back > 0.3f && dot3(normal, view) < 0.6f ? 1.4f * back : 0);
+        const int k = (int)(tone + 0.5f);
+        show_fill(fb, c, n, (uint8_t)(SHOW_MAT + mat * SHOW_BANDS + (k < SHOW_BANDS ? k : SHOW_BANDS - 1)), FILL_SOLID, 0);
         return;
     }
     const uint8_t color = mat < 0 ? SHOW_PICTURE : (uint8_t)(SHOW_MAT + mat * SHOW_BANDS + show_band(normal, view));
@@ -3476,7 +3446,7 @@ static void shot_camera(int shot, float u, float *target, float *view) {
 
 static void showroom_start(uint16_t *palette) {
     show_halves = false;
-    show_dither = false;
+    show_toned = false;
     show_stems = true;
     knobs_start();
     for (int i = 0; i < SHOW_BG_N; i++) {
@@ -3639,9 +3609,9 @@ static void showroom_frame(uint8_t *fb, const struct fx_input *in) {
 /* --- board: the board in neon, cut like a fight scene as you type ------------ */
 
 /*
- * Showroom's board (its solids, camera and fills) shaded like a comic: each
- * face dithered through tones of its colour by how lit it is, a thin ink
- * line round each solid, on a flat backdrop with dots along the horizon. While you type, the camera
+ * Showroom's board (its solids, camera and fills) inked: each face flat in
+ * a tone of its colour by how lit it is, thin ink lines round each solid
+ * and where its faces meet, on a flat backdrop with dots along the horizon. While you type, the camera
  * cuts from key to key, closer and quicker the faster you go, drifting and
  * tilting within each shot, the pressed keys glowing and the edges
  * streaking on a fast move. A shortcut (a key with Ctrl, Alt or
@@ -3778,8 +3748,8 @@ static void board_cut(int key, bool hard) {
 
 static int brightness_of(struct color c) { return c.r * 3 + c.g * 6 + c.b; }
 
-/* Board in the theme's colours, shaded like a comic: each face dithered
- * through five tones of its colour by how lit it is (the caps the theme's
+/* Board in the theme's colours, inked: each face flat in one of five
+ * tones of its colour by how lit it is (the caps the theme's
  * text, the extra keys its warning colour, the case between its dim and
  * label), from near the ink in shadow to a highlight; an ink line round
  * every solid; the pressed keys in its layer colour. The backdrop
@@ -3806,9 +3776,9 @@ static void board_colors(uint16_t *palette) {
         const bool hot = m >= MAT_HOT && m < MAT_AWAY, gone = m >= MAT_AWAY;
         const int h = m - MAT_HOT;
         const struct color lit = gone ? away[m - MAT_AWAY] : hot ? mix(base, t->layer, 170 + h * 40) : own[m];
-        /* its tones (show_dither), from its colour in shadow up to a highlight */
+        /* its tones (show_toned), from its colour in shadow up to a highlight */
         uint16_t *const tones = &palette[SHOW_MAT + m * SHOW_BANDS];
-        static const uint8_t dark[2][3] = {{40, 100, 170}, {120, 170, 215}}; /* toward the ink: dark and light themes */
+        static const uint8_t dark[2][3] = {{30, 95, 165}, {110, 165, 215}}; /* toward the ink: dark and light themes */
         for (int k = 0; k < 3; k++) {
             tones[k] = color565(mix(ink, lit, dark[light][k]));
         }
@@ -3840,7 +3810,7 @@ static void board_start(uint16_t *palette) {
     showroom_start(palette); /* the board's size, the lights, the keys' glow; board_colors colours it */
     show_halves = true;      /* each half as half_look has it */
     show_stems = false;      /* the caps hide them all but a few pixels, and they cost ~1 fps */
-    show_dither = true;      /* its faces shaded smoothly (FILL_DITHER) */
+    show_toned = true;       /* its faces in tones of their colour */
     board_looks();
     show_glint = -10000; /* no glint sweeping over it */
     show_live = true;    /* the dongle's screen shows the last frame */
@@ -3951,9 +3921,8 @@ static void board_edges_draw(uint8_t *fb) {
                 const uint32_t colors = *(const uint32_t *)(f + x);
                 if (ids == (ids & 0xff) * 0x01010101u && ids == *(const uint32_t *)(c + x + up) &&
                     ids == *(const uint32_t *)(c + x + down) && c[x + (x > 0 ? -1 : 0)] == (uint8_t)ids &&
-                    c[x + 4] == (uint8_t)ids &&
-                    (show_dither || (colors == (colors & 0xff) * 0x01010101u && f[x + 4] == (uint8_t)colors &&
-                                     colors == *(const uint32_t *)(f + x + down)))) {
+                    c[x + 4] == (uint8_t)ids && colors == (colors & 0xff) * 0x01010101u &&
+                    f[x + 4] == (uint8_t)colors && colors == *(const uint32_t *)(f + x + down)) {
                     if (board_look[(uint8_t)colors] & LOOK_HOT) {
                         hot = true;
                         hot_x0 = x < hot_x0 ? x : hot_x0;
@@ -3971,7 +3940,7 @@ static void board_edges_draw(uint8_t *fb) {
             const uint8_t was = f[x];
             if (c[x + left] < id || c[x + right] < id || c[x + up] < id || c[x + down] < id) {
                 f[x] = (uint8_t)(BOARD_EDGE + board_mat_of[was]);
-            } else if (!show_dither && id != screen_id && ((c[x + right] == id && f[x + right] != was) ||
+            } else if (id != screen_id && ((c[x + right] == id && f[x + right] != was) ||
                                            (c[x + down] == id && f[x + down] != was))) {
                 /* those to the right and below are not drawn over yet; not across the dongle's picture */
                 f[x] = (uint8_t)(BOARD_CREASE + board_mat_of[was]);

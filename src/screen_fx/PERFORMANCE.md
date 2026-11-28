@@ -134,9 +134,7 @@ At build 399 each was judged to be worth under 1 fps on its own.
   draw each key's top and sides with fewer points.
 - `FLR`: the grid floor (17-27 ms at build 399) was replaced by a flat
   backdrop with dots when Board was restyled as a comic; measure it again.
-  The dithered faces (`FILL_DITHER`) fill a word at a time, as a flat fill
-  does. Edges no longer look for creases, so they skip a solid's insides
-  even where its colours differ.
+  Faces are flat fills as before, in tones (`show_toned`).
 - `EDG`: only over the rows and columns the solids reach.
 - Game-style techniques, parked for now (most likely gain first). On this
   chip the time goes on filling pixels, not on working out shapes.
