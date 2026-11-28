@@ -3847,9 +3847,8 @@ static void board_start(uint16_t *palette) {
 
 /* The backdrop: a dead channel, as if seen very far off (it turns and tilts
  * with the camera). A slow swirl like interference, in BOARD_SWIRL_N dark
- * tones of the layer colour, dithered (a 4x4 Bayer pattern) and striped
- * with scanlines, and a brighter bar rolling slowly down it. The swirl is
- * worked out every BOARD_CELL pixels and in straight lines between. */
+ * tones of the layer colour, dithered (a 4x4 Bayer pattern). It is worked
+ * out every BOARD_CELL pixels and in straight lines between. */
 /* sin(x), near enough and with no library call: a parabola, refined. */
 static inline float quick_sin(float x) {
     float t = x * (1 / TWO_PI);
@@ -3899,7 +3898,6 @@ static void board_floor(uint8_t *fb, bool plain) {
     enum { COLS = FX_W / BOARD_CELL + 2 };
     const float t = board_time * 1.5f, roll = board_now.roll * (TWO_PI / 360), c = cosf(roll), sn = sinf(roll);
     const float ox = board_turn[0] * cam.focal, oy = -board_turn[1] * cam.focal;
-    const float bar = fmodf(t * 9, FX_H + 60) - 30; /* the bar rolling down */
     int top[COLS], bottom[COLS], here[COLS];
     for (int band = 0; band * BOARD_CELL < FX_H; band++) {
         for (int i = 0; i < COLS; i++) {
@@ -3917,12 +3915,9 @@ static void board_floor(uint8_t *fb, bool plain) {
             if (y >= FX_H) {
                 break;
             }
-            /* the scanlines darker, the bar lighter */
-            const float d = fabsf(y - bar);
-            const int lift = (d < 14 ? (int)((1 - d / 14) * 340) : 0) - ((y & 1) ? 70 : 0);
             for (int i = 0; i < COLS; i++) {
-                const int v = top[i] + (bottom[i] - top[i]) * r / BOARD_CELL + lift;
-                here[i] = v < 8 ? 8 : v > BOARD_TOP ? BOARD_TOP : v;
+                const int v = top[i] + (bottom[i] - top[i]) * r / BOARD_CELL;
+                here[i] = v < 8 ? 8 : v; /* room for the steps between rounding down */
             }
             /* the dither, with the first tone's colour added in */
             const uint8_t *b = bayer + (y & 3) * 4;

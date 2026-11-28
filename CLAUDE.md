@@ -197,10 +197,11 @@ user's own computer: a cloud session can't see USB drives.
   ray by ray (`FILL_PICTURE`). The backdrop is a dead channel
   (`board_floor`): a slow swirl in `BOARD_SWIRL_N` dithered tones, worked
   out every 8 pixels with a quick sine and in straight lines between,
-  turning with the camera as if far off (`board_turn`), with scanlines and
-  a rolling bar; plain on the dongle's own screen. It is drawn after the
+  turning with the camera as if far off (`board_turn`); plain on the
+  dongle's own screen. It is drawn after the
   solids, only where none is, four pixels a word, then the desk shadows on
-  it. Static and slipping bands (build 412) looked like a faulty screen. Shortcuts
+  it. Static and slipping bands (build 412) looked like a faulty screen;
+  scanlines and a rolling bar (412-413) were dropped too, to add back if wanted. Shortcuts
   reach it as `fx_input`'s `combo_mods`/`combo_key`, filled in
   `src/dongle_screen_fx.c` (`shortcut`).
 - Making the screens quicker: `src/screen_fx/PERFORMANCE.md` (how to
