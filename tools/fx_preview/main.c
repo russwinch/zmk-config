@@ -404,7 +404,7 @@ int main(int argc, char **argv) {
             fx_draw_notice(fb, fx_scheme_name(theme), place);
         }
 
-        static uint16_t pair[2][FX_W * 2];
+        static uint16_t pair[2][FX_W * 2] __attribute__((aligned(4)));
         for (int y = 0; y < FX_H * 2; y++) {
             /* as the dongle does: doubled (fx_smooths), the panel's byte order, then the text */
             if (y % 2 == 0) {

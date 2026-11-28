@@ -373,27 +373,53 @@ bool fx_smooths(int fx);
  * a slanting edge is rounded off instead of doubled. Only compares palette
  * indexes, no colours mixed. A pixel's quarters look one row above and below
  * and one column either side: what is sent again when the frame changes has
- * to take that in.
+ * to take that in. r0 and r1 must be 4-byte aligned: each pixel's two
+ * quarters on a row go as one word, and where the rows above and below are
+ * the same for four pixels (most of a flat face), those four are plain.
  */
 static inline void fx_smooth_rows(const uint8_t *fb, int y, int x0, int x1, const uint16_t *palette,
                                   uint16_t *r0, uint16_t *r1) {
     const uint8_t *row = fb + y * FX_W;
     const uint8_t *up = y > 0 ? row - FX_W : row, *down = y < FX_H - 1 ? row + FX_W : row;
-    for (int x = x0; x <= x1; x++) {
-        const uint8_t e = row[x], b = up[x], h = down[x];
-        const uint8_t d = x > 0 ? row[x - 1] : e, f = x < FX_W - 1 ? row[x + 1] : e;
-        const uint16_t c = palette[e];
-        uint16_t c0 = c, c1 = c, c2 = c, c3 = c;
-        if (b != h && d != f) {
-            c0 = d == b ? palette[d] : c;
-            c1 = b == f ? palette[f] : c;
-            c2 = d == h ? palette[d] : c;
-            c3 = h == f ? palette[f] : c;
+    uint32_t *w0 = (uint32_t *)r0, *w1 = (uint32_t *)r1;
+    for (int x = x0; x <= x1;) {
+        /* four at a time, where the rows above and below them are the same */
+        uint32_t above = 0, below = 1, here;
+        if (x + 3 <= x1) {
+            __builtin_memcpy(&above, up + x, 4);
+            __builtin_memcpy(&below, down + x, 4);
         }
-        *r0++ = c0;
-        *r0++ = c1;
-        *r1++ = c2;
-        *r1++ = c3;
+        if (above == below) {
+            __builtin_memcpy(&here, row + x, 4);
+            if (here == (here & 0xff) * 0x01010101u) { /* and all one colour */
+                const uint32_t c = palette[here & 0xff], two = c | c << 16;
+                w0[0] = w0[1] = w0[2] = w0[3] = w1[0] = w1[1] = w1[2] = w1[3] = two;
+            } else {
+                for (int k = 0; k < 4; k++) {
+                    const uint32_t c = palette[row[x + k]];
+                    w0[k] = w1[k] = c | c << 16;
+                }
+            }
+            w0 += 4;
+            w1 += 4;
+            x += 4;
+            continue;
+        }
+        const int last = x + 3 <= x1 ? x + 3 : x1;
+        for (; x <= last; x++) {
+            const uint8_t e = row[x], b = up[x], h = down[x];
+            const uint8_t d = x > 0 ? row[x - 1] : e, f = x < FX_W - 1 ? row[x + 1] : e;
+            const uint32_t c = palette[e];
+            uint32_t c0 = c, c1 = c, c2 = c, c3 = c;
+            if (b != h && d != f) {
+                c0 = d == b ? palette[d] : c;
+                c1 = b == f ? palette[f] : c;
+                c2 = d == h ? palette[d] : c;
+                c3 = h == f ? palette[f] : c;
+            }
+            *w0++ = c0 | c1 << 16;
+            *w1++ = c2 | c3 << 16;
+        }
     }
 }
 
