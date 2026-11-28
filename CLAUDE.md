@@ -181,12 +181,17 @@ user's own computer: a cloud session can't see USB drives.
   boards.h's `FX_PART_EXTRA` marks the parts drawn amber there.
 - Board reuses Showroom's solids, camera and palette layout (coloured
   from the theme in `board_colors`, its own entries after Showroom's), and
-  swaps the backdrop, ink and glint for its floor, edges and glow. The
-  dongle's screen shows the whole board from the wide shot, drawn again every
-  fourth frame at 56x48, from higher than the wide shot and with no floor
-  grid (`board_thumb`, through `draw_w`/`draw_h`) and mapped on
-  ray by ray (`FILL_PICTURE`). The floor is drawn after the solids, only
-  where none is. Shortcuts
+  swaps the backdrop, ink and glint for its own (`BOARD_INK` and after).
+  Its look is comic shading: each material's five bands are tones, darkest
+  first, and a face is dithered between two of them by how lit it is
+  (`show_dither`, `FILL_DITHER`, a 4x4 Bayer pattern written a word at a
+  time); an ink line round each solid but none inside it (`LOOK_INK`); the
+  comic dots are `board_dot`'s (the burst round pressed keys, `board_glow`)
+  and `board_backdrop`'s. The dongle's screen shows the whole board from
+  the wide shot, drawn again every fourth frame at 56x48, from higher than
+  the wide shot (`board_thumb`, through `draw_w`/`draw_h`) and mapped on
+  ray by ray (`FILL_PICTURE`). The backdrop is drawn after the solids, only
+  where none is; it is to be made more interesting later. Shortcuts
   reach it as `fx_input`'s `combo_mods`/`combo_key`, filled in
   `src/dongle_screen_fx.c` (`shortcut`).
 - Making the screens quicker: `src/screen_fx/PERFORMANCE.md` (how to
