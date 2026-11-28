@@ -186,16 +186,20 @@ user's own computer: a cloud session can't see USB drives.
   and a face is flat in the one nearest how lit it is (`show_toned`: key
   light, fill, back light, a highlight, less with depth as fog); ink lines
   round each solid and where its faces meet. Like Showroom it draws the
-  backdrop first, then the shadows on it (`show_desk_shadows`, turning
-  `show_floor[0]` into `[1]`), then the solids. Dithering the faces
+  backdrop first, then the shadows on it (`show_desk_shadows`, moving
+  `SHOW_BG` tones to `SHOW_SHADOWED`), then the solids. Dithering the faces
   between tones (build 407) looked like glitches on the panel. A shortcut's
   impact is one of `BOARD_IMPACT_*`, picked at random: ink on paper and
   screentone (`board_impact_draw`), or the picture torn like a broken
   video signal (`board_tear`: bands of rows slid, blocks smeared). The key glow and streaks stay plain. The dongle's screen shows the whole board from
   the wide shot, drawn again every fourth frame at 56x48, from higher than
   the wide shot (`board_thumb`, through `draw_w`/`draw_h`) and mapped on
-  ray by ray (`FILL_PICTURE`). The backdrop is drawn after the solids, only
-  where none is; it is to be made more interesting later. Shortcuts
+  ray by ray (`FILL_PICTURE`). The backdrop is a dead channel
+  (`board_floor`): a slow swirl in `BOARD_SWIRL_N` dithered tones, worked
+  out every 8 pixels with a quick sine and in straight lines between,
+  turning with the camera as if far off (`board_turn`), with scanlines, a
+  rolling bar, static (more with `board_pace`) and bands that slip or are
+  lost; plain on the dongle's own screen. Shortcuts
   reach it as `fx_input`'s `combo_mods`/`combo_key`, filled in
   `src/dongle_screen_fx.c` (`shortcut`).
 - Making the screens quicker: `src/screen_fx/PERFORMANCE.md` (how to

@@ -132,8 +132,14 @@ At build 399 each was judged to be worth under 1 fps on its own.
 
 - `KEY` (16-20 ms) is now the biggest stage. Cull keys facing away, or
   draw each key's top and sides with fewer points.
-- `FLR`: the grid floor (17-27 ms at build 399) was replaced by a flat
-  backdrop with dots when Board was restyled as a comic; measure it again.
+- `FLR`: the grid floor (17-27 ms at build 399) became a flat backdrop
+  in the comic restyle, and after build 411 a dead channel: a swirl
+  worked out every 8 pixels (~300 points, a quick parabola sine, no
+  library calls) and filled with an integer step and a dither per pixel,
+  then a little static and a few rows slid. It fills the whole picture
+  before the solids (for the shadows), so it is about 17,000 pixels of
+  plain work; measure it, and if it is too slow, fill only where no solid
+  is after drawing them and lay the shadows after it.
   Faces are flat fills as before, in tones (`show_toned`).
 - `EDG`: only over the rows and columns the solids reach.
 - Game-style techniques, parked for now (most likely gain first). On this
