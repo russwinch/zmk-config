@@ -182,28 +182,32 @@ user's own computer: a cloud session can't see USB drives.
 - Board reuses Showroom's solids, camera and palette layout (coloured
   from the theme in `board_colors`, its own entries after Showroom's), and
   swaps the backdrop, ink and glint for its floor, edges and glow. The
-  dongle's screen shows the whole board from the wide shot, drawn again each
-  frame at 35x30 (`board_thumb`, through `draw_w`/`draw_h`) and mapped on
+  dongle's screen shows the whole board from the wide shot, drawn again every
+  fourth frame at 35x30 (`board_thumb`, through `draw_w`/`draw_h`) and mapped on
   ray by ray (`FILL_PICTURE`). The floor is drawn after the solids, only
   where none is. Shortcuts
   reach it as `fx_input`'s `combo_mods`/`combo_key`, filled in
   `src/dongle_screen_fx.c` (`shortcut`).
-- Board's frame time, from the frame-rate lines (`CONFIG_DONGLE_SCREEN_FX_FRAME_RATE`):
-  build 374 about 140 ms drawing + 55 sending (5 fps); build 384, on the wide
-  shot, 80 ms drawing (the dongle's screen 15, solids 30, floor 28, edges 8)
-  + 50 sending (CPU 13, SPI 37), 7 fps. SPI's 37 ms is the panel link's limit
-  (a frame is 33.6 ms at 32 MHz). Since 384: the floor in perspective every
-  8 pixels, the dongle's screen every other frame, the send's pixels as
-  32-bit words. Not done yet, biggest first:
-  - draw the next frame while the last one is sent (SPI is ~37 ms of
-    waiting): send from `shown`, which already holds a copy, on a thread of
-    its own; mind the screensaver transitions, which read `shown`;
-  - compile `fx.c` at `-O2` (ZMK builds `-Os`). Board's deepest calls took
-    ~2.3 KB of the display thread's 8 KB at `-Os` (each function's
-    `push`/`sub sp` in the `.elf`); check again after;
-  - the edges: only over the rows and columns the solids reach.
+- Board's frame time, from the frame-rate lines (`CONFIG_DONGLE_SCREEN_FX_FRAME_RATE`,
+  each a second's average): build 384 7 fps (80 ms drawing + 50 sending);
+  build 399 12-13 fps, 68-73 ms drawing (dongle's screen 5, dongle 2, cases
+  8, key shadows 4, keys 16-20, floor 17-27, edges 5-14) while the last
+  frame is sent (40: CPU 5, SPI 35, the panel link's limit), ~7 ms more
+  between frames. What got it there: sending on a thread of its own while
+  the next frame is drawn (`send_loop`, `wait_sent`), `fx.c` and the
+  sending at `-O2`, `fx_fill`/`fx_copy` (the toolchain's picolibc has
+  memset and memcpy a byte at a time), no switch stems on Board, the
+  dongle's screen every fourth frame, edges skipping solids' insides four
+  pixels at a time, 1 ms between frames. Stopped there: what is left is
+  under 1 fps each. Tried and undone: the floor in fixed point (build 395),
+  twice as slow on the M4 as its floats. Speed on the PC (`tools/fx_preview`,
+  callgrind) didn't predict the dongle's: measure on it.
+- The display thread's stack is 6.5 KB (`config/prospector_adapter.conf`),
+  1.5 KB under the module's, to make room for the sending thread's 1 KB
+  (`SEND_STACK`); Board's deepest calls took ~2.3 KB at `-Os`.
 - RAM: a dongle has a few hundred bytes to a few KB to spare (the
-  Waterfowl least: its encoders and scrolling take ~5 KB). Check `_end` in
+  Waterfowl least, 292 bytes at build 399: its encoders and scrolling take
+  ~5 KB). Check `_end` in
   the release's `.elf`s (RAM ends at 0x20040000) after adding anything
   static. The C heap is a fixed 4 KB (`config/prospector_adapter.conf`), so
   running out fails the build; big per-animation state goes in `fx_own`.
