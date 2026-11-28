@@ -4252,17 +4252,18 @@ static const struct {
     struct fx_theme theme; /* how that text is set out, see fx.h: fx_theme adds the colours */
     bool debug;            /* see fx_is_debug */
     bool keys;             /* see fx_shows_keys */
+    bool smooth;           /* see fx_smooths */
     uint8_t saver;         /* can be the screensaver: the way into it (FX_TR_*) */
 } effects[] = {
     {"DEBUG", debug_start, debug_frame, debug_colors, NULL, {0}, .debug = true},
     {"STATUS", status_start, status_frame, debug_colors, NULL, {0}, .keys = true},
     {"TYPIST", keys_start, keys_frame, debug_colors, NULL, {0}, .keys = true},
-    {"BOARD", board_start, board_frame, board_colors, NULL, {.dots = true, .drop = CORNER_DROP}},
+    {"BOARD", board_start, board_frame, board_colors, NULL, {.dots = true, .drop = CORNER_DROP}, .smooth = true},
     {"WARP", warp_start, warp_frame, NULL, &warp_text, {.dots = true, .drop = CORNER_DROP}, .saver = FX_TR_HYPERSPACE},
     {"CODE", code_start, code_frame, NULL, &code_text, {.font = FX_FONT_PIXEL, .dots = true, .drop = CORNER_DROP}, .saver = FX_TR_MELT},
     {"LIFE", life_start, life_frame, NULL, &life_text, {.dots = true, .drop = CORNER_DROP}, .saver = FX_TR_INFECT},
     {"SHOWROOM", showroom_start, showroom_frame, NULL, &showroom_text, {.dots = true, .drop = CORNER_DROP},
-     .saver = FX_TR_COLLAPSE},
+     .saver = FX_TR_COLLAPSE, .smooth = true},
 };
 #define FX_COUNT ((int)(sizeof(effects) / sizeof(effects[0])))
 
@@ -4273,6 +4274,8 @@ const char *fx_name(int fx) { return fx >= 0 && fx < FX_COUNT ? effects[fx].name
 bool fx_is_debug(int fx) { return fx >= 0 && fx < FX_COUNT && effects[fx].debug; }
 
 bool fx_shows_keys(int fx) { return fx >= 0 && fx < FX_COUNT && effects[fx].keys; }
+
+bool fx_smooths(int fx) { return fx >= 0 && fx < FX_COUNT && effects[fx].smooth; }
 
 /* The theme's colours for the status text: the symbol when the computer is
  * connected, and when it isn't. */

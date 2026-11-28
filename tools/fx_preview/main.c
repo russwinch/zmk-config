@@ -404,10 +404,20 @@ int main(int argc, char **argv) {
             fx_draw_notice(fb, fx_scheme_name(theme), place);
         }
 
+        static uint16_t pair[2][FX_W * 2];
         for (int y = 0; y < FX_H * 2; y++) {
-            /* as the dongle does: the panel's byte order, then the text */
+            /* as the dongle does: doubled (fx_smooths), the panel's byte order, then the text */
+            if (y % 2 == 0) {
+                if (fx_smooths(fx)) {
+                    fx_smooth_rows(fb, y / 2, 0, FX_W - 1, palette, pair[0], pair[1]);
+                } else {
+                    for (int x = 0; x < FX_W * 2; x++) {
+                        pair[0][x] = pair[1][x] = palette[fb[(y / 2) * FX_W + x / 2]];
+                    }
+                }
+            }
             for (int x = 0; x < FX_W * 2; x++) {
-                uint16_t c = palette[fb[(y / 2) * FX_W + x / 2]];
+                uint16_t c = pair[y % 2][x];
                 row[x] = (uint16_t)(c >> 8 | c << 8);
             }
             if (!plain) {

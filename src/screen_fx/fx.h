@@ -361,6 +361,42 @@ bool fx_is_debug(int fx);
  * animation is. */
 bool fx_shows_keys(int fx);
 
+/* A 3D screen (Board, Showroom): doubled onto the panel with fx_smooth_rows,
+ * not as 2x2 blocks. */
+bool fx_smooths(int fx);
+
+/*
+ * Frame row y, columns x0 to x1, doubled onto the panel's two rows r0 and r1
+ * (twice as many pixels each, from r0[0]) as Scale2x does it: each pixel's
+ * four quarters take a neighbour's colour where two of its neighbours that
+ * meet at that corner are the same and the other two differ, so a stair on
+ * a slanting edge is rounded off instead of doubled. Only compares palette
+ * indexes, no colours mixed. A pixel's quarters look one row above and below
+ * and one column either side: what is sent again when the frame changes has
+ * to take that in.
+ */
+static inline void fx_smooth_rows(const uint8_t *fb, int y, int x0, int x1, const uint16_t *palette,
+                                  uint16_t *r0, uint16_t *r1) {
+    const uint8_t *row = fb + y * FX_W;
+    const uint8_t *up = y > 0 ? row - FX_W : row, *down = y < FX_H - 1 ? row + FX_W : row;
+    for (int x = x0; x <= x1; x++) {
+        const uint8_t e = row[x], b = up[x], h = down[x];
+        const uint8_t d = x > 0 ? row[x - 1] : e, f = x < FX_W - 1 ? row[x + 1] : e;
+        const uint16_t c = palette[e];
+        uint16_t c0 = c, c1 = c, c2 = c, c3 = c;
+        if (b != h && d != f) {
+            c0 = d == b ? palette[d] : c;
+            c1 = b == f ? palette[f] : c;
+            c2 = d == h ? palette[d] : c;
+            c3 = h == f ? palette[f] : c;
+        }
+        *r0++ = c0;
+        *r0++ = c1;
+        *r1++ = c2;
+        *r1++ = c3;
+    }
+}
+
 /* FX_W * FX_H bytes for the animations to keep between frames. Call before
  * fx_start, and again if the memory moves. */
 void fx_set_canvas(uint8_t *memory);

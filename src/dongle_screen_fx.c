@@ -11,7 +11,7 @@
  * panel at once.
  *
  * A frame is 140x120 palette indexes, sent doubled (280x240) in bands of 16
- * panel rows. Only the part of a band that changed since the last frame is
+ * panel rows: as 2x2 blocks, or for the 3D screens smoothed (fx_smooths). Only the part of a band that changed since the last frame is
  * sent: the SPI link is what limits the frame rate (a whole frame takes
  * about 35 ms at 32 MHz, config/prospector_adapter.overlay). The sending
  * runs on a thread of its own, while the next frame is drawn.
@@ -896,6 +896,7 @@ static void panel_write(int x, int y, const struct display_buffer_descriptor *de
 static struct {
     int16_t x0, x1; /* the frame columns to send, none if x1 < x0 */
     bool text;      /* with the status text over them */
+    bool smooth;    /* doubled with fx_smooth_rows, not as blocks */
 } send_band[BANDS];
 
 static K_SEM_DEFINE(send_go, 0, 1);
@@ -927,9 +928,13 @@ static void send_bands(void) {
              * same colour twice) into each of the two rows. band is 4-byte
              * aligned and width is even, so both rows are too */
             uint32_t *row0 = (uint32_t *)out, *row1 = (uint32_t *)(out + width);
-            for (int x = 0; x < width / 2; x++) {
-                const uint32_t c = palette[in[x]];
-                row0[x] = row1[x] = c | c << 16;
+            if (send_band[b].smooth) {
+                fx_smooth_rows(shown, y, x0, x1, palette, out, out + width);
+            } else {
+                for (int x = 0; x < width / 2; x++) {
+                    const uint32_t c = palette[in[x]];
+                    row0[x] = row1[x] = c | c << 16;
+                }
             }
             if (send_band[b].text) {
                 overlay_blend_row(out, x0 * 2, y * 2, width);
@@ -981,6 +986,7 @@ static void start_sending(void) {
 /* Send what changed in the frame (or all of it) to the panel, from the
  * sending thread: only after wait_sent. */
 static void show_frame(void) {
+    const bool smooth = fx_smooths(screen - 1);
     for (int b = 0; b < BANDS; b++) {
         const int top = b * BAND_ROWS;
         int x0 = 0, x1 = FX_W - 1;
@@ -990,7 +996,10 @@ static void show_frame(void) {
             /* the columns this band differs in */
             x0 = FX_W;
             x1 = -1;
-            for (int y = top; y < top + BAND_ROWS; y++) {
+            /* smoothed, a pixel's look also hangs on the rows above and below it */
+            const int from = smooth && top > 0 ? top - 1 : top;
+            const int to = smooth && top + BAND_ROWS < FX_H ? top + BAND_ROWS + 1 : top + BAND_ROWS;
+            for (int y = from; y < to; y++) {
                 const uint8_t *now = &frame[y * FX_W], *was = &shown[y * FX_W];
                 for (int x = 0; x < x0; x++) {
                     if (now[x] != was[x]) {
@@ -1005,6 +1014,11 @@ static void show_frame(void) {
                     }
                 }
             }
+            /* and on the columns either side */
+            if (smooth && x1 >= x0) {
+                x0 = MAX(x0 - 1, 0);
+                x1 = MIN(x1 + 1, FX_W - 1);
+            }
             /* text that pulses, flashes or fades changes with the picture under it still */
             if (text) {
                 x0 = MIN(x0, text_x0);
@@ -1014,6 +1028,7 @@ static void show_frame(void) {
         send_band[b].x0 = x0;
         send_band[b].x1 = x1;
         send_band[b].text = text;
+        send_band[b].smooth = smooth;
     }
     fx_copy(shown, frame, PIXELS);
     redraw_all = false;
