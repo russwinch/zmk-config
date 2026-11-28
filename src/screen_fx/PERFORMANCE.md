@@ -135,6 +135,25 @@ At build 399 each was judged to be worth under 1 fps on its own.
 - `FLR` (17-27 ms): skip rows wholly under solids, or draw the grid lines
   only and fill flat between them.
 - `EDG`: only over the rows and columns the solids reach.
+- Game-style techniques, parked for now (most likely gain first). On this
+  chip the time goes on filling pixels, not on working out shapes.
+  - Less overdraw. Board draws back to front, so on a close-up a pixel is
+    filled two to four times (case, then shadows, then keys; `CAS` + `SHD`
+    + `KEY` is ~28 ms). Drawing front to back with a per-row list of
+    covered spans would fill only the gaps. This is the biggest gain and
+    the most work, and there is no RAM for a depth buffer.
+  - Level of detail by size on screen. A key under ~8 px across could be
+    its top face plus one darker side, not a full cap, and lose its
+    shadow. Most keys in the wide shot qualify.
+  - Skip whole parts off screen. On close-ups most keys are outside the
+    frame but are still projected and clipped corner by corner. One
+    bounding-box check per part would skip them.
+  - A cheaper backdrop than the grid floor (17-27 ms): worked out once per
+    row, sparse points (stars), or glyphs. The styles pass may do this
+    anyway.
+  - Already in: back faces skipped (`show_face`), the floor in perspective
+    every 8 px, the dongle's screen as a smaller, sparser copy every
+    fourth frame, edges skipping flat runs.
 - The SPI wait (~35 ms) is the floor for a full-screen change. Past that,
   only sending less helps: smaller changed areas, or fewer bands sent when
   the camera moves slowly.
