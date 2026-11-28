@@ -2563,7 +2563,11 @@ static float show_fog_from, show_fog_span = 1;
 
 /* What the dongle's screen shows along row y from x0 to x1: where the ray
  * through each pixel meets the screen, in show_thumb. The ray moves by
- * cam.r a pixel, so all but one division is worked out once for the row. */
+ * cam.r a pixel, so all but one division is worked out once for the row;
+ * and that one is only every PICTURE_STEP pixels, in straight lines between
+ * (in 16.16), as the floor was: a division a pixel took ~14 ms when the
+ * screen filled the shot. */
+#define PICTURE_STEP 8
 static void show_picture_row(uint8_t *row, int x0, int x1, int y) {
     float d[3], o[3];
     for (int c = 0; c < 3; c++) {
@@ -2573,17 +2577,31 @@ static void show_picture_row(uint8_t *row, int x0, int x1, int y) {
     const float xx = THUMB_W / dot3(show_scr_x, show_scr_x), yy = THUMB_H / dot3(show_scr_y, show_scr_y);
     const float on = dot3(o, show_scr_n), ox = dot3(o, show_scr_x) * xx, oy = dot3(o, show_scr_y) * yy;
     float across = dot3(d, show_scr_n), dx = dot3(d, show_scr_x) * xx, dy = dot3(d, show_scr_y) * yy;
-    const float across_step = dot3(cam.r, show_scr_n), dx_step = dot3(cam.r, show_scr_x) * xx,
-                dy_step = dot3(cam.r, show_scr_y) * yy;
-    for (int x = x0; x <= x1; x++) {
-        if (across > -1e-6f && across < 1e-6f) {
-            row[x] = show_thumb[0][0];
-        } else {
+    const float across_step = dot3(cam.r, show_scr_n) * PICTURE_STEP;
+    const float dx_step = dot3(cam.r, show_scr_x) * xx * PICTURE_STEP, dy_step = dot3(cam.r, show_scr_y) * yy * PICTURE_STEP;
+    /* where the ray at the next step's start lands, in 16.16 */
+    int32_t u = 0, v = 0;
+    for (int x = x0;; x += PICTURE_STEP) {
+        int32_t u1 = 0, v1 = 0;
+        if (across < -1e-6f || across > 1e-6f) {
             const float t = on / across;
-            const int tx = (int)clampf(t * dx - ox, 0, THUMB_W - 0.001f);
-            const int ty = (int)clampf(t * dy - oy, 0, THUMB_H - 0.001f);
-            row[x] = show_thumb[ty][tx];
+            u1 = (int32_t)(clampf(t * dx - ox, 0, THUMB_W - 0.001f) * 65536);
+            v1 = (int32_t)(clampf(t * dy - oy, 0, THUMB_H - 0.001f) * 65536);
         }
+        if (x > x0) {
+            const int from = x - PICTURE_STEP, to = x <= x1 + 1 ? x : x1 + 1;
+            const int32_t du = (u1 - u) / PICTURE_STEP, dv = (v1 - v) / PICTURE_STEP;
+            for (int i = from; i < to; i++) {
+                row[i] = show_thumb[v >> 16][u >> 16];
+                u += du;
+                v += dv;
+            }
+            if (x > x1) {
+                return;
+            }
+        }
+        u = u1;
+        v = v1;
         across += across_step;
         dx += dx_step;
         dy += dy_step;
