@@ -383,13 +383,40 @@ static inline void fx_smooth_rows(const uint8_t *fb, int y, int x0, int x1, cons
     const uint8_t *up = y > 0 ? row - FX_W : row, *down = y < FX_H - 1 ? row + FX_W : row;
     uint32_t *w0 = (uint32_t *)r0, *w1 = (uint32_t *)r1;
     for (int x = x0; x <= x1;) {
-        /* four at a time, where the rows above and below them are the same */
+        /* four at a time, where the rows above and below them are the same,
+         * or Scale2x would change none of them */
         uint32_t above = 0, below = 1, here;
         if (x + 3 <= x1) {
             __builtin_memcpy(&above, up + x, 4);
             __builtin_memcpy(&below, down + x, 4);
         }
-        if (above == below) {
+        bool plain = above == below;
+        if (!plain && x + 3 <= x1 && x > 0 && x + 4 < FX_W) {
+            /* which of the four Scale2x changes (above and below differ, and
+             * left and right do): a byte's top bit; none, and they go as they are */
+            uint32_t left, right;
+            __builtin_memcpy(&left, row + x - 1, 4);
+            __builtin_memcpy(&right, row + x + 1, 4);
+            const uint32_t ud = above ^ below, lr = left ^ right;
+            const uint32_t change = (((ud & 0x7f7f7f7fu) + 0x7f7f7f7fu) | ud) &
+                                    (((lr & 0x7f7f7f7fu) + 0x7f7f7f7fu) | lr) & 0x80808080u;
+            if (change) {
+                __builtin_memcpy(&here, row + x, 4);
+                for (int k = 0; k < 4; k++, x++) {
+                    const uint32_t c = palette[(here >> (8 * k)) & 0xff];
+                    if (!(change & (0x80u << (8 * k)))) {
+                        *w0++ = *w1++ = c | c << 16;
+                        continue;
+                    }
+                    const uint8_t b = up[x], h = down[x], d = row[x - 1], f = row[x + 1];
+                    *w0++ = (d == b ? palette[d] : c) | (b == f ? palette[f] : c) << 16;
+                    *w1++ = (d == h ? palette[d] : c) | (h == f ? palette[f] : c) << 16;
+                }
+                continue;
+            }
+            plain = true;
+        }
+        if (plain) {
             __builtin_memcpy(&here, row + x, 4);
             if (here == (here & 0xff) * 0x01010101u) { /* and all one colour */
                 const uint32_t c = palette[here & 0xff], two = c | c << 16;
