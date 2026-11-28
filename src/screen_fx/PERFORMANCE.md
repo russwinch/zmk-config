@@ -1,0 +1,137 @@
+# Making the dongle's screens quicker
+
+Notes for the next round of speeding up the dongle's animations (mostly
+Board, the heaviest). They cover what was measured, what helped, what didn't
+and what is left. They were gathered from builds 374 to 401 (November 2026).
+The user-facing docs are `README.md` here and the repo's own README.
+
+## Measure on the dongle
+
+- Turn on `CONFIG_DONGLE_SCREEN_FX_FRAME_RATE=y` in
+  `config/prospector_adapter.conf`; it is off normally. Each number is
+  averaged over a second and changes once a second:
+  - `FPS DRAW WAIT`: frames a second, ms drawing a frame, and ms it then
+    waited for the frame before it to finish sending.
+  - Board's stages, in ms (`stage()` in `fx.c`, `fx_stage_text`): `SCR` (the
+    dongle's own screen in the scene), `DGL` (the dongle), `CAS` (the
+    halves' cases and covers), `SHD` (key shadows), `KEY` (keys, dials,
+    rollers), `FLR` (floor), `EDG` (edges and glow). A stage named twice
+    (once for each half) is added up.
+  - `SEND CPU SPI`: the last frame's sending in all, its CPU part, and its
+    wait on SPI.
+- The PC doesn't predict the dongle. Speed in `tools/fx_preview` or
+  callgrind ranked changes wrongly more than once (see the fixed-point
+  floor below). Push a build, flash the dongle, and read the numbers.
+- Check that a change leaves the picture as it was. Render
+  `tools/fx_preview.py --stills` before and after, and compare the PNGs
+  pixel for pixel. Most changes here were pixel-for-pixel the same.
+
+## The hardware
+
+- nRF52840: one Cortex-M4F at 64 MHz with a single-precision FPU. It has
+  **no rounding instructions**, so `ceilf`/`floorf` are library calls; use
+  `ceil_int`/`floor_int` in `fx.c`. Integer division is slow and float
+  division only a little better. Plain float `+ - *` is cheap, cheaper than
+  fixed point that carries several values along a row.
+- The panel's SPI tops out at 32 MHz (the nRF52840 offers 8, 16 or 32;
+  `config/prospector_adapter.overlay`). A whole 280x240 frame takes 33.6 ms
+  on the wire, and about 35-37 ms with the driver around it. That caps a
+  full-screen change at about 27 fps. Only the columns of each 8-row band
+  that changed are sent (`show_frame`).
+- Frames are drawn at 140x120 and doubled to the panel's 280x240. Board
+  and Showroom are doubled with Scale2x (`fx_smooth_rows`, `fx_smooths`)
+  and everything else as 2x2 blocks. Drawing at full size would be four
+  times the work.
+- The toolchain's picolibc is built for size: `memset`/`memcpy` go a byte
+  at a time. Use `fx_fill`/`fx_copy` (`fx.h`, a word at a time) for rows
+  and frames.
+
+## Board's frame time, build by build
+
+| Build | fps | Drawing | Sending | Notes |
+|---|---|---|---|---|
+| 374 | 5 | ~140 ms | 55 ms after it | before any of this |
+| 384 | 7 | 80 ms (SCR 15, solids 30, FLR 28, EDG 8) | 50 ms after it (CPU 13, SPI 37) | wide shot |
+| 399 | 12-13 | 68-73 ms (SCR 5, DGL 2, CAS 8, SHD 4, KEY 16-20, FLR 17-27, EDG 5-14) | 40 ms (CPU 5, SPI 35) while the next frame is drawn | ~7 ms more between frames |
+
+Since 399, `SEND` also does Scale2x on Board and Showroom: expect its CPU part
+to grow by a few ms. That hasn't been measured on the dongle yet.
+
+## What helped (biggest first)
+
+- **Sending on its own thread while the next frame is drawn** (`send_loop`,
+  `wait_sent`, from the copy in `shown`). SPI is mostly waiting, so drawing
+  and sending now overlap instead of adding up. Anything that touches
+  `shown`, the palette, the status text, `band` or the panel waits for it
+  first. The screensaver transitions read `shown`.
+- **Drawing less often or less of it.** The floor is drawn after the solids,
+  and only where no solid is. A row's rays are worked out once. The glow
+  only looks around keys that glow, using a lookup table. A fill sets each
+  span at once and works out each edge's slope once. Together these made
+  Board about twice as quick (commit a539fb4).
+- **The floor in perspective every 8 pixels** and in straight lines between,
+  as old games did. Spans the horizon crosses stay per pixel. About twice
+  as quick as the 28 ms it took at build 384.
+- **The dongle's own screen** (`board_thumb`, 35x30, a pixel for each 4x4)
+  is drawn every fourth frame, not every frame. At its size the difference
+  can't be seen.
+- **`-O2` for `fx.c` and `dongle_screen_fx.c`** (`CMakeLists.txt`; ZMK
+  builds `-Os`). Every stage fell a little, and flash had room.
+- **`fx_fill`/`fx_copy`** instead of picolibc's byte-at-a-time ones.
+- **Sending each pixel as one 32-bit word** (the colour twice) into both
+  panel rows at once. Sending's CPU part went from 13 ms to 5.
+- **Edges: skip four pixels at a time** over empty floor and over solids'
+  insides (four in a row with one solid, one colour, and the same as their
+  neighbours can't hold an edge). A colour's material is looked up, not
+  worked out, and there are no bounds checks in the inner loop.
+- **Solids: no `ceilf`/`floorf` calls**, and a turned part's sine and cosine
+  are worked out once per part, not per corner.
+- **Board leaves out the switch stems** under the caps, which only showed a
+  few pixels on close-ups (Showroom keeps them).
+- **1 ms between frames instead of 5.** Work already waiting on the display
+  queue runs first anyway.
+
+## What didn't, and what broke
+
+- **Fixed-point floor (build 395)**: twice as slow on the dongle (FLR 35-50
+  ms against ~22), though quicker on the PC. Stepping six values along each
+  row costs the M4 more than the float sums did. It was undone in the next
+  build.
+- **`CONFIG_INIT_STACKS`** (for a free-stack reading) coincided with builds
+  378-379 starting black with no backlight. It was dropped, but the real
+  cause was RAM (next point). Measure stack depth from the `.elf` instead:
+  each function's `push`/`sub sp`.
+- **RAM ran out silently (builds 376-382: black screen)**. The C heap,
+  which Bluetooth's crypto uses, was whatever RAM was left, and had shrunk
+  to 36 bytes. It is now a fixed 4 KB
+  (`CONFIG_COMMON_LIBC_MALLOC_ARENA_SIZE`), so running out fails the link
+  instead. Big per-animation state shares one block (`fx_own`, `OWN_FITS`).
+- **The sending thread didn't fit the Waterfowl dongle** (builds 389-391
+  failed to link). The display thread's stack went from 8 KB to 6.5 KB
+  (`CONFIG_ZMK_DISPLAY_DEDICATED_THREAD_STACK_SIZE`) to make room for
+  `SEND_STACK`'s 1 KB. Board's deepest calls take ~2.3 KB.
+
+## Limits to keep in mind
+
+- RAM: the Waterfowl dongle had 292 bytes to spare at build 399; the others
+  have a few KB. After adding anything static, check `_end` in the
+  release's `.elf`s (`dongle-elf.tar.gz`; RAM ends at 0x20040000). Prefer
+  `static` buffers inside a function to stack ones (the display thread's
+  stack is small), and per-animation state in `fx_own`.
+- Stack: 6.5 KB on the display thread and 1 KB on the sending thread.
+  `-O2` inlines more, so recheck the deepest call chain after big changes.
+- Only one animation runs at a time, and its memory is borrowed from one of
+  LVGL's draw buffers. A transition's other picture is the last frame.
+
+## Ideas not done yet
+
+At build 399 each was judged to be worth under 1 fps on its own.
+
+- `KEY` (16-20 ms) is now the biggest stage. Cull keys facing away, or
+  draw each key's top and sides with fewer points.
+- `FLR` (17-27 ms): skip rows wholly under solids, or draw the grid lines
+  only and fill flat between them.
+- `EDG`: only over the rows and columns the solids reach.
+- The SPI wait (~35 ms) is the floor for a full-screen change. Past that,
+  only sending less helps: smaller changed areas, or fewer bands sent when
+  the camera moves slowly.
