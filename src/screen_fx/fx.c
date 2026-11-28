@@ -2948,6 +2948,9 @@ static int show_away(const struct fx_input *in, const struct fx_part *p, int mat
     return look == HALF_UP ? mat : MAT_AWAY + look - HALF_DROPPED;
 }
 
+/* Each key's switch stem under its cap: Showroom's, not Board's. */
+static bool show_stems;
+
 /* Part `p` (key position `key`, or -1 for an extra). */
 static void show_part(uint8_t *fb, const struct fx_input *in, const struct fx_part *p, int key) {
     const float hw = p->w / 2.0f, hh = p->h / 2.0f;
@@ -2957,7 +2960,7 @@ static void show_part(uint8_t *fb, const struct fx_input *in, const struct fx_pa
         const float press = show_key_state(in, key, &mat);
         mat = show_away(in, p, mat);
         const float foot = SHOW_PCB + SHOW_SWITCH - press;
-        if (draw_w == FX_W) { /* too small to see on the dongle's screen */
+        if (show_stems && draw_w == FX_W) { /* too small to see on the dongle's screen */
             show_box(fb, p, hw - 14, hh - 14, 0, SHOW_PCB, foot, MAT_RUBBER, false);
         }
         show_box(fb, p, hw - 4, hh - 4, 9, foot, foot + SHOW_CAP, mat, true);
@@ -3428,6 +3431,7 @@ static void shot_camera(int shot, float u, float *target, float *view) {
 
 static void showroom_start(uint16_t *palette) {
     show_halves = false;
+    show_stems = true;
     knobs_start();
     for (int i = 0; i < SHOW_BG_N; i++) {
         const int k = i * 256 / (SHOW_BG_N - 1);
@@ -3774,6 +3778,7 @@ static void board_looks(void);
 static void board_start(uint16_t *palette) {
     showroom_start(palette); /* the board's size, the lights, the keys' glow; board_colors colours it */
     show_halves = true;      /* each half as half_look has it */
+    show_stems = false;      /* the caps hide them all but a few pixels, and they cost ~1 fps */
     board_looks();
     show_glint = -10000; /* no glint sweeping over it */
     show_live = true;    /* the dongle's screen shows the last frame */
