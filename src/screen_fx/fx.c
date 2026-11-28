@@ -2556,8 +2556,12 @@ static int draw_w = FX_W, draw_h = FX_H;
 enum { FILL_SOLID, FILL_GLINT, FILL_FLOOR_SHADOW, FILL_TOP_SHADOW, FILL_PICTURE };
 
 /* Board's shading: each material's SHOW_BANDS entries are tones, darkest
- * first, and a face is flat in the one nearest how lit it is. */
+ * first, and a face is flat in the one nearest how lit it is, less with
+ * depth past show_fog_from (fading out over show_fog_span). Its desk
+ * shadows turn its floor colour show_floor[0] into show_floor[1]. */
 static bool show_toned;
+static float show_fog_from, show_fog_span = 1;
+static uint8_t show_floor[2];
 
 /* What the dongle's screen shows along row y from x0 to x1: where the ray
  * through each pixel meets the screen, in show_thumb. The ray moves by
@@ -2668,8 +2672,8 @@ static void show_fill(uint8_t *fb, float (*pts)[3], int n, uint8_t color, uint8_
             switch (mode) {
             case FILL_FLOOR_SHADOW:
                 for (int x = x0; x <= x1; x++) {
-                    if (ids[x] == 0 && row[x] >= SHOW_BG && row[x] < SHOW_SHADOWED) {
-                        row[x] += SHOW_BG_N;
+                    if (ids[x] == 0 && (show_toned ? row[x] == show_floor[0] : row[x] >= SHOW_BG && row[x] < SHOW_SHADOWED)) {
+                        row[x] = show_toned ? show_floor[1] : row[x] + SHOW_BG_N;
                     }
                 }
                 break;
@@ -2734,11 +2738,18 @@ static void show_face(uint8_t *fb, const float (*pts)[3], int n, const float *no
     float view[3] = {to_cam_v[0], to_cam_v[1], to_cam_v[2]};
     norm3(view);
     if (show_toned && mat >= 0 && (mode == FILL_SOLID || mode == FILL_GLINT)) {
-        /* how lit, 0 to SHOW_BANDS - 1 in tones: the key light, some fill from all round, and the
-         * light from behind catching it side on; flat in the nearest */
+        /* how lit, 0 to SHOW_BANDS - 1 in tones: the key light, some fill from all round, the
+         * light from behind catching it side on, and a highlight where the key light glances
+         * off towards the camera; less with depth, as fog; flat in the nearest */
         const float lit = dot3(normal, show_light), back = dot3(normal, show_back);
-        const float tone = 0.2f + 3.6f * (lit > 0 ? lit : 0) + (back > 0.3f && dot3(normal, view) < 0.6f ? 1.4f * back : 0);
-        const int k = (int)(tone + 0.5f);
+        float half[3] = {show_light[0] + view[0], show_light[1] + view[1], show_light[2] + view[2]};
+        norm3(half);
+        float shine = dot3(normal, half);
+        shine = shine > 0.85f ? (shine - 0.85f) * (1 / 0.15f) : 0;
+        const float far = clampf((c[0][2] - show_fog_from) / show_fog_span, 0, 1);
+        const float tone = 0.2f + 3.2f * (lit > 0 ? lit : 0) + 1.2f * shine * shine +
+                           (back > 0.3f && dot3(normal, view) < 0.6f ? 1.4f * back : 0) - 1.6f * far;
+        const int k = tone < 0 ? 0 : (int)(tone + 0.5f);
         show_fill(fb, c, n, (uint8_t)(SHOW_MAT + mat * SHOW_BANDS + (k < SHOW_BANDS ? k : SHOW_BANDS - 1)), FILL_SOLID, 0);
         return;
     }
@@ -3447,6 +3458,7 @@ static void shot_camera(int shot, float u, float *target, float *view) {
 static void showroom_start(uint16_t *palette) {
     show_halves = false;
     show_toned = false;
+    show_fog_from = 1e9f;
     show_stems = true;
     knobs_start();
     for (int i = 0; i < SHOW_BG_N; i++) {
@@ -3644,6 +3656,7 @@ static void showroom_frame(uint8_t *fb, const struct fx_input *in) {
 #define BOARD_SKY (BOARD_FLOOR + 1)    /* the sky */
 #define BOARD_SKY_DOT (BOARD_SKY + 1)  /* and the dots along the horizon */
 #define BOARD_BURST (BOARD_SKY_DOT + 1) /* the halftone impact's dots */
+#define BOARD_FLOOR_SHADOW (BOARD_BURST + 1) /* the board's shadow on the floor */
 
 #define BOARD_CALM 24.0f    /* 30ths of a second without a key before it pulls back */
 #define BOARD_IMPACT 10.0f  /* the impact frame's length, 30ths of a second */
@@ -3763,6 +3776,7 @@ static void board_colors(uint16_t *palette) {
     palette[BOARD_INK] = color565(ink);
     palette[BOARD_SKY] = color565(mix(base, t->layer, light ? 70 : 120));
     palette[BOARD_FLOOR] = color565(mix(base, t->layer, light ? 40 : 70));
+    palette[BOARD_FLOOR_SHADOW] = color565(mix(base, t->layer, light ? 75 : 30));
     palette[BOARD_SKY_DOT] = color565(light ? mix(base, t->layer, 150) : mix(t->layer, t->bright, 110));
     /* each material lit; a pressed key's own colour; a half not connected: red, grey or green */
     const struct color own[MAT_HOT] = {
@@ -3811,6 +3825,8 @@ static void board_start(uint16_t *palette) {
     show_halves = true;      /* each half as half_look has it */
     show_stems = false;      /* the caps hide them all but a few pixels, and they cost ~1 fps */
     show_toned = true;       /* its faces in tones of their colour */
+    show_floor[0] = BOARD_FLOOR;
+    show_floor[1] = BOARD_FLOOR_SHADOW;
     board_looks();
     show_glint = -10000; /* no glint sweeping over it */
     show_live = true;    /* the dongle's screen shows the last frame */
@@ -4110,6 +4126,13 @@ static void board_label_draw(uint8_t *fb, bool impact) {
     }
 }
 
+/* The fog for a camera `dist` from what it looks at: from a little past
+ * that, over most of the board's depth again. */
+static void board_fog(float dist) {
+    show_fog_from = dist * 0.95f;
+    show_fog_span = dist * 1.4f;
+}
+
 /* The dongle's own screen: the whole board as board_wide films it, drawn
  * THUMB_W by THUMB_H at the top left of fb (the frame is drawn over it
  * next), its own screen in it blank glass. */
@@ -4120,6 +4143,7 @@ static void board_thumb(uint8_t *fb, const struct fx_input *in) {
     board_wide(&v);
     v.pitch += BOARD_THUMB_TILT; /* more from above: the keys read better that small */
     show_camera(v.target, v.yaw, v.pitch, v.dist, v.focal * THUMB_W / FX_W);
+    board_fog(v.dist);
     draw_w = THUMB_W;
     draw_h = THUMB_H;
     show_live = false;
@@ -4221,7 +4245,16 @@ static void board_frame(uint8_t *fb, const struct fx_input *in) {
         }
     }
 
+    const bool impact = board_impact >= 0 && board_impact < BOARD_IMPACT;
+    /* the ink-on-paper impact draws its own; otherwise the backdrop and the shadows on it, then the solids */
+    const bool ink_impact = impact && board_impact_style == BOARD_IMPACT_INK;
     memset(canvas, 0, PIXELS);
+    board_fog(board_now.dist);
+    if (!ink_impact) {
+        board_floor(fb);
+        show_desk_shadows(fb);
+    }
+    stage("FLR");
     show_id = 0;
     show_dongle(fb);
     stage("DGL");
@@ -4229,13 +4262,6 @@ static void board_frame(uint8_t *fb, const struct fx_input *in) {
     show_half(fb, in, cam.pos[0] > 0 ? 1 : -1);
     show_half(fb, in, cam.pos[0] > 0 ? -1 : 1);
 
-    const bool impact = board_impact >= 0 && board_impact < BOARD_IMPACT;
-    /* the ink-on-paper impact draws its own; the halftone one draws over the board as it is */
-    const bool ink_impact = impact && board_impact_style == BOARD_IMPACT_INK;
-    if (!ink_impact) {
-        board_floor(fb);
-    }
-    stage("FLR");
     if (ink_impact) {
         float at[3], c[3];
         board_key_at(board_aim, at);

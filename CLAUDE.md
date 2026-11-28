@@ -183,8 +183,11 @@ user's own computer: a cloud session can't see USB drives.
   from the theme in `board_colors`, its own entries after Showroom's), and
   swaps the backdrop, ink and glint for its own (`BOARD_INK` and after).
   Its look is inked: each material's five bands are tones, darkest first,
-  and a face is flat in the one nearest how lit it is (`show_toned`); ink
-  lines round each solid and where its faces meet. Dithering the faces
+  and a face is flat in the one nearest how lit it is (`show_toned`: key
+  light, fill, back light, a highlight, less with depth as fog); ink lines
+  round each solid and where its faces meet. Like Showroom it draws the
+  backdrop first, then the shadows on it (`show_desk_shadows`, turning
+  `show_floor[0]` into `[1]`), then the solids. Dithering the faces
   between tones (build 407) looked like glitches on the panel. A shortcut's
   impact is one of `BOARD_IMPACT_*`, picked at random: ink on paper and
   screentone (`board_impact_draw`), or halftone dots and speed lines over
