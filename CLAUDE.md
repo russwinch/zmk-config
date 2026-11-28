@@ -183,7 +183,8 @@ user's own computer: a cloud session can't see USB drives.
   from the theme in `board_colors`, its own entries after Showroom's), and
   swaps the backdrop, ink and glint for its floor, edges and glow. The
   dongle's screen shows the whole board from the wide shot, drawn again every
-  fourth frame at 35x30 (`board_thumb`, through `draw_w`/`draw_h`) and mapped on
+  fourth frame at 56x48, from higher than the wide shot and with no floor
+  grid (`board_thumb`, through `draw_w`/`draw_h`) and mapped on
   ray by ray (`FILL_PICTURE`). The floor is drawn after the solids, only
   where none is. Shortcuts
   reach it as `fx_input`'s `combo_mods`/`combo_key`, filled in

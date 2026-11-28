@@ -2459,12 +2459,12 @@ struct __attribute__((__may_alias__)) showroom_own {
 OWN_FITS(showroom_own);
 #define loose (OWN(showroom_own)->loose)
 
-/* The dongle's own screen, in Board: the last frame, small, a pixel for
- * each 4 by 4, found on the screen ray by ray (FILL_PICTURE), so it shows
+/* The dongle's own screen, in Board: the last frame, small (56x48, as big
+ * as fx_own holds), found on the screen ray by ray (FILL_PICTURE), so it shows
  * itself, smaller and smaller. Where the screen is: its top left corner,
  * along its top, down its side, and its normal. */
-#define THUMB_W (FX_W / 4)
-#define THUMB_H (FX_H / 4)
+#define THUMB_W (FX_W * 2 / 5)
+#define THUMB_H (FX_H * 2 / 5)
 struct __attribute__((__may_alias__)) board_own {
     uint8_t show_thumb[THUMB_H][THUMB_W];
 };
@@ -3645,6 +3645,7 @@ static float board_since;  /* since the last shortcut */
 static uint8_t board_count; /* shortcuts one after another */
 static uint8_t board_aim;   /* the key the camera is on */
 static uint8_t board_flicker;
+#define BOARD_THUMB_TILT 25 /* the dongle's screen: degrees more from above than the wide shot */
 #define BOARD_THUMB_EVERY 4 /* frames: the dongle's screen is too small to show more */
 static int board_thumb_due; /* frames until the dongle's screen is drawn again, 0: this one */
 static char board_label[12];
@@ -3797,6 +3798,7 @@ static void board_start(uint16_t *palette) {
 
 #define FLOOR_FAR 9000.0f /* where the grid has faded out */
 #define FLOOR_SPAN 8       /* pixels worked out in perspective, the rest in between */
+static bool floor_plain;   /* no grid, only the horizon's glow (the dongle's screen: it is noise that small) */
 
 /* A pixel of the floor: `rise` near enough how far above the horizon it is,
  * and on the floor (rise < 0) `t` a pixel's width there and (gx, gy) where
@@ -3804,7 +3806,7 @@ static void board_start(uint16_t *palette) {
 static inline __attribute__((always_inline)) uint8_t floor_pixel(float rise, float t, float gx, float gy) {
     const int glow = (int)((1 - fabsf(rise) * 7) * (SHOW_BG_N - 1));
     uint8_t c = glow > 0 ? (uint8_t)(BOARD_SKY + glow) : BOARD_SKY;
-    if (rise < 0) {
+    if (rise < 0 && !floor_plain) {
         const float depth = t * cam.focal;
         if (depth < FLOOR_FAR) {
             const float fx = fabsf(gx - (float)(int)gx - 0.5f) * BOARD_GRID;
@@ -4095,6 +4097,7 @@ static void board_thumb(uint8_t *fb, const struct fx_input *in) {
     stages_held = true; /* all of it is SCR */
     struct board_view v;
     board_wide(&v);
+    v.pitch += BOARD_THUMB_TILT; /* more from above: the keys read better that small */
     show_camera(v.target, v.yaw, v.pitch, v.dist, v.focal * THUMB_W / FX_W);
     draw_w = THUMB_W;
     draw_h = THUMB_H;
@@ -4107,7 +4110,9 @@ static void board_thumb(uint8_t *fb, const struct fx_input *in) {
     show_dongle(fb);
     show_half(fb, in, cam.pos[0] > 0 ? 1 : -1);
     show_half(fb, in, cam.pos[0] > 0 ? -1 : 1);
+    floor_plain = true;
     board_floor(fb);
+    floor_plain = false;
     board_edges_draw(fb);
     for (int y = 0; y < THUMB_H; y++) {
         memcpy(show_thumb[y], fb + y * FX_W, THUMB_W);

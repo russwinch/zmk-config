@@ -72,9 +72,12 @@ to grow by a few ms. That hasn't been measured on the dongle yet.
 - **The floor in perspective every 8 pixels** and in straight lines between,
   as old games did. Spans the horizon crosses stay per pixel. About twice
   as quick as the 28 ms it took at build 384.
-- **The dongle's own screen** (`board_thumb`, 35x30, a pixel for each 4x4)
-  is drawn every fourth frame, not every frame. At its size the difference
-  can't be seen.
+- **The dongle's own screen** (`board_thumb`) is drawn every fourth frame,
+  not every frame, and that isn't noticeable. Since build 404 it is 56x48
+  (it was 35x30), which is as big as `fx_own`'s 3.2 KB holds, so making it
+  bigger needs RAM the Waterfowl doesn't have. It is drawn without the
+  floor grid (`floor_plain`), which was only noise that small, and that
+  saves some of the time the bigger picture costs.
 - **`-O2` for `fx.c` and `dongle_screen_fx.c`** (`CMakeLists.txt`; ZMK
   builds `-Os`). Every stage fell a little, and flash had room.
 - **`fx_fill`/`fx_copy`** instead of picolibc's byte-at-a-time ones.
