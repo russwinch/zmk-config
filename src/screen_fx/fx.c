@@ -2466,10 +2466,15 @@ OWN_FITS(showroom_own);
 #define THUMB_H (FX_H * 2 / 5)
 struct __attribute__((__may_alias__)) board_own {
     uint8_t show_thumb[THUMB_H][THUMB_W];
+    bool thumb_hot; /* a key glowing in it, or a half not connected */
 };
 OWN_FITS(board_own);
 #define show_thumb (OWN(board_own)->show_thumb)
 static bool show_live;
+/* Whether anything in a glowing key's colours (board_hot_at: a hot key, or
+ * a half not connected) may be in the frame, so the edges need only look
+ * for them then. */
+static bool show_hot;
 static uint8_t show_screen_id;
 static float show_scr_o[3], show_scr_x[3], show_scr_y[3], show_scr_n[3];
 
@@ -2788,6 +2793,7 @@ static void show_face(uint8_t *fb, const float (*pts)[3], int n, const float *no
     for (int i = 0; i < n; i++) {
         to_cam(pts[i], c[i]);
     }
+    show_hot |= mat >= MAT_HOT;
     float view[3] = {to_cam_v[0], to_cam_v[1], to_cam_v[2]};
     norm3(view);
     if (show_toned && mat >= 0 && (mode == FILL_SOLID || mode == FILL_GLINT)) {
@@ -3254,6 +3260,7 @@ static void show_dongle(uint8_t *fb) {
             show_scr_n[k] = n[k];
         }
         show_screen_id = show_id;
+        show_hot |= OWN(board_own)->thumb_hot;
         show_face(fb, (const float(*)[3])screen, 4, n, -1, FILL_SOLID);
     } else {
         show_face(fb, (const float(*)[3])screen, 4, n, MAT_GLASS, FILL_GLINT);
@@ -3933,6 +3940,7 @@ static void board_start(uint16_t *palette) {
     board_pan = 0;
     board_impact = -1;
     thumb_looks[0] = thumb_looks[1] = -2;
+    OWN(board_own)->thumb_hot = true; /* not drawn yet: whatever is there */
     board_shown = 0;
     board_since = 1000;
     board_count = 0;
@@ -4067,6 +4075,31 @@ static bool board_hot_rows(int y0, int y1) {
     return false;
 }
 
+/* One pixel's edge or crease (board_edges_draw), `left` and `right` its
+ * neighbours' offsets (0 at the row's ends); with `look_hot`, whether it is
+ * a glowing key's. */
+static inline __attribute__((always_inline)) void board_edge_at(uint8_t *f, const uint8_t *c, int x, int left,
+                                                                int right, int up, int down, uint8_t screen_id,
+                                                                bool look_hot, bool *hot) {
+    const uint8_t id = c[x];
+    if (!id) {
+        return;
+    }
+    const uint8_t was = f[x];
+    if (c[x + left] < id || c[x + right] < id || c[x + up] < id || c[x + down] < id) {
+        f[x] = (uint8_t)(BOARD_EDGE + board_mat_of[was]);
+    } else if (id != screen_id &&
+               ((c[x + right] == id && f[x + right] != was) || (c[x + down] == id && f[x + down] != was))) {
+        /* those to the right and below are not drawn over yet; not across the dongle's picture */
+        f[x] = (uint8_t)(BOARD_CREASE + board_mat_of[was]);
+    }
+    if (look_hot && (board_look[f[x]] & LOOK_HOT)) {
+        *hot = true;
+        hot_x0 = x < hot_x0 ? x : hot_x0;
+        hot_x1 = x > hot_x1 ? x : hot_x1;
+    }
+}
+
 /* The edges: round each solid (on its pixels next to one drawn before it,
  * as show_ink), and dimmer where two of its faces meet. And where the
  * glowing keys are, for board_glow. Off the picture's sides a pixel's
@@ -4076,50 +4109,42 @@ static void board_edges_draw(uint8_t *fb) {
     hot_x1 = hot_y1 = -1;
     memset(hot_rows, 0, sizeof(hot_rows));
     const uint8_t screen_id = show_screen_id;
+    const bool look_hot = show_hot; /* nothing glows: no need to look */
     for (int y = 0; y < FX_H; y++) {
         uint8_t *const f = fb + y * FX_W;
         const uint8_t *const c = canvas + y * FX_W;
         const int up = y > 0 ? -FX_W : 0, down = y < FX_H - 1 ? FX_W : 0;
         bool hot = false;
-        for (int x = 0; x < FX_W; x++) {
-            if (!(x & 3) && x + 4 < FX_W) { /* four at a time (rows start 4-byte aligned) */
-                const uint32_t ids = *(const uint32_t *)(c + x);
-                if (!ids) { /* empty floor */
-                    x += 3;
-                    continue;
-                }
+        /* four at a time (rows start 4-byte aligned); the row's ends with
+         * their neighbours clamped, the rest without */
+        for (int x = 0; x < FX_W; x += 4) {
+            const uint32_t ids = *(const uint32_t *)(c + x);
+            if (!ids) { /* empty floor */
+                continue;
+            }
+            if (x + 4 < FX_W) {
                 /* inside one solid, all one colour, the same as round them: nothing to draw */
                 const uint32_t colors = *(const uint32_t *)(f + x);
                 if (ids == (ids & 0xff) * 0x01010101u && ids == *(const uint32_t *)(c + x + up) &&
                     ids == *(const uint32_t *)(c + x + down) && c[x + (x > 0 ? -1 : 0)] == (uint8_t)ids &&
                     c[x + 4] == (uint8_t)ids && colors == (colors & 0xff) * 0x01010101u &&
                     f[x + 4] == (uint8_t)colors && colors == *(const uint32_t *)(f + x + down)) {
-                    if (board_look[(uint8_t)colors] & LOOK_HOT) {
+                    if (look_hot && (board_look[(uint8_t)colors] & LOOK_HOT)) {
                         hot = true;
                         hot_x0 = x < hot_x0 ? x : hot_x0;
                         hot_x1 = x + 3 > hot_x1 ? x + 3 : hot_x1;
                     }
-                    x += 3;
                     continue;
                 }
             }
-            const uint8_t id = c[x];
-            if (!id) {
-                continue;
-            }
-            const int left = x > 0 ? -1 : 0, right = x < FX_W - 1 ? 1 : 0;
-            const uint8_t was = f[x];
-            if (c[x + left] < id || c[x + right] < id || c[x + up] < id || c[x + down] < id) {
-                f[x] = (uint8_t)(BOARD_EDGE + board_mat_of[was]);
-            } else if (id != screen_id && ((c[x + right] == id && f[x + right] != was) ||
-                                           (c[x + down] == id && f[x + down] != was))) {
-                /* those to the right and below are not drawn over yet; not across the dongle's picture */
-                f[x] = (uint8_t)(BOARD_CREASE + board_mat_of[was]);
-            }
-            if (board_look[f[x]] & LOOK_HOT) {
-                hot = true;
-                hot_x0 = x < hot_x0 ? x : hot_x0;
-                hot_x1 = x > hot_x1 ? x : hot_x1;
+            if (x > 0 && x + 4 < FX_W) {
+                for (int k = x; k < x + 4; k++) {
+                    board_edge_at(f, c, k, -1, 1, up, down, screen_id, look_hot, &hot);
+                }
+            } else {
+                for (int k = x; k < x + 4; k++) {
+                    board_edge_at(f, c, k, k > 0 ? -1 : 0, k < FX_W - 1 ? 1 : 0, up, down, screen_id, look_hot, &hot);
+                }
             }
         }
         if (hot) {
@@ -4314,6 +4339,7 @@ static void board_thumb(uint8_t *fb, const struct fx_input *in) {
         const struct fx_part half = {.kind = right ? FX_PART_RIGHT : 0};
         looks[right] = (int8_t)show_away(in, &half, -1); /* -1: up */
     }
+    bool hot = looks[0] >= 0 || looks[1] >= 0;
     if (looks[0] != thumb_looks[0] || looks[1] != thumb_looks[1]) {
         thumb_looks[0] = looks[0];
         thumb_looks[1] = looks[1];
@@ -4348,12 +4374,14 @@ static void board_thumb(uint8_t *fb, const struct fx_input *in) {
         int mat = (p->kind & FX_PART_KIND) != FX_PART_KEY || (p->kind & FX_PART_EXTRA) ? MAT_EXTRA : MAT_CAP;
         show_key_state(in, key, &mat);
         mat = show_away(in, p, mat);
+        hot |= mat >= MAT_HOT;
         part_quad(v, p, p->kind & FX_PART_RIGHT, 0.6f, pts);
         fill_poly(fb, pts, 4, THUMB_TONE(mat, 3));
     }
     for (int y = 0; y < THUMB_H; y++) {
         fx_copy(show_thumb[y], fb + y * FX_W, THUMB_W);
     }
+    OWN(board_own)->thumb_hot = hot;
     stages_held = false;
 }
 
@@ -4481,6 +4509,7 @@ static void board_frame(uint8_t *fb, const struct fx_input *in) {
     board_fog(board_now.dist);
     board_time += in->step * (1 / 30.0f);
     board_turn_step();
+    show_hot = false;
     show_id = 0;
     show_dongle(fb);
     stage("DGL");
