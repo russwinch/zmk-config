@@ -217,10 +217,9 @@ user's own computer: a cloud session can't see USB drives.
   scanlines and a rolling bar (412-413) were dropped too, to add back if wanted. Shortcuts
   reach it as `fx_input`'s `combo_mods`/`combo_key`, filled in
   `src/dongle_screen_fx.c` (`shortcut`).
-- Making the screens quicker: `src/screen_fx/PERFORMANCE.md` (how to
-  measure on the dongle, Board's frame time build by build, what helped,
-  what didn't, what is left). Read it before optimising, and add to it
-  after each round.
+- Making the screens quicker or steadier: `src/screen_fx/PERFORMANCE.md`
+  (where it stands, how to measure, what helped, what didn't, what's next).
+  Read it before optimising, and update it after each round.
 - RAM: a dongle has a few hundred bytes to a few KB to spare (the
   Waterfowl least, 292 bytes at build 399: its encoders and scrolling take
   ~5 KB). Check `_end` in
