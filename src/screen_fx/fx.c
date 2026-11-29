@@ -2453,11 +2453,23 @@ static struct wall_tile {
     float o[3], x[3], y[3]; /* in the camera's space: its top left corner, along its top and down its side */
     uint8_t tile, shade;          /* which, and how lit (256ths, less one) */
 } wall_now; /* the wall still standing, as one tile the size of the picture */
-struct __attribute__((__may_alias__)) showroom_own {
-    struct wall_tile loose[TILES];
+#define SHOW_SPARKLES 3
+#define SPARKLE_LIFE 10.0f /* 30ths of a second */
+struct show_sparkle {
+    float age;     /* 30ths of a second; below 0, waiting to come */
+    uint8_t key;   /* on this key's top, */
+    int8_t u, v;   /* this far from its middle */
 };
+struct __attribute__((__may_alias__)) showroom_own {
+    union { /* the tiles only on the way in, the sparkles only after */
+        struct wall_tile loose[TILES];
+        struct show_sparkle sparkles[SHOW_SPARKLES];
+    };
+};
+static bool show_sparkles_fresh; /* the sparkles to start again: the tiles were there */
 OWN_FITS(showroom_own);
 #define loose (OWN(showroom_own)->loose)
+#define sparkles (OWN(showroom_own)->sparkles)
 
 /* The dongle's own screen, in Board: a picture 56x48 (board_thumb), found on
  * the screen ray by ray (FILL_PICTURE). Where the screen is: its top left
@@ -3673,6 +3685,7 @@ static void shot_camera(int shot, float u, float *target, float *view) {
 }
 
 static void showroom_start(uint16_t *palette) {
+    show_sparkles_fresh = true;
     show_halves = false;
     show_toned = false;
     show_fog_from = 1e9f;
@@ -3825,6 +3838,59 @@ static void show_reflection(uint8_t *fb) {
     }
 }
 
+/* Now and then a sparkle on a key's top: a point of light that grows into a
+ * small star and goes. Only where that top shows. */
+static void show_sparkles_step(uint8_t *fb, const struct fx_input *in, int bar) {
+    const uint8_t white = SHOW_MAT + MAT_CAP * SHOW_BANDS + BAND_GLINT, blue = white - BAND_GLINT + BAND_RIM;
+    if (show_sparkles_fresh) {
+        show_sparkles_fresh = false;
+        for (int i = 0; i < SHOW_SPARKLES; i++) {
+            sparkles[i].age = SPARKLE_LIFE; /* each picks its key first */
+        }
+    }
+    for (int i = 0; i < SHOW_SPARKLES; i++) {
+        struct show_sparkle *const s = &sparkles[i];
+        s->age += in->step;
+        if (s->age >= SPARKLE_LIFE) {
+            const int key = (int)(rnd() % shape->n_keys);
+            const struct fx_part *p = &shape->keys[key];
+            s->key = (uint8_t)key;
+            s->u = (int8_t)(rndf() * (p->w / 2.0f - 15));
+            s->v = (int8_t)(rndf() * (p->h / 2.0f - 15));
+            s->age = -(float)(rnd() % 50);
+        }
+        const struct fx_part *p = &shape->keys[s->key];
+        if (s->age < 0 || (p->kind & FX_PART_KIND) != FX_PART_KEY || show_heat[s->key]) {
+            continue;
+        }
+        float at[3], c[3];
+        part_point(at, p, s->u, s->v, SHOW_PCB + SHOW_SWITCH + SHOW_CAP);
+        to_cam(at, c);
+        if (c[2] < SHOW_NEAR) {
+            continue;
+        }
+        const int x = (int)(FX_W * 0.5f + c[0] * cam.focal / c[2]), y = (int)(FX_H * 0.5f - c[1] * cam.focal / c[2]);
+        if (x < 3 || x >= FX_W - 3 || y < bar + 3 || y >= FX_H - bar - 3) {
+            continue;
+        }
+        /* its key's top showing there: a keycap's colours, glowing or not */
+        const int under = fb[y * FX_W + x] - SHOW_MAT - MAT_CAP * SHOW_BANDS;
+        const int hot = fb[y * FX_W + x] - SHOW_MAT - MAT_HOT * SHOW_BANDS;
+        if (!(under >= BAND_MID && under < SHOW_BANDS) && !(hot >= 0 && hot < 3 * SHOW_BANDS)) {
+            continue;
+        }
+        /* up to arms of 3 at the middle of its life */
+        const float t = s->age / SPARKLE_LIFE;
+        const int arm = (int)((t < 0.5f ? t : 1 - t) * 7);
+        fb[y * FX_W + x] = white;
+        for (int k = 1; k <= arm; k++) {
+            const uint8_t tone = k == arm && arm > 1 ? blue : white;
+            fb[y * FX_W + x - k] = fb[y * FX_W + x + k] = tone;
+            fb[(y - k) * FX_W + x] = fb[(y + k) * FX_W + x] = tone;
+        }
+    }
+}
+
 static void showroom_frame(uint8_t *fb, const struct fx_input *in) {
     const bool intro = show_intro_now;
     show_intro_now = false;
@@ -3871,6 +3937,11 @@ static void showroom_frame(uint8_t *fb, const struct fx_input *in) {
         show_wall(fb, show_intro);
     }
     show_ink(fb);
+    if (intro) {
+        show_sparkles_fresh = true;
+    } else {
+        show_sparkles_step(fb, in, bar);
+    }
 
     /* the letterbox, and a caption in it now and then */
     memset(fb, 0, (size_t)bar * FX_W);
