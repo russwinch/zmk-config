@@ -31,10 +31,9 @@ script written down the page), **Life** (Conway's Game of Life) or
 **Showroom** (the keyboard in 3D, in the colours of the README's pictures,
 lit like a studio photograph and filmed like a car advert: the screen
 breaks into tiles that tumble away with the board behind, then it cuts
-between shots of the board on a desk, sparkles catching on the keycaps,
-its name and parts captioned in the letterbox). Typing reacts in each (in
-Showroom the keys go down and glow); the first key starts the way back to
-your screen. For now Showroom is the only one that comes up.
+between shots of the board on a desk, its name and parts captioned in the
+letterbox). Typing reacts in each (in Showroom the keys go down and glow);
+the first key starts the way back to your screen. For now Showroom is the only one that comes up.
 
 After an hour idle the panel goes off like an old television, and a key
 brings it back.
