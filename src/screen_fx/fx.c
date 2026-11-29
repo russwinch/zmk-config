@@ -2944,10 +2944,12 @@ static void show_fill(uint8_t *fb, float (*pts)[3], int n, uint8_t color, uint8_
     }
 }
 
-/* Which band a face turned to `n` is in, seen from `view` (to the camera). */
+/* Which band a face turned to `n` is in. Not by where the camera is, so a
+ * face keeps its band as the camera turns (`view`, to the camera, unused). */
 static int show_band(const float *n, const float *view) {
+    (void)view;
     const float lit = dot3(n, show_light);
-    if (dot3(n, show_back) > 0.4f && lit < 0.3f && dot3(n, view) < 0.5f) { /* caught side on */
+    if (dot3(n, show_back) > 0.4f && lit < 0.3f) { /* caught by the light from behind */
         return BAND_RIM;
     }
     return lit > 0.62f ? BAND_LIT : lit > 0.2f ? BAND_MID : BAND_DARK;
@@ -2965,6 +2967,7 @@ static int show_band(const float *n, const float *view) {
  */
 #define PHOTO_LAMP 3.5f
 #define PHOTO_KEY 1.4f /* the lamp's light at PHOTO_LAMP off */
+#define PHOTO_EXPOSURE 2.0f /* how much the picture is exposed for the light */
 static float photo_lamp[3], photo_lamp_r2;
 static float photo_off[MAT_HOT];
 static const struct { uint8_t squarings; float strength; } photo_gloss[MAT_HOT] = {
@@ -2978,7 +2981,7 @@ static inline float quick_log2(float x) {
         float f;
         uint32_t i;
     } u = {x};
-    const float e = (float)((int)(u.i >> 23) - 127);
+    const float e = (float)((int)(u.i >> 23) - 128); /* the mantissa's part below gives the 1 back */
     u.i = (u.i & 0x7fffff) | 0x3f800000;
     return e + (-0.34484843f * u.f + 2.02466578f) * u.f - 0.67487759f;
 }
@@ -3961,7 +3964,7 @@ static void photo_palette(uint16_t *palette) {
         float c[3];
         photo_linear(m, c);
         const float albedo = r ? 1 : (0.2f * c[0] + 0.7f * c[1] + 0.1f * c[2]) / cap_y;
-        photo_off[m] = PHOTO_STEPS * log2f(albedo / lowest[r]);
+        photo_off[m] = PHOTO_STEPS * log2f(PHOTO_EXPOSURE * albedo / lowest[r]);
     }
 }
 
