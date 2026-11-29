@@ -173,7 +173,32 @@ it was, hash the preview's raw output for Board and Showroom on each board
     on the dongle's close-ups. A few pixels of that small picture land one
     over.
 
+- **The round after 420** (every pixel the same but the dongle's screen;
+  Board 443M to ~400M instructions in the preview, Urchin; measure on the
+  dongle):
+  - The dongle's screen as a flat map (above).
+  - Edges: the glowing-key lookups only in a frame where something is in a
+    glowing key's colours (`show_hot`, set by `show_face` and the dongle's
+    map), and the row's ends handled apart so the middle needs no clamps.
+    82M to 66M (with the glow's change).
+  - The glow in one sweep, the second ring a row behind the first, each
+    only over the columns next to the glowing pixels on its row and the
+    rows beside it (`hot_first`/`hot_last` in `board_own`, kept by the
+    edges). 31M to 8M.
+  - The streaks skip rows with no solid. 17M to 15M while swinging.
+  - The edges' slow path four pixels at once with `usub8`/`sel`
+    (`board_edges_four`; plain-C word tricks in the preview): more
+    instructions on the PC (66M to 91M), an M4 guess of somewhat fewer
+    cycles (no branches; the per-pixel path takes several taken branches a
+    pixel). Released on its own to measure: if EDG doesn't fall, revert it.
+
 ## What didn't, and what broke
+
+- **Keeping the swirl's grid for the next frame** (after 420, not
+  released): reusing it while the camera had turned under half a pixel
+  only happened on 13 of 300 frames, and ~70 even at 2 px, as the camera
+  is nearly always moving. Under 1% of Board for a lag in the backdrop; and
+  `fx_own` has no room for it at full precision.
 
 - **The dongle's screen a quarter of its rows a frame** (to even out SCR's
   ~30 ms every fourth frame; tried after build 418, not released). A band
@@ -223,12 +248,10 @@ it was, hash the preview's raw output for Board and Showroom on each board
 
 Clear ones as of build 418, most likely gain first:
 
-- **`EDG` (12-16 ms on most shots at 418, the biggest stage)**: see
-  "The edges" below.
+- **`EDG` (12-16 ms on most shots at 418, the biggest stage)**: the
+  round after 420 did the hot lookups, the row ends, the glow and the
+  streaks, and tries SIMD; see "The edges" below for what is left.
 - **`KEY` (16-27 ms)**: see level of detail below: it didn't pay.
-- **The swirl every other frame**: it moves slowly, so its ~300 points
-  could be worked out on alternate frames (the per-pixel fill still runs
-  each frame, as the solids move over it).
 
 ### The edges (after 418)
 
@@ -239,21 +262,12 @@ only while the camera swings fast). In the edges, a quarter of the pixels
 take the pixel-by-pixel path and three quarters of the time; its four
 neighbour compares are the costliest line. Ways in, the look unchanged:
 
-- **The M4's SIMD for the edge test.** `__usub8` and `__sel` (`arm_acle.h`)
-  compare four bytes at once: whether any neighbour's solid number is below
-  each pixel's, and the crease test the same way, so a group of four needs
-  one pass, not four. A plain-C copy for the preview. Likely the biggest.
-- **The hot bookkeeping only when a key glows.** `board_look[f[x]] &
-  LOOK_HOT` runs for every edge pixel; a flag from the keys drawn (any in a
-  glowing material) would skip it when nothing glows, most of the time.
+- Done after 420: the SIMD edge test (to measure), the hot bookkeeping
+  only when something glows, the streaks' rows, the glow in one pass.
 - **A wider fast path.** Groups inside one solid but in two tones (a face
   meets another of the same solid) fall to the slow path; testing only the
   pixels next to the tone change would keep the rest fast.
-- **The trails** scan every pixel of the frame; only the rows the edges pass
-  found solids on need it, and a word at a time where there is no edge
-  colour.
-- **The glow** goes over its box twice (two passes); one pass with each
-  pixel's distance to the nearest glowing key would halve it.
+- **The trails** a word at a time where there is no edge colour.
 - Drawing outlines while filling (span ends) would be quicker still, but
   "an edge is next to a solid drawn before it" can't be known then without
   changing the look, so it is left.
