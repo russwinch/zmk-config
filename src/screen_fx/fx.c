@@ -4192,6 +4192,15 @@ static void board_glow(uint8_t *fb) {
  * from (`way` 1: they trail to the right), on the backdrop. */
 static void board_trails(uint8_t *fb, int length, int way) {
     for (int y = 0; y < FX_H; y++) {
+        /* an edge is on a solid: none on the row, nothing to trail */
+        const uint32_t *ids = (const uint32_t *)(canvas + y * FX_W);
+        uint32_t any = 0;
+        for (int g = 0; g < FX_W / 4; g++) {
+            any |= ids[g];
+        }
+        if (!any) {
+            continue;
+        }
         int left = 0;
         for (int k = 0; k < FX_W; k++) {
             const int x = way > 0 ? k : FX_W - 1 - k, i = y * FX_W + x;
