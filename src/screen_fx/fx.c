@@ -3805,58 +3805,6 @@ static void show_heat_step(const struct fx_input *in) {
     }
 }
 
-/* The desk is glass: below each column's lowest solid, what is above it,
- * mirrored, faint and fading, as the backdrop's own tones lifted by how
- * bright it is. Before the lines, which it doesn't show. */
-#define SHOW_REFLECT 32 /* rows it fades over */
-static void show_reflection(uint8_t *fb) {
-    static const uint8_t bayer[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
-    /* how much each material's band lifts the backdrop, in 16ths of a tone
-     * next to the board: white 10 tones */
-    uint8_t lifts[SHOW_MATS * SHOW_BANDS];
-    for (int i = 0; i < SHOW_MATS * SHOW_BANDS; i++) {
-        const struct color c =
-            i / SHOW_BANDS < MAT_HOT ? showroom_materials[i / SHOW_BANDS][i % SHOW_BANDS] : showroom_glow;
-        lifts[i] = (uint8_t)((c.r * 2 + c.g * 5 + c.b) / 13);
-    }
-    /* each column's lowest solid, rows up from the bottom four columns a word */
-    int8_t bottom[FX_W];
-    memset(bottom, -1, sizeof(bottom));
-    int left = FX_W;
-    for (int y = FX_H - 1; y >= 0 && left; y--) {
-        const uint32_t *const ids = (const uint32_t *)(canvas + y * FX_W);
-        for (int w = 0; w < FX_W / 4; w++) {
-            if (!ids[w]) {
-                continue;
-            }
-            for (int x = w * 4; x < w * 4 + 4; x++) {
-                if (bottom[x] < 0 && canvas[y * FX_W + x]) {
-                    bottom[x] = (int8_t)y;
-                    left--;
-                }
-            }
-        }
-    }
-    for (int x = 0; x < FX_W; x++) {
-        const int low = bottom[x];
-        int n = FX_H - 1 - low < low + 1 ? FX_H - 1 - low : low + 1;
-        n = low < 0 ? 0 : n > SHOW_REFLECT ? SHOW_REFLECT : n;
-        const uint8_t *from = fb + low * FX_W + x;
-        uint8_t *at = fb + (low + 1) * FX_W + x;
-        for (int d = 1; d <= n; d++, from -= FX_W, at += FX_W) {
-            /* a solid's colour above, the backdrop (lit or in shadow) here */
-            const unsigned what = *from - SHOW_MAT, here = *at - SHOW_BG;
-            if (what >= SHOW_MATS * SHOW_BANDS || here >= 2 * SHOW_BG_N) {
-                continue;
-            }
-            const unsigned base = here >= SHOW_BG_N ? SHOW_BG_N : 0;
-            const unsigned lift = lifts[what] * (unsigned)(SHOW_REFLECT + 1 - d) / SHOW_REFLECT;
-            const unsigned level = here - base + ((lift + bayer[((low + d) & 3) * 4 + (x & 3)]) >> 4);
-            *at = (uint8_t)(SHOW_BG + base + (level > SHOW_BG_N - 1 ? SHOW_BG_N - 1 : level));
-        }
-    }
-}
-
 /* Now and then a sparkle on a key's top: a point of light that grows into a
  * small star and goes. Only where that top shows. */
 static void show_sparkles_step(uint8_t *fb, const struct fx_input *in, int bar) {
@@ -3948,7 +3896,6 @@ static void showroom_frame(uint8_t *fb, const struct fx_input *in) {
     show_half(fb, in, cam.pos[0] > 0 ? -1 : 1);
     show_backdrop(fb);
     show_desk_shadows(fb);
-    show_reflection(fb);
     if (intro) {
         if (!wall_d) {
             wall_build(view[2]);
