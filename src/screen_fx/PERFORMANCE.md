@@ -77,6 +77,7 @@ dongle's numbers on the PC, best first:
 | 399 | 12-13 | 68-73 ms (SCR 5, DGL 2, CAS 8, SHD 4, KEY 16-20, FLR 17-27, EDG 5-14) | 40 ms (CPU 5, SPI 35) while the next frame is drawn | ~7 ms more between frames |
 | 412 | 10-14 | 64-94 ms (SCR 6-10, DGL 1-2, CAS 9-11, SHD 3-7, KEY 16-23, FLR 20-28, EDG 5-19) | 49-54 ms (CPU 14-17, SPI 34-37), WAIT 0 | inked look, desk shadows, the swirling floor drawn under everything |
 | 413 | 16 wide, 10-12 close | 54 ms wide (SCR 7, DGL 2, CAS 9, SHD 4, KEY 17, FLR 9, EDG 5); 73-90 ms close (SCR 8, DGL 2-12, CAS 10-14, SHD 6-9, KEY 23-27, FLR 11-13, EDG 15-20) | 34-53 ms (CPU 10-16, SPI 24-37), WAIT 0 | the floor drawn after the solids |
+| 418 | 14-17, close-ups too | 47-62 ms (SCR 7-9, DGL 1-3 but 14-15 on the dongle's close-ups, CAS 2-9, SHD 2-5, KEY 0-21, FLR 7-9, EDG 6-16) | 43-48 ms (CPU 11-13, SPI 30-35), WAIT 0-3 | the round after 413; EDG now the biggest stage on most shots |
 
 `SEND`'s CPU part grew from 5 ms to ~15 with Scale2x (since 399). It runs on
 the sending thread while the next frame is drawn, but it is CPU the drawing
@@ -151,7 +152,31 @@ it was, hash the preview's raw output for Board and Showroom on each board
     the edges pass), not the whole box round all of them. 43M to 33M.
   - A shadow on the case finds the tone without a `%` per pixel.
 
+- **The round after 418** (measure on the dongle):
+  - Scale2x tests four pixels at once (word tricks) for whether it changes
+    any of them, and only works out those it does: most of the dithered
+    floor's groups change none. 124M to 96M in the preview, every pixel the
+    same.
+  - The picture on the dongle's screen, in the scene (`show_picture_row`),
+    does its division every 8 pixels and steps in 16.16 between, as the floor
+    does, instead of a `vdiv` and two clamps a pixel. Aimed at DGL's 14-15 ms
+    on the dongle's close-ups. A few pixels of that small picture land one
+    over.
+
 ## What didn't, and what broke
+
+- **The dongle's screen a quarter of its rows a frame** (to even out SCR's
+  ~30 ms every fourth frame; tried after build 418, not released). A band
+  of rows, with parts and faces outside it skipped (`show_part_off` and
+  `show_fill` given a row window), came out pixel for pixel the same, but
+  each band cost about half the whole picture, not a quarter: most of it is
+  setting up each part and the halves' case outlines, whatever the rows.
+  Four bands were twice the work in all, so the average frame would have
+  been slower to make the worst one quicker. Skipping faces off the
+  picture before lighting them (`show_face`) didn't help either (1% more).
+  Evening it out needs the thumbnail's picture and canvas kept between
+  frames (2 x 2.7 KB), which there is no RAM for; or it needs to be cheaper
+  as a whole (keys as their top face at that size).
 
 - **Fixed-point floor (build 395)**: twice as slow on the dongle (FLR 35-50
   ms against ~22), though quicker on the PC. Stepping six values along each
@@ -185,22 +210,46 @@ it was, hash the preview's raw output for Board and Showroom on each board
 
 ## Ideas not done yet
 
-Clear ones as of build 412-413, most likely gain first:
+Clear ones as of build 418, most likely gain first:
 
-- **Scale2x** (`SEND` CPU ~15 ms at 413, was 5): quicker on flat faces
-  since the round after 413, but about half the pixels (the dithered
-  floor) still go one at a time. Measure what is left.
-- **`EDG` (15-20 ms on close-ups at 413)**: what is left in the edges is
-  the per-pixel test at outlines (small keys have a lot of outline); then
-  the glow and the streaks.
-- **The dongle's screen's hitch**: ~30 ms in one frame of four. Drawing a
-  quarter of it each frame (by rows, into `show_thumb`) would even that
-  out, though the picture on it would tear a little.
+- **`EDG` (12-16 ms on most shots at 418, the biggest stage)**: see
+  "The edges" below.
+- **The dongle's screen's hitch**: ~30 ms in one frame of four. Spreading
+  it by rows doesn't work (above, What didn't); make it cheaper instead.
 - **`KEY` (16-27 ms)**: see the level-of-detail idea below.
 - **The swirl every other frame**: it moves slowly, so its ~300 points
   could be worked out on alternate frames (the per-pixel fill still runs
   each frame, as the solids move over it).
 
+### The edges (after 418)
+
+In the preview (600 frames, Urchin) the EDG stage is about 274k
+instructions a frame for the edges (`board_edges_draw`), 83k for the glow
+(`board_glow`, only while keys glow) and 59k for the trails (`board_trails`,
+only while the camera swings fast). In the edges, a quarter of the pixels
+take the pixel-by-pixel path and three quarters of the time; its four
+neighbour compares are the costliest line. Ways in, the look unchanged:
+
+- **The M4's SIMD for the edge test.** `__usub8` and `__sel` (`arm_acle.h`)
+  compare four bytes at once: whether any neighbour's solid number is below
+  each pixel's, and the crease test the same way, so a group of four needs
+  one pass, not four. A plain-C copy for the preview. Likely the biggest.
+- **The hot bookkeeping only when a key glows.** `board_look[f[x]] &
+  LOOK_HOT` runs for every edge pixel; a flag from the keys drawn (any in a
+  glowing material) would skip it when nothing glows, most of the time.
+- **A wider fast path.** Groups inside one solid but in two tones (a face
+  meets another of the same solid) fall to the slow path; testing only the
+  pixels next to the tone change would keep the rest fast.
+- **The trails** scan every pixel of the frame; only the rows the edges pass
+  found solids on need it, and a word at a time where there is no edge
+  colour.
+- **The glow** goes over its box twice (two passes); one pass with each
+  pixel's distance to the nearest glowing key would halve it.
+- Drawing outlines while filling (span ends) would be quicker still, but
+  "an edge is next to a solid drawn before it" can't be known then without
+  changing the look, so it is left.
+
+### Older ones (builds 399-413)
 
 At build 399 each was judged to be worth under 1 fps on its own.
 
