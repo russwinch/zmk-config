@@ -200,6 +200,9 @@ user's own computer: a cloud session can't see USB drives.
   from above at 56x48 (`board_thumb`, `show_thumb`; the cases redrawn only
   when a half's look changes, the keys each frame), only while it covers
   `BOARD_THUMB_SEEN` pixels, and is mapped on ray by ray (`FILL_PICTURE`).
+  While the screen is small on the picture the map is drawn at half or a
+  quarter size (`board_thumb_level`, at most about two of its pixels to one
+  of the picture's): any finer and it flickered as the camera moved.
   It was a second 3D render up to build 420: ~30 ms one frame in four, and
   only noise at the size it shows. The backdrop is a dead channel
   (`board_floor`): a slow swirl in `BOARD_SWIRL_N` dithered tones, worked

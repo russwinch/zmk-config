@@ -242,6 +242,14 @@ it was, hash the preview's raw output for Board and Showroom on each board
     EDG in ms on wide shots, where WAIT is 0. If it doesn't fall, drop it;
     if it does, put the commit on main.
 
+- **Steadier wide shots, no slower** (after build 435; emulator, 200
+  frames, Board 25.9 to 25.2 ms on the Urchin, 25.5 to 24.9 on the
+  Waterfowl): the dongle's screen's map is drawn at half or a quarter size
+  while the screen is small on the picture (`board_thumb_level`), which
+  also takes SCR from 0.9 to 0.5 ms. Measured as pixels that change and
+  change back over three frames (19 fps, idle wide shot, the preview): on
+  the screen down by a quarter to two fifths.
+
 ## What didn't, and what broke
 
 - **The edges four pixels at a time with the M4's SIMD** (`usub8`/`sel`,

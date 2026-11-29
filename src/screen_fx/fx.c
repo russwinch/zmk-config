@@ -2485,6 +2485,11 @@ struct __attribute__((__may_alias__)) board_own {
 };
 OWN_FITS(board_own);
 #define show_thumb (OWN(board_own)->show_thumb)
+/* How much of show_thumb the picture takes, from its top left: all of it,
+ * or a half or a quarter each way while the dongle's screen is small on the
+ * picture (board_thumb_level), so each of the picture's pixels lands on about
+ * one of the screen's and none flicker in and out as the camera moves. */
+static uint8_t show_thumb_w = THUMB_W, show_thumb_h = THUMB_H;
 static bool show_live;
 /* Whether anything in a glowing key's colours (board_hot_at: a hot key, or
  * a half not connected) may be in the frame, so the edges need only look
@@ -2589,7 +2594,7 @@ static void show_picture_row(uint8_t *row, int x0, int x1, int y) {
         d[c] = cam.f[c] * cam.focal + cam.r[c] * (x0 + 0.5f - FX_W / 2) + cam.u[c] * (FX_H / 2 - (y + 0.5f));
         o[c] = show_scr_o[c] - cam.pos[c];
     }
-    const float xx = THUMB_W / dot3(show_scr_x, show_scr_x), yy = THUMB_H / dot3(show_scr_y, show_scr_y);
+    const float xx = show_thumb_w / dot3(show_scr_x, show_scr_x), yy = show_thumb_h / dot3(show_scr_y, show_scr_y);
     const float on = dot3(o, show_scr_n), ox = dot3(o, show_scr_x) * xx, oy = dot3(o, show_scr_y) * yy;
     float across = dot3(d, show_scr_n), dx = dot3(d, show_scr_x) * xx, dy = dot3(d, show_scr_y) * yy;
     const float across_step = dot3(cam.r, show_scr_n) * PICTURE_STEP;
@@ -2600,8 +2605,8 @@ static void show_picture_row(uint8_t *row, int x0, int x1, int y) {
         int32_t u1 = 0, v1 = 0;
         if (across < -1e-6f || across > 1e-6f) {
             const float t = on / across;
-            u1 = (int32_t)(clampf(t * dx - ox, 0, THUMB_W - 0.001f) * 65536);
-            v1 = (int32_t)(clampf(t * dy - oy, 0, THUMB_H - 0.001f) * 65536);
+            u1 = (int32_t)(clampf(t * dx - ox, 0, show_thumb_w - 0.001f) * 65536);
+            v1 = (int32_t)(clampf(t * dy - oy, 0, show_thumb_h - 0.001f) * 65536);
         }
         if (x > x0) {
             const int from = x - PICTURE_STEP, to = x <= x1 + 1 ? x : x1 + 1;
@@ -4017,6 +4022,7 @@ static uint8_t board_flicker;
 #define BOARD_THUMB_SEEN 100 /* pixels: the dongle's screen less than this on the picture isn't drawn again */
 static struct view thumb_view; /* where the board is on the dongle's screen (board_thumb) */
 static int8_t thumb_looks[2];  /* each half's look (show_away) its case is drawn in there, -2 not yet */
+static uint8_t thumb_level;    /* how small it is drawn: THUMB_W >> thumb_level across (board_thumb_level) */
 static char board_label[12];
 
 /* the backdrop (board_floor) */
@@ -4179,6 +4185,7 @@ static void board_start(uint16_t *palette) {
     board_pan = 0;
     board_impact = -1;
     thumb_looks[0] = thumb_looks[1] = -2;
+    thumb_level = 0;
     OWN(board_own)->thumb_hot = true; /* not drawn yet: whatever is there */
     board_shown = 0;
     board_since = 1000;
@@ -4560,6 +4567,18 @@ static void board_fog(float dist) {
     show_fog_span = dist * 1.4f;
 }
 
+/* How small to draw the dongle's screen's picture for it to cover `px`
+ * pixels: the biggest that has no more than about twice as many pixels
+ * (more and some are skipped, a different few each frame, which flickers),
+ * moving on a little past each size so it doesn't swap back and forth. */
+static uint8_t board_thumb_level(float px) {
+    uint8_t level = 0;
+    while (level < 2 && (THUMB_W >> level) * (THUMB_H >> level) > 2 * px * (level < thumb_level ? 0.8f : 1)) {
+        level++;
+    }
+    return level;
+}
+
 /* The dongle's own screen: the board flat from above, as Typist has it, in
  * Board's tones (each half's case and cover, its keys and knobs lit as they
  * are), into show_thumb, through the top left THUMB_W by THUMB_H of fb (the
@@ -4567,7 +4586,7 @@ static void board_fog(float dist) {
  * are, so they are only drawn again when a half's look changes (and at the
  * start); otherwise only the keys are, over the last picture. */
 #define THUMB_TONE(mat, k) ((uint8_t)(SHOW_MAT + (mat) * SHOW_BANDS + (k)))
-static void board_thumb(uint8_t *fb, const struct fx_input *in) {
+static void board_thumb(uint8_t *fb, const struct fx_input *in, uint8_t level) {
     stages_held = true; /* all of it is SCR */
     const struct view *v = &thumb_view;
     float pts[2 * 48];
@@ -4577,12 +4596,16 @@ static void board_thumb(uint8_t *fb, const struct fx_input *in) {
         looks[right] = (int8_t)show_away(in, &half, -1); /* -1: up */
     }
     bool hot = looks[0] >= 0 || looks[1] >= 0;
-    if (looks[0] != thumb_looks[0] || looks[1] != thumb_looks[1]) {
+    const int w = THUMB_W >> level, h = THUMB_H >> level, margin = 2 >> level;
+    if (looks[0] != thumb_looks[0] || looks[1] != thumb_looks[1] || level != thumb_level) {
         thumb_looks[0] = looks[0];
         thumb_looks[1] = looks[1];
-        thumb_view = shape_view(2, 2, THUMB_W - 4, THUMB_H - 4, 4, true);
-        for (int y = 0; y < THUMB_H; y++) {
-            fx_fill(fb + y * FX_W, SHOW_BG, THUMB_W);
+        thumb_level = level;
+        show_thumb_w = (uint8_t)w;
+        show_thumb_h = (uint8_t)h;
+        thumb_view = shape_view(margin, margin, w - 2 * margin, h - 2 * margin, 4 >> level, true);
+        for (int y = 0; y < h; y++) {
+            fx_fill(fb + y * FX_W, SHOW_BG, w);
         }
         for (int right = 0; right < 2; right++) {
             const int away = looks[right]; /* a half that isn't connected all in its look */
@@ -4602,8 +4625,8 @@ static void board_thumb(uint8_t *fb, const struct fx_input *in) {
             }
         }
     } else {
-        for (int y = 0; y < THUMB_H; y++) {
-            fx_copy(fb + y * FX_W, show_thumb[y], THUMB_W);
+        for (int y = 0; y < h; y++) {
+            fx_copy(fb + y * FX_W, show_thumb[y], w);
         }
     }
     for (int key = 0; key < shape->n_keys; key++) {
@@ -4612,11 +4635,16 @@ static void board_thumb(uint8_t *fb, const struct fx_input *in) {
         show_key_state(in, key, &mat);
         mat = show_away(in, p, mat);
         hot |= mat >= MAT_HOT;
-        part_quad(v, p, p->kind & FX_PART_RIGHT, 0.6f, pts);
-        fill_poly(fb, pts, 4, THUMB_TONE(mat, 3));
+        if (level < 2) {
+            part_quad(v, p, p->kind & FX_PART_RIGHT, level ? 0.2f : 0.6f, pts);
+            fill_poly(fb, pts, 4, THUMB_TONE(mat, 3));
+        } else { /* a key about a pixel across: a dot, so none is lost */
+            part_quad(v, p, p->kind & FX_PART_RIGHT, 0, pts);
+            fb[(int)((pts[1] + pts[5]) * 0.5f) * FX_W + (int)((pts[0] + pts[4]) * 0.5f)] = THUMB_TONE(mat, 3);
+        }
     }
-    for (int y = 0; y < THUMB_H; y++) {
-        fx_copy(show_thumb[y], fb + y * FX_W, THUMB_W);
+    for (int y = 0; y < h; y++) {
+        fx_copy(show_thumb[y], fb + y * FX_W, w);
     }
     OWN(board_own)->thumb_hot = hot;
     stages_held = false;
@@ -4733,8 +4761,9 @@ static void board_frame(uint8_t *fb, const struct fx_input *in) {
 
     /* the dongle's screen, while it is big enough on the picture for what
      * it shows to be seen. After the camera, so a cut to it shows it new. */
-    if (board_screen_px() >= BOARD_THUMB_SEEN) {
-        board_thumb(fb, in);
+    const float screen_px = board_screen_px();
+    if (screen_px >= BOARD_THUMB_SEEN) {
+        board_thumb(fb, in, board_thumb_level(screen_px));
     }
     stage("SCR");
 
