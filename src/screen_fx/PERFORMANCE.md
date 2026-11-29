@@ -82,6 +82,7 @@ dongle's numbers on the PC, best first:
 | 412 | 10-14 | 64-94 ms (SCR 6-10, DGL 1-2, CAS 9-11, SHD 3-7, KEY 16-23, FLR 20-28, EDG 5-19) | 49-54 ms (CPU 14-17, SPI 34-37), WAIT 0 | inked look, desk shadows, the swirling floor drawn under everything |
 | 413 | 16 wide, 10-12 close | 54 ms wide (SCR 7, DGL 2, CAS 9, SHD 4, KEY 17, FLR 9, EDG 5); 73-90 ms close (SCR 8, DGL 2-12, CAS 10-14, SHD 6-9, KEY 23-27, FLR 11-13, EDG 15-20) | 34-53 ms (CPU 10-16, SPI 24-37), WAIT 0 | the floor drawn after the solids |
 | 418 | 14-17, close-ups too | 47-62 ms (SCR 7-9, DGL 1-3 but 14-15 on the dongle's close-ups, CAS 2-9, SHD 2-5, KEY 0-21, FLR 7-9, EDG 6-16) | 43-48 ms (CPU 11-13, SPI 30-35), WAIT 0-3 | the round after 413; EDG now the biggest stage on most shots |
+| 427 | - | close-ups: WAIT up to 6 ms (only this read so far) | - | the round after 420 but SIMD (a branch build; on main as 432); drawing now beats sending on close-ups |
 
 `SEND`'s CPU part grew from 5 ms to ~15 with Scale2x (since 399). It runs on
 the sending thread while the next frame is drawn, but it is CPU the drawing
@@ -190,7 +191,10 @@ it was, hash the preview's raw output for Board and Showroom on each board
     (`board_edges_four`; plain-C word tricks in the preview): more
     instructions on the PC (66M to 91M), an M4 guess of somewhat fewer
     cycles (no branches; the per-pixel path takes several taken branches a
-    pixel). Released on its own to measure: if EDG doesn't fall, revert it.
+    pixel). Released on its own to measure (build 433, the branch
+    `claude/serene-fermat-i9115h`; 432 is the same without it): compare
+    EDG in ms on wide shots, where WAIT is 0. If it doesn't fall, drop it;
+    if it does, put the commit on main.
 
 ## What didn't, and what broke
 
@@ -246,7 +250,8 @@ it was, hash the preview's raw output for Board and Showroom on each board
 
 ## Ideas not done yet
 
-Clear ones as of build 418, most likely gain first:
+Clear ones as of build 418, most likely gain first (since build 427,
+the first is sending faster on close-ups: see "Double a band" at the end):
 
 - **`EDG` (12-16 ms on most shots at 418, the biggest stage)**: the
   round after 420 did the hot lookups, the row ends, the glow and the
@@ -319,7 +324,15 @@ At build 399 each was judged to be worth under 1 fps on its own.
     while the other is sent by DMA (an async SPI write, or `display_write`
     from a second thread), would make it the longer of the two, ~35 ms.
     Drawing (47-62 ms at 418) is nearly down to it, so this is next once
-    WAIT stops being 0.
+    WAIT stops being 0. **It has**: build 427 waits up to 6 ms on
+    close-ups, so there the link, not drawing, sets the frame rate, and
+    this is now the next thing to do (~22 to ~28 fps on those shots). The
+    band buffers cost nothing (two half-height bands in `band`'s 9 KB), but
+    Zephyr's `display_write` blocks until SPI is done, so overlapping
+    needs a second sending thread: ~0.7-1 KB of stack the Waterfowl dongle
+    may not have. First read the close-up numbers (FPS, DRAW, SEND CPU and
+    SPI) to size the gain, then `_end` in the latest release's `.elf`s, and
+    whether `SEND_STACK` can shrink to make room.
   - **12-bit colour.** The ST7789 takes RGB444 (COLMOD 0x03): two pixels
     in three bytes, a quarter less on the wire (a full frame ~25 ms, a
     ceiling of ~36 fps instead of ~27). Zephyr's driver only does 16 and
