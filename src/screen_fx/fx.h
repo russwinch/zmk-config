@@ -361,8 +361,9 @@ bool fx_is_debug(int fx);
  * animation is. */
 bool fx_shows_keys(int fx);
 
-/* A 3D screen (Board, Showroom): doubled onto the panel with fx_smooth_rows,
- * not as 2x2 blocks. */
+/* A 3D screen (Board, Showroom) with its camera close: doubled onto the
+ * panel with fx_smooth_rows, not as 2x2 blocks (fx.c, SHOW_SMOOTH_ZOOM). It
+ * changes from frame to frame: read it once a frame. */
 bool fx_smooths(int fx);
 
 /*

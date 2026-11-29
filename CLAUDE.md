@@ -203,6 +203,10 @@ user's own computer: a cloud session can't see USB drives.
   While the screen is small on the picture the map is drawn at half or a
   quarter size (`board_thumb_level`, at most about two of its pixels to one
   of the picture's): any finer and it flickered as the camera moved.
+- Board and Showroom are smoothed (Scale2x) only while the camera is close
+  (`SHOW_SMOOTH_ZOOM` in `fx.c`, set by `show_camera`, read through
+  `fx_smooths`); pulled back they are doubled in plain blocks, as on a slow
+  wide pan smoothing made the outlines wobble.
   It was a second 3D render up to build 420: ~30 ms one frame in four, and
   only noise at the size it shows. The backdrop is a dead channel
   (`board_floor`): a slow swirl in `BOARD_SWIRL_N` dithered tones, worked

@@ -99,7 +99,8 @@ dongle's numbers on the PC, best first:
   280x240 pixels crosses the wire whatever size the frame was drawn at.
 - Frames are drawn at 140x120 and doubled to the panel's 280x240. Board
   and Showroom are doubled with Scale2x (`fx_smooth_rows`, `fx_smooths`)
-  and everything else as 2x2 blocks. Drawing at full size would be four
+  while the camera is close, and as 2x2 blocks while it is pulled back
+  (`SHOW_SMOOTH_ZOOM`), as everything else is. Drawing at full size would be four
   times the work.
 - The toolchain's picolibc is built for size: `memset`/`memcpy` go a byte
   at a time. Use `fx_fill`/`fx_copy` (`fx.h`, a word at a time) for rows
@@ -249,6 +250,12 @@ it was, hash the preview's raw output for Board and Showroom on each board
   also takes SCR from 0.9 to 0.5 ms. Measured as pixels that change and
   change back over three frames (19 fps, idle wide shot, the preview): on
   the screen down by a quarter to two fifths.
+  And Scale2x only while the camera is close: on a slow wide pan it made
+  ~75% of the flicker (outlines whose steps changed shape every frame),
+  where on close-ups it adds ~1%. The wide shot's flicker went from
+  114-124 to 25-28 panel pixels a frame, and plain doubling is less CPU
+  on the sending thread than Scale2x; a frame that changes between the
+  two is sent whole.
 
 ## What didn't, and what broke
 

@@ -2533,6 +2533,17 @@ static void to_cam(const float *p, float *out) {
     out[2] = dot3(d, cam.f);
 }
 
+/* Whether the 3D screens (Board, Showroom) are smoothed (Scale2x) or doubled
+ * in plain 2x2 blocks: smoothed while the camera is close, where it looks
+ * best; plain while it is pulled back, where a slow pan makes smoothing's
+ * steps on every edge change shape from frame to frame and the outlines
+ * wobble (about four times the flicker). By the camera's zoom (focal over
+ * distance): Board's wide shots are 0.14-0.17, its close-ups 0.19 and up;
+ * a little either side, so it doesn't swap back and forth. */
+#define SHOW_SMOOTH_ZOOM 0.185f
+#define SHOW_PLAIN_ZOOM 0.175f
+static bool show_close = true;
+
 /* The camera `dist` from `target`, round from the front by `yaw` degrees
  * (to the right) and up by `pitch`. */
 static void show_camera(const float *target, float yaw, float pitch, float dist, float focal) {
@@ -2548,6 +2559,7 @@ static void show_camera(const float *target, float yaw, float pitch, float dist,
     norm3(cam.r);
     cross3(cam.r, cam.f, cam.u);
     cam.focal = focal;
+    show_close = focal > (show_close ? SHOW_PLAIN_ZOOM : SHOW_SMOOTH_ZOOM) * dist;
 }
 
 /* A point of the board: boards.h's (x, y) on the left half (`side` 1) or
@@ -3694,6 +3706,7 @@ static void showroom_start(uint16_t *palette) {
     show_sparkles_fresh = true;
     show_halves = false;
     show_toned = false;
+    show_close = true;
     show_fog_from = 1e9f;
     show_stems = true;
     knobs_start();
@@ -4852,7 +4865,7 @@ bool fx_is_debug(int fx) { return fx >= 0 && fx < FX_COUNT && effects[fx].debug;
 
 bool fx_shows_keys(int fx) { return fx >= 0 && fx < FX_COUNT && effects[fx].keys; }
 
-bool fx_smooths(int fx) { return fx >= 0 && fx < FX_COUNT && effects[fx].smooth; }
+bool fx_smooths(int fx) { return fx >= 0 && fx < FX_COUNT && effects[fx].smooth && show_close; }
 
 /* The theme's colours for the status text: the symbol when the computer is
  * connected, and when it isn't. */

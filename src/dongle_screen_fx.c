@@ -987,6 +987,10 @@ static void start_sending(void) {
  * sending thread: only after wait_sent. */
 static void show_frame(void) {
     const bool smooth = fx_smooths(screen - 1);
+    /* smoothed or not, every pixel of the panel can change */
+    static bool was_smooth;
+    redraw_all |= smooth != was_smooth;
+    was_smooth = smooth;
     for (int b = 0; b < BANDS; b++) {
         const int top = b * BAND_ROWS;
         int x0 = 0, x1 = FX_W - 1;
