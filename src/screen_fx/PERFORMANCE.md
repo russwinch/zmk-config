@@ -83,6 +83,8 @@ dongle's numbers on the PC, best first:
 | 413 | 16 wide, 10-12 close | 54 ms wide (SCR 7, DGL 2, CAS 9, SHD 4, KEY 17, FLR 9, EDG 5); 73-90 ms close (SCR 8, DGL 2-12, CAS 10-14, SHD 6-9, KEY 23-27, FLR 11-13, EDG 15-20) | 34-53 ms (CPU 10-16, SPI 24-37), WAIT 0 | the floor drawn after the solids |
 | 418 | 14-17, close-ups too | 47-62 ms (SCR 7-9, DGL 1-3 but 14-15 on the dongle's close-ups, CAS 2-9, SHD 2-5, KEY 0-21, FLR 7-9, EDG 6-16) | 43-48 ms (CPU 11-13, SPI 30-35), WAIT 0-3 | the round after 413; EDG now the biggest stage on most shots |
 | 427 | - | close-ups: WAIT up to 6 ms (only this read so far) | - | the round after 420 but SIMD (a branch build; on main as 432); drawing now beats sending on close-ups |
+| 432 | 18 wide, 17-21 low and on the dongle's screen | 35-52 ms (SCR 1-3, DGL 1-6, CAS 1-9, SHD 2-5, KEY 2-19, FLR 7-9, EDG 4 wide, 6-9 low, 8-14 on the dongle's screen) | 36-44 ms (CPU 8-9, SPI 28-35), WAIT 0-5 | the round after 420 (= main's 435 but the shortcut change); drawing and sending now about even; KEY the biggest stage on wide shots |
+| 433 | 16-24 | 33-54 ms (EDG 4 wide, 9-17 low, 10-12 on the dongle's screen) | 36-47 ms (CPU 7-10, SPI 29-37), WAIT 0-1 | 432 with the SIMD edges: no quicker, dropped |
 
 `SEND`'s CPU part grew from 5 ms to ~15 with Scale2x (since 399). It runs on
 the sending thread while the next frame is drawn, but it is CPU the drawing
@@ -198,6 +200,14 @@ it was, hash the preview's raw output for Board and Showroom on each board
 
 ## What didn't, and what broke
 
+- **The edges four pixels at a time with the M4's SIMD** (`usub8`/`sel`,
+  build 433 against 432, not released): EDG was the same on wide shots
+  (4 ms) and no lower elsewhere (9-17 against 6-9 low over the keys,
+  10-12 against 8-14 on the dongle's screen). Building each word's
+  neighbours and masks costs what the four compares saved; most groups
+  were already on the fast path or need per-pixel work anyway. It was
+  also slower on the PC (+25M instructions in 300 frames).
+
 - **Keeping the swirl's grid for the next frame** (after 420, not
   released): reusing it while the camera had turned under half a pixel
   only happened on 13 of 300 frames, and ~70 even at 2 px, as the camera
@@ -255,7 +265,8 @@ the first is sending faster on close-ups: see "Double a band" at the end):
 
 - **`EDG` (12-16 ms on most shots at 418, the biggest stage)**: the
   round after 420 did the hot lookups, the row ends, the glow and the
-  streaks, and tries SIMD; see "The edges" below for what is left.
+  streaks (SIMD didn't pay); at 432 it is 4 ms wide, 6-14 close.
+  See "The edges" below for what is left.
 - **`KEY` (16-27 ms)**: see level of detail below: it didn't pay.
 
 ### The edges (after 418)
@@ -267,8 +278,7 @@ only while the camera swings fast). In the edges, a quarter of the pixels
 take the pixel-by-pixel path and three quarters of the time; its four
 neighbour compares are the costliest line. Ways in, the look unchanged:
 
-- Done after 420: the SIMD edge test (to measure), the hot bookkeeping
-  only when something glows, the streaks' rows, the glow in one pass.
+- Done after 420: the hot bookkeeping only when something glows, the streaks' rows, the glow in one pass.
 - **A wider fast path.** Groups inside one solid but in two tones (a face
   meets another of the same solid) fall to the slow path; testing only the
   pixels next to the tone change would keep the rest fast.
