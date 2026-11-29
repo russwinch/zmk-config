@@ -29,6 +29,31 @@ Older history: builds 374 (5 fps, 140 ms) to 413 (16 fps wide, 10-12
 close) to 432 (18 fps wide). Most of the gains came from overlapping
 drawing with sending and from drawing less (below).
 
+## Showroom's photographic look (after 454)
+
+Showroom left the inked look for a lit, photographic one (`show_photo`;
+Board unchanged pixel for pixel). Emulator, 200 frames, Urchin: main 31.6
+ms, without the desk's reflection 28.0, with the new shading 32.9.
+Waterfowl: 30.3, 26.5, 32.7 (before the speed-ups below).
+
+- Each face is lit at three corners and graded across the picture, dithered
+  between tones (`photo_face`, `FILL_GRADED`). The pixels are cheap: ~1 ms,
+  four to a word.
+- The light was the cost: three `norm3`s a corner are 9 `vdiv`s and 3
+  `vsqrt`s (~3 ms a frame). `quick_rsqrt` and `quick_log2` (bit tricks, no
+  divide) took it to ~1.6 ms. `show_face` no longer normalises its view
+  vector for photo faces, which never use it.
+- The desk's reflection (~3.6 ms) is gone, to spend on the board. Add it
+  back if there is time to spare.
+- The backdrop is now the biggest single cost (~5.8 ms, `show_backdrop`): a
+  float per half-row column and a byte per pixel on every row, though it
+  never changes with the camera. Worth making cheaper before adding more.
+- Flicker (`--steady`'s measure, idle at 19 fps, 60 frames into each shot,
+  Urchin, before against after): hero 36 to 30 px a frame, low 62 to 98,
+  above 77 to 46, close 88 to 89, pulling back 233 to 270. The dither is
+  fixed to the screen, so tones crossing it as the camera moves add a
+  little.
+
 ## Measure
 
 - **On the dongle** (the only real answer): set

@@ -184,6 +184,11 @@ user's own computer: a cloud session can't see USB drives.
   for the outlines); its way in finds the old picture on each falling tile
   ray by ray (`collapse_row`). Its colours follow `tools/boards.py`'s, and
   boards.h's `FX_PART_EXTRA` marks the parts drawn amber there.
+  Its look is photographic (`show_photo`, Showroom only): a lamp up front
+  left (`photo_light`), each face lit at three corners and graded across,
+  dithered (`photo_face`, `FILL_GRADED`), in runs of tones a quarter stop
+  apart (`photo_palette`, after the captions, where Board keeps its own),
+  and edges a few tones darker in place of ink (`photo_edges`).
 - Board reuses Showroom's solids, camera and palette layout (coloured
   from the theme in `board_colors`, its own entries after Showroom's), and
   swaps the backdrop, ink and glint for its own (`BOARD_INK` and after).

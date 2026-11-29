@@ -53,6 +53,7 @@ static inline uint32_t rnd(void) {
 static inline float rndf(void) { return (int32_t)(rnd() & 0xffff) / 32768.0f - 1.0f; }
 
 static inline float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
+static inline int clamp_int(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 
 int fx_corner_inset(int y0, int y1) {
     int inset = 0;
@@ -2394,6 +2395,20 @@ enum { MAT_CASE, MAT_COVER, MAT_CAP, MAT_EXTRA, MAT_SCREEN, MAT_RUBBER, MAT_GLAS
 #define SHOW_PICTURE (SHOW_INK + 1) /* on the way in: what was showing, on the tiles it breaks into */
 #define SHOW_CAPTION (SHOW_PICTURE + 1) /* SHOW_CAPTION_N levels, faded in */
 #define SHOW_CAPTION_N 8
+/* Showroom's photographic shading (show_photo): each face lit at its corners
+ * and graded smoothly across, in runs of tones PHOTO_STEPS to a stop of
+ * light, darkest first: one grey run that the case, cover, keycaps, switches,
+ * screens' edges and the dongle share (each its own number of stops down
+ * it), and one for the amber parts and one for the halves' screens. After
+ * the captions, where Board keeps its own colours. */
+#define SHOW_PHOTO (SHOW_CAPTION + SHOW_CAPTION_N)
+#define PHOTO_STEPS 4
+#define PHOTO_GREY_N 32
+#define PHOTO_HUE_N 20
+#define PHOTO_AMBER (SHOW_PHOTO + PHOTO_GREY_N)
+#define PHOTO_SCREEN (PHOTO_AMBER + PHOTO_HUE_N)
+#define PHOTO_END (PHOTO_SCREEN + PHOTO_HUE_N)
+_Static_assert(PHOTO_END <= 256, "Showroom's palette runs past 256 colours");
 
 #define SHOW_PCB 28    /* the case's height */
 #define SHOW_COVER 10  /* the cover over the controller, above that: as high as the keycaps' feet */
@@ -2585,7 +2600,17 @@ static void part_point(float *out, const struct fx_part *p, float u, float v, fl
     show_point(out, p->x + u * c - v * s, p->y + u * s + v * c, z, p->kind & FX_PART_RIGHT ? -1 : 1);
 }
 
-enum { FILL_SOLID, FILL_GLINT, FILL_FLOOR_SHADOW, FILL_TOP_SHADOW, FILL_PICTURE };
+enum { FILL_SOLID, FILL_GLINT, FILL_FLOOR_SHADOW, FILL_TOP_SHADOW, FILL_PICTURE, FILL_GRADED };
+
+/* Showroom's photographic shading: on, and the face being filled graded
+ * across the picture, in 4096ths of a tone (photo_tone(x, y) = c + a x + b y),
+ * from palette entry photo_base up to photo_top tones above it. */
+static bool show_photo;
+static int32_t photo_a, photo_b, photo_c;
+static uint8_t photo_base, photo_top;
+/* a 4x4 Bayer pattern in 4096ths of a tone, for the dithering between tones */
+static const int16_t photo_dither[16] = {
+    128, 2176, 640, 2688, 3200, 1152, 3712, 1664, 896, 2944, 384, 2432, 3968, 1920, 3456, 1408};
 
 /* Board's shading: each material's SHOW_BANDS entries are tones, darkest
  * first, and a face is flat in the one nearest how lit it is, less with
@@ -2679,7 +2704,45 @@ __attribute__((always_inline)) static inline void show_span(uint8_t *fb, int y, 
             }
         }
         break;
+    case FILL_GRADED: {
+        /* each pixel its tone, dithered between the two nearest */
+        int32_t t = photo_c + photo_b * y + photo_a * x0;
+        const int16_t *const d = photo_dither + (y & 3) * 4;
+        const int top = photo_top;
+        const uint8_t base = photo_base;
+#define GRADED(x) (base + clamp_int((t + d[(x) & 3]) >> 12, 0, top))
+        int x = x0;
+        for (; x <= x1 && (x & 3); x++, t += photo_a) {
+            row[x] = (uint8_t)GRADED(x);
+        }
+        /* four to a word */
+        const int32_t a = photo_a;
+        for (; x + 3 <= x1; x += 4, t += 4 * a) {
+            const uint32_t p0 = GRADED(0), p1 = (t += a, GRADED(1)), p2 = (t += a, GRADED(2)),
+                           p3 = (t += a, GRADED(3));
+            t -= 3 * a;
+            *(uint32_t *)(row + x) = p0 | p1 << 8 | p2 << 16 | p3 << 24;
+        }
+        for (; x <= x1; x++, t += photo_a) {
+            row[x] = (uint8_t)GRADED(x);
+        }
+#undef GRADED
+        memset(ids + x0, show_id, x1 - x0 + 1);
+        break;
+    }
     case FILL_TOP_SHADOW:
+        if (show_photo) {
+            /* graded: a stop and a half darker, within its run */
+            for (int x = x0; x <= x1; x++) {
+                const unsigned c = row[x] - SHOW_PHOTO;
+                if (ids[x] >= from_id && c < PHOTO_END - SHOW_PHOTO) {
+                    const unsigned from = c < PHOTO_GREY_N ? 0 : c < PHOTO_GREY_N + PHOTO_HUE_N ? PHOTO_GREY_N
+                                                                                                 : PHOTO_GREY_N + PHOTO_HUE_N;
+                    row[x] = (uint8_t)(SHOW_PHOTO + (c >= from + 6 ? c - 6 : from));
+                }
+            }
+            break;
+        }
         for (int x = x0; x <= x1; x++) {
             if (ids[x] >= from_id && row[x] >= SHOW_MAT && row[x] < SHOW_MAT + 2 * SHOW_BANDS) {
                 /* the case or the cover, in shadow: Board's two tones darker */
@@ -2885,6 +2948,103 @@ static int show_band(const float *n, const float *view) {
     return lit > 0.62f ? BAND_LIT : lit > 0.2f ? BAND_MID : BAND_DARK;
 }
 
+/*
+ * Showroom's photographic light: a lamp up in front and to the left (the
+ * key light's way, PHOTO_LAMP half-widths off), falling off with distance;
+ * light from all round, more from above; the light from behind catching
+ * faces side on; each material's own shine; and less low down the case,
+ * near the desk. Worked out at three corners of a face and graded across it.
+ * A material's tones: how many stops down its run it sits (photo_off), and
+ * its shine (photo_gloss: the highlight's tightness, as squarings of the
+ * cosine, and its strength).
+ */
+#define PHOTO_LAMP 3.5f
+#define PHOTO_KEY 1.4f /* the lamp's light at PHOTO_LAMP off */
+static float photo_lamp[3], photo_lamp_r2;
+static float photo_off[MAT_HOT];
+static const struct { uint8_t squarings; float strength; } photo_gloss[MAT_HOT] = {
+    [MAT_CASE] = {5, 0.5f},   [MAT_COVER] = {5, 0.5f},  [MAT_CAP] = {3, 0.3f},   [MAT_EXTRA] = {4, 0.4f},
+    [MAT_SCREEN] = {6, 0.9f}, [MAT_RUBBER] = {3, 0.1f}, [MAT_GLASS] = {6, 0.9f}, [MAT_DONGLE] = {5, 0.5f},
+};
+
+/* log2, near enough (to ~0.005) and with no library call */
+static inline float quick_log2(float x) {
+    union {
+        float f;
+        uint32_t i;
+    } u = {x};
+    const float e = (float)((int)(u.i >> 23) - 127);
+    u.i = (u.i & 0x7fffff) | 0x3f800000;
+    return e + (-0.34484843f * u.f + 2.02466578f) * u.f - 0.67487759f;
+}
+
+/* 1 / sqrt(x), near enough (to ~0.2%) with no divide or square root,
+ * which cost the M4 14 cycles each. */
+static inline float quick_rsqrt(float x) {
+    union {
+        float f;
+        uint32_t i;
+    } u = {x};
+    u.i = 0x5f375a86 - (u.i >> 1);
+    return u.f * (1.5f - 0.5f * x * u.f * u.f);
+}
+
+/* How lit world point `p` on a face turned to `n` of material `mat` is. */
+static float photo_light(const float *p, const float *n, int mat) {
+    const float l[3] = {photo_lamp[0] - p[0], photo_lamp[1] - p[1], photo_lamp[2] - p[2]};
+    const float v[3] = {cam.pos[0] - p[0], cam.pos[1] - p[1], cam.pos[2] - p[2]};
+    const float d2 = dot3(l, l), to_l = quick_rsqrt(d2), to_v = quick_rsqrt(dot3(v, v));
+    const float falloff = photo_lamp_r2 * to_l * to_l, nl = dot3(n, l) * to_l, nv = dot3(n, v) * to_v;
+    const float back = dot3(n, show_back);
+    const float h[3] = {l[0] * to_l + v[0] * to_v, l[1] * to_l + v[1] * to_v, l[2] * to_l + v[2] * to_v};
+    float shine = dot3(n, h) * quick_rsqrt(dot3(h, h) + 1e-9f);
+    shine = shine > 0 ? shine : 0;
+    for (int i = photo_gloss[mat].squarings; i > 0; i--) {
+        shine *= shine;
+    }
+    float lit = (nl > 0 ? PHOTO_KEY * nl * falloff : 0) + 0.05f + 0.05f * n[2] +
+                (back > 0 ? 0.4f * back * (1 - (nv > 0 ? nv : 0)) : 0);
+    if (p[2] < SHOW_PCB) {
+        lit *= 0.45f + 0.55f * p[2] * (1.0f / SHOW_PCB);
+    }
+    lit += photo_gloss[mat].strength * shine * falloff * (nl > 0);
+    return lit > 1e-4f ? lit : 1e-4f;
+}
+
+/* A face of material `mat`, its world points `pts` and camera ones `c`
+ * (n of them), turned to `normal`: graded across the picture from how lit
+ * three of its corners are. */
+static void photo_face(uint8_t *fb, const float (*pts)[3], float (*c)[3], int n, const float *normal, int mat) {
+    const int run = mat == MAT_EXTRA ? PHOTO_AMBER : mat == MAT_SCREEN ? PHOTO_SCREEN : SHOW_PHOTO;
+    const int top = (run == SHOW_PHOTO ? PHOTO_GREY_N : PHOTO_HUE_N) - 1;
+    const int at[3] = {0, n / 3, 2 * n / 3};
+    float x[3], y[3], t[3];
+    bool flat = false;
+    for (int k = 0; k < 3; k++) {
+        const float *q = c[at[k]];
+        t[k] = PHOTO_STEPS * quick_log2(photo_light(pts[at[k]], normal, mat)) + photo_off[mat];
+        flat |= q[2] < SHOW_NEAR;
+        const float per_z = flat ? 0 : cam.focal / q[2];
+        x[k] = FX_W * 0.5f + q[0] * per_z;
+        y[k] = FX_H * 0.5f - q[1] * per_z;
+    }
+    const float ux = x[1] - x[0], uy = y[1] - y[0], vx = x[2] - x[0], vy = y[2] - y[0];
+    const float det = ux * vy - uy * vx;
+    float a = 0, b = 0, c0 = (t[0] + t[1] + t[2]) * (1.0f / 3);
+    if (!flat && (det > 0.5f || det < -0.5f)) {
+        const float dt1 = t[1] - t[0], dt2 = t[2] - t[0];
+        a = clampf((dt1 * vy - dt2 * uy) / det, -2, 2);
+        b = clampf((dt2 * ux - dt1 * vx) / det, -2, 2);
+        c0 = t[0] - a * x[0] - b * y[0];
+    }
+    photo_a = (int32_t)(a * 4096);
+    photo_b = (int32_t)(b * 4096);
+    photo_c = (int32_t)(clampf(c0, -1000, 1000) * 4096);
+    photo_base = (uint8_t)run;
+    photo_top = (uint8_t)top;
+    show_fill(fb, c, n, (uint8_t)run, FILL_GRADED, 0);
+}
+
 /* A flat face (world points), if it faces the camera: `n` is its outward
  * normal. `mat` < 0: the dongle's screen. */
 static void show_face(uint8_t *fb, const float (*pts)[3], int n, const float *normal, int mat, uint8_t mode) {
@@ -2896,6 +3056,10 @@ static void show_face(uint8_t *fb, const float (*pts)[3], int n, const float *no
     n = n > SHOW_PTS ? SHOW_PTS : n;
     for (int i = 0; i < n; i++) {
         to_cam(pts[i], c[i]);
+    }
+    if (show_photo && mat >= 0 && mat < MAT_HOT && (mode == FILL_SOLID || mode == FILL_GLINT)) {
+        photo_face(fb, pts, c, n, normal, mat);
+        return;
     }
     show_hot |= mat >= MAT_HOT;
     float view[3] = {to_cam_v[0], to_cam_v[1], to_cam_v[2]};
@@ -3651,6 +3815,45 @@ static void show_ink(uint8_t *fb) {
     }
 }
 
+/* A tone darker by `by`, within its graded run (other colours as they are). */
+static inline uint8_t photo_darker(uint8_t color, unsigned by) {
+    const unsigned c = color - SHOW_PHOTO;
+    if (c >= PHOTO_END - SHOW_PHOTO) {
+        return color;
+    }
+    const unsigned from = c < PHOTO_GREY_N ? 0 : c < PHOTO_GREY_N + PHOTO_HUE_N ? PHOTO_GREY_N : PHOTO_GREY_N + PHOTO_HUE_N;
+    return (uint8_t)(SHOW_PHOTO + (c >= from + by ? c - by : from));
+}
+
+/* Graded, in place of show_ink's lines: a solid's pixels next to one drawn
+ * before it (or the backdrop) a little darker, as its edge half covering
+ * what is behind and the gap's shadow between keys. */
+static void photo_edges(uint8_t *fb) {
+    for (int y = 0; y < FX_H; y++) {
+        uint8_t *const f = fb + y * FX_W;
+        const uint8_t *const c = canvas + y * FX_W;
+        const int up = y > 0 ? -FX_W : 0, down = y < FX_H - 1 ? FX_W : 0;
+        for (int x = 0; x < FX_W; x += 4) {
+            const uint32_t ids = *(const uint32_t *)(c + x);
+            if (!ids) {
+                continue;
+            }
+            if (x > 0 && x + 4 < FX_W && ids == (ids & 0xff) * 0x01010101u &&
+                ids == *(const uint32_t *)(c + x + up) && ids == *(const uint32_t *)(c + x + down) &&
+                c[x - 1] == (uint8_t)ids && c[x + 4] == (uint8_t)ids) {
+                continue;
+            }
+            for (int k = x; k < x + 4; k++) {
+                const uint8_t id = c[k];
+                if (id && ((k > 0 && c[k - 1] < id) || (k < FX_W - 1 && c[k + 1] < id) || c[k + up] < id ||
+                           c[k + down] < id)) {
+                    f[k] = photo_darker(f[k], 3);
+                }
+            }
+        }
+    }
+}
+
 /*
  * The shots, cut from one to the next, each SHOW_SHOT long: the camera
  * moving from `from` to `to`, each the target (across in half-widths from
@@ -3702,10 +3905,55 @@ static void shot_camera(int shot, float u, float *target, float *view) {
     view[2] = k[5] * half;
 }
 
+/* A material's colour as light, 0..1 a channel (sRGB taken as gamma 2). */
+static void photo_linear(int mat, float *out) {
+    const struct color c = showroom_materials[mat][BAND_LIT];
+    out[0] = (c.r / 255.0f) * (c.r / 255.0f);
+    out[1] = (c.g / 255.0f) * (c.g / 255.0f);
+    out[2] = (c.b / 255.0f) * (c.b / 255.0f);
+}
+
+/* The graded runs: tone k of a run is its colour in light lowest *
+ * 2^(k / PHOTO_STEPS), exposed as film is (rolling off into white); and each
+ * material's place on its run (photo_off). The grey run is the keycaps'
+ * colour, the others darker greys on it. */
+static void photo_palette(uint16_t *palette) {
+    static const struct { int at, n, mat; float top; } runs[] = {
+        {SHOW_PHOTO, PHOTO_GREY_N, MAT_CAP, 2.2f},
+        {PHOTO_AMBER, PHOTO_HUE_N, MAT_EXTRA, 2.0f},
+        {PHOTO_SCREEN, PHOTO_HUE_N, MAT_SCREEN, 2.0f},
+    };
+    float lowest[3];
+    for (int r = 0; r < 3; r++) {
+        float hue[3];
+        photo_linear(runs[r].mat, hue);
+        lowest[r] = runs[r].top / exp2f((runs[r].n - 1) / (float)PHOTO_STEPS);
+        for (int k = 0; k < runs[r].n; k++) {
+            const float light = lowest[r] * exp2f(k / (float)PHOTO_STEPS);
+            uint8_t rgb[3];
+            for (int i = 0; i < 3; i++) {
+                rgb[i] = (uint8_t)(255 * powf(1 - expf(-0.9f * hue[i] * light), 1 / 2.2f) + 0.5f);
+            }
+            palette[runs[r].at + k] = color565((struct color){rgb[0], rgb[1], rgb[2]});
+        }
+    }
+    float cap[3];
+    photo_linear(MAT_CAP, cap);
+    const float cap_y = 0.2f * cap[0] + 0.7f * cap[1] + 0.1f * cap[2];
+    for (int m = 0; m < MAT_HOT; m++) {
+        const int r = m == MAT_EXTRA ? 1 : m == MAT_SCREEN ? 2 : 0;
+        float c[3];
+        photo_linear(m, c);
+        const float albedo = r ? 1 : (0.2f * c[0] + 0.7f * c[1] + 0.1f * c[2]) / cap_y;
+        photo_off[m] = PHOTO_STEPS * log2f(albedo / lowest[r]);
+    }
+}
+
 static void showroom_start(uint16_t *palette) {
     show_sparkles_fresh = true;
     show_halves = false;
     show_toned = false;
+    show_photo = true;
     show_close = true;
     show_fog_from = 1e9f;
     show_stems = true;
@@ -3730,6 +3978,7 @@ static void showroom_start(uint16_t *palette) {
     }
     palette[SHOW_INK] = color565(showroom_ink);
     palette[SHOW_PICTURE] = color565(showroom_materials[MAT_GLASS][BAND_MID]);
+    photo_palette(palette);
     for (int i = 0; i < SHOW_CAPTION_N; i++) {
         palette[SHOW_CAPTION + i] = color565(mix((struct color){0, 0, 0}, showroom_caption, (i + 1) * 256 / SHOW_CAPTION_N));
     }
@@ -3783,6 +4032,14 @@ static void showroom_start(uint16_t *palette) {
     memcpy(show_back, back, sizeof(back));
     norm3(show_light);
     norm3(show_back);
+    /* the lamp higher than the shadows' light, so the keys' tops are lit more than their sides */
+    float to_lamp[3] = {-0.3f, -0.4f, 0.87f};
+    norm3(to_lamp);
+    const float lamp = PHOTO_LAMP * (show_bw + show_gap);
+    photo_lamp[0] = to_lamp[0] * lamp;
+    photo_lamp[1] = -show_bd / 2 + to_lamp[1] * lamp;
+    photo_lamp[2] = to_lamp[2] * lamp;
+    photo_lamp_r2 = lamp * lamp;
     memset(show_heat, 0, sizeof(show_heat));
     show_time = 0;
     show_glint = -100;
@@ -3808,7 +4065,7 @@ static void show_heat_step(const struct fx_input *in) {
 /* Now and then a sparkle on a key's top: a point of light that grows into a
  * small star and goes. Only where that top shows. */
 static void show_sparkles_step(uint8_t *fb, const struct fx_input *in, int bar) {
-    const uint8_t white = SHOW_MAT + MAT_CAP * SHOW_BANDS + BAND_GLINT, blue = white - BAND_GLINT + BAND_RIM;
+    const uint8_t white = SHOW_PHOTO + PHOTO_GREY_N - 1, blue = white - 4;
     if (show_sparkles_fresh) {
         show_sparkles_fresh = false;
         for (int i = 0; i < SHOW_SPARKLES; i++) {
@@ -3841,9 +4098,9 @@ static void show_sparkles_step(uint8_t *fb, const struct fx_input *in, int bar) 
             continue;
         }
         /* its key's top showing there: a keycap's colours, glowing or not */
-        const int under = fb[y * FX_W + x] - SHOW_MAT - MAT_CAP * SHOW_BANDS;
+        const int under = fb[y * FX_W + x] - SHOW_PHOTO; /* lit grey: a keycap's */
         const int hot = fb[y * FX_W + x] - SHOW_MAT - MAT_HOT * SHOW_BANDS;
-        if (!(under >= BAND_MID && under < SHOW_BANDS) && !(hot >= 0 && hot < 3 * SHOW_BANDS)) {
+        if (!(under >= PHOTO_GREY_N / 2 && under < PHOTO_GREY_N) && !(hot >= 0 && hot < 3 * SHOW_BANDS)) {
             continue;
         }
         /* up to arms of 3 at the middle of its life */
@@ -3902,7 +4159,11 @@ static void showroom_frame(uint8_t *fb, const struct fx_input *in) {
         }
         show_wall(fb, show_intro);
     }
-    show_ink(fb);
+    if (show_photo) {
+        photo_edges(fb);
+    } else {
+        show_ink(fb);
+    }
     if (intro) {
         show_sparkles_fresh = true;
     } else {
@@ -4135,6 +4396,7 @@ static void board_start(uint16_t *palette) {
     show_halves = true;      /* each half as half_look has it */
     show_stems = false;      /* the caps hide them all but a few pixels, and they cost ~1 fps */
     show_toned = true;       /* its faces in tones of their colour */
+    show_photo = false;
     board_time = (float)(rnd() % 600);
     board_looks();
     show_glint = -10000; /* no glint sweeping over it */
