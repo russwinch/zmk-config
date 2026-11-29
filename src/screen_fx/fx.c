@@ -2613,15 +2613,10 @@ static const int16_t photo_dither[16] = {
     128, 2176, 640, 2688, 3200, 1152, 3712, 1664, 896, 2944, 384, 2432, 3968, 1920, 3456, 1408};
 
 /* Board's shading: each material's SHOW_BANDS entries are tones, darkest
- * first, and a face is flat in the one nearest how lit it is, less with
- * depth past show_fog_from (fading out over show_fog_span). */
+ * first, and a face is flat in the one nearest how lit it is. Nothing in it
+ * depends on the camera: with flat tones any change makes a face snap to
+ * the next as the camera moves (fog by distance did, until it went). */
 static bool show_toned;
-static float show_fog_from, show_fog_span = 1;
-/* the depth the fog goes by: the part being drawn's middle, so its faces fade
- * together (0: each face by its first corner) */
-static float show_fog_at;
-/* and how much of it there is (0..1) */
-static float show_fog_strength = 1;
 
 /* What the dongle's screen shows along row y from x0 to x1: where the ray
  * through each pixel meets the screen, in show_thumb. The ray moves by
@@ -3075,7 +3070,7 @@ static void show_face(uint8_t *fb, const float (*pts)[3], int n, const float *no
     if (show_toned && mat >= 0 && (mode == FILL_SOLID || mode == FILL_GLINT)) {
         /* how lit, 0 to SHOW_BANDS - 1 in tones: the key light, some fill from all round, the
          * light from behind catching it side on, and a highlight where the key light glances
-         * off towards the camera; less with depth, as fog; flat in the nearest */
+         * off; flat in the nearest */
         const float lit = dot3(normal, show_light), back = dot3(normal, show_back);
         /* the highlight and the light from behind as seen from a fixed eye up in front, not
          * the camera, so a face's tone stays as the camera turns (with flat tones, any
@@ -3085,9 +3080,8 @@ static void show_face(uint8_t *fb, const float (*pts)[3], int n, const float *no
         norm3(half);
         float shine = dot3(normal, half);
         shine = shine > 0.85f ? (shine - 0.85f) * (1 / 0.15f) : 0;
-        const float far = clampf(((show_fog_at > 0 ? show_fog_at : c[0][2]) - show_fog_from) / show_fog_span, 0, 1);
         const float rim = back > 0.2f ? 1.4f * back * clampf((back - 0.2f) * 5, 0, 1) : 0;
-        const float tone = 0.2f + 3.2f * (lit > 0 ? lit : 0) + 1.2f * shine * shine + rim - 1.6f * far * show_fog_strength;
+        const float tone = 0.2f + 3.2f * (lit > 0 ? lit : 0) + 1.2f * shine * shine + rim;
         const int k = tone < 0 ? 0 : (int)(tone + 0.5f);
         show_fill(fb, c, n, (uint8_t)(SHOW_MAT + mat * SHOW_BANDS + (k < SHOW_BANDS ? k : SHOW_BANDS - 1)), FILL_SOLID, 0);
         return;
@@ -3468,14 +3462,7 @@ static void show_half(uint8_t *fb, const struct fx_input *in, int side) {
             }
             continue;
         }
-        if (show_toned) {
-            float mid[3], at[3];
-            part_point(mid, &parts[i], 0, 0, SHOW_PCB);
-            to_cam(mid, at);
-            show_fog_at = at[2];
-        }
         show_part(fb, in, &parts[i], keys[i]);
-        show_fog_at = 0;
     }
     stage("KEY");
 }
@@ -3980,7 +3967,6 @@ static void showroom_start(uint16_t *palette) {
     show_toned = false;
     show_photo = true;
     show_close = true;
-    show_fog_from = 1e9f;
     show_stems = true;
     knobs_start();
     for (int i = 0; i < SHOW_BG_N; i++) {
@@ -4807,17 +4793,6 @@ static void board_label_draw(uint8_t *fb, bool impact) {
     }
 }
 
-/* The fog for a camera `dist` from what it looks at with lens `focal`: from
- * a little past that, over most of the board's depth again. Only closer in
- * than the wide shot (zoom from SHOW_PLAIN_ZOOM up): there the camera
- * drifting slowly would carry the far keys over into the next tone one by
- * one, each face snapping as it went. */
-static void board_fog(float dist, float focal) {
-    show_fog_from = dist * 0.95f;
-    show_fog_span = dist * 1.4f;
-    show_fog_strength = clampf((focal / dist - SHOW_PLAIN_ZOOM) * (1 / 0.05f), 0, 1);
-}
-
 /* How small to draw the dongle's screen's picture for it to cover `px`
  * pixels: the biggest that has no more than about twice as many pixels
  * (more and some are skipped, a different few each frame, which flickers),
@@ -5020,7 +4995,6 @@ static void board_frame(uint8_t *fb, const struct fx_input *in) {
 
     const bool impact = board_impact >= 0 && board_impact < BOARD_IMPACT;
     memset(canvas, 0, PIXELS);
-    board_fog(board_now.dist, board_now.focal);
     board_time += in->step * (1 / 30.0f);
     board_turn_step();
     show_hot = false;

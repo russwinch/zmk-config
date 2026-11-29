@@ -164,10 +164,13 @@ in the emulator against main and checked on the dongle):
   face's tone for Board's idle wide shot (600 frames, Urchin), 63 faces
   changed tone, 6 of them suddenly (the light from behind switching on),
   the rest crossing over as the fog and highlight changed. Now none do:
-  the light from behind fades in by the face's own turn, the highlight is
-  from a fixed eye up in front, and the fog goes by the part's middle and
-  only comes in with zoom (`board_fog`, from `SHOW_PLAIN_ZOOM`; none on the
-  wide shot). Showroom's photographic faces are graded and dithered, so
+  the light from behind fades in by the face's own turn, and the highlight
+  is from a fixed eye up in front. Fog was first kept for closer shots
+  (build 466), but while typing the camera cuts in and moves, and the
+  dongle snapped most (its big faces fogged by their own first corners):
+  logged while typing, 552 of 555 tone changes were the fog. It is gone
+  (after 466); 0 changes idle or typing. Close-ups lost a little depth
+  (far keys and the dongle a touch lighter). Showroom's photographic faces are graded and dithered, so
   they fade rather than snap; its glowing keys and the way in's tiles
   (`show_band`) no longer use the camera either. To check: print each
   face's tone and its terms from `show_face` in the preview, and match

@@ -186,10 +186,10 @@ user's own computer: a cloud session can't see USB drives.
   swaps the backdrop, ink and glint for its own (`BOARD_INK` and after).
   Its look is inked: each material's five bands are tones, darkest first,
   and a face is flat in the one nearest how lit it is (`show_toned`: key
-  light, fill, back light, a highlight, less with depth as fog). Its tone
-  must not depend on where the camera is, or faces snap to the next tone
-  as it turns: the highlight is from a fixed eye, and the fog (by the
-  part's middle) only comes in closer than the wide shot; ink lines
+  light, fill, back light, a highlight). Its tone must not depend on
+  where the camera is, or faces snap to the next tone as it moves: the
+  highlight is from a fixed eye, and there is no fog (by distance, it made
+  faces snap while typing, the dongle's most); ink lines
   round each solid and where its faces meet. It draws the
   solids, then the backdrop where none is, then the shadows on it
   (`show_desk_shadows`, moving `SHOW_BG` tones to `SHOW_SHADOWED`). Dithering the faces
