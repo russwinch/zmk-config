@@ -31,6 +31,7 @@ tools/fx_preview.py --saver typist  # each screensaver coming over Typist
 tools/fx_preview.py --power keys      # the panel going off and on
 tools/fx_preview.py --themes          # every colour theme
 tools/fx_preview.py --contrast        # each theme's contrast ratios, low ones flagged
+tools/fx_preview.py --steady          # how much Board's slow wide shot flickers (--plain: unsmoothed)
 ```
 
 ## fx_m4.py

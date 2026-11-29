@@ -170,6 +170,26 @@ def render(exe: Path, *arguments: object) -> list[Image.Image]:
     return images
 
 
+def steady(exe: Path, path: Path) -> None:
+    """Board left alone at 19 fps, as the dongle draws it, once it has pulled back
+    to the whole board: the panel's pixels a frame that change and change back
+    within three frames (flicker; slow, smooth movement doesn't do that) and
+    that change at all."""
+    ENV["FX_PREVIEW_IDLE"] = "1"
+    images = render(exe, names().index("BOARD"), 400, 19)[200:]
+    ENV.pop("FX_PREVIEW_IDLE")
+    frames = [image.tobytes() for image in images]
+    pixels = [[frame[i:i + 3] for i in range(0, len(frame), 3)] for frame in frames]
+    flicker = changed = 0
+    for a, b, c in zip(pixels, pixels[1:], pixels[2:]):
+        flicker += sum(x == z and x != y for x, y, z in zip(a, b, c))
+    for a, b in zip(pixels, pixels[1:]):
+        changed += sum(x != y for x, y in zip(a, b))
+    print(f"{ENV['FX_PREVIEW_BOARD']}: flicker {flicker / (len(frames) - 2):.0f} px a frame, "
+          f"changed {changed / (len(frames) - 1):.0f}")
+    save(images[:80], path, 19)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--fps", type=float, default=15, help="frames per second (default 15)")
@@ -190,6 +210,11 @@ def main() -> None:
     parser.add_argument("--stills", action="store_true",
                         help="instead: a PNG of each screen mid-typing (Status over USB), 4x the panel's size "
                              "(to draw over)")
+    parser.add_argument("--steady", action="store_true",
+                        help="instead: how much Board's slow wide shot flickers, and a GIF of it (see "
+                             "src/screen_fx/PERFORMANCE.md)")
+    parser.add_argument("--plain", action="store_true",
+                        help="double every screen in 2x2 blocks, never smoothed (Scale2x)")
     parser.add_argument("--square", action="store_true",
                         help="show the corners too, which the panel's rounded glass hides")
     args = parser.parse_args()
@@ -197,6 +222,8 @@ def main() -> None:
         raise SystemExit(0 if contrast_table() else 1)
     ENV["FX_PREVIEW_BOARD"] = args.board
     CORNERS[0] = not args.square
+    if args.plain:
+        ENV["FX_PREVIEW_PLAIN"] = "1"
 
     args.out.mkdir(parents=True, exist_ok=True)
     module = args.prospector or prospector(REPO / "fx_preview_out")
@@ -212,6 +239,9 @@ def main() -> None:
         if args.power:
             showing = [name.lower() for name in names()].index(args.power.lower())
             save(render(exe, "power", showing, args.fps), args.out / f"power_{args.power.lower()}.gif", args.fps)
+            return
+        if args.steady:
+            steady(exe, args.out / f"steady_{args.board}.gif")
             return
         frames = int(args.seconds * args.fps)
         if args.stills:

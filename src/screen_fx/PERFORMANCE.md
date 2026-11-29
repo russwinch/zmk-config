@@ -27,6 +27,20 @@ The user-facing docs are `README.md` here and the repo's own README.
   `tools/fx_preview.py --stills` before and after, and compare the PNGs
   pixel for pixel. Most changes here were pixel-for-pixel the same.
 
+## Measure steadiness
+
+Speed isn't all: a quicker picture can wobble. `tools/fx_preview.py
+--steady [--board ...]` runs Board left alone at 19 fps (as the dongle
+draws its wide shot) and counts, on the panel's pixels, those that change
+and change back within three frames: flicker, as slow smooth movement
+doesn't do that. `--plain` doubles without smoothing, to compare. It
+writes a GIF too. At 19 fps on the Urchin, Forager and Waterfowl it was
+114-124 px a frame before the steadier wide shots, 25-28 after. Check it
+after a change to the edges, the smoothing or the dongle's screen. To see
+where it flickers, count it per pixel over the frames and colour the
+picture by it. The wide shot is what shows it: the user saw nothing on the
+backdrop, or on close-ups even when the camera moves fast.
+
 ## Estimating without flashing
 
 Flashing is the slow part of each round. Two ways to get nearer the
@@ -256,8 +270,21 @@ it was, hash the preview's raw output for Board and Showroom on each board
   114-124 to 25-28 panel pixels a frame, and plain doubling is less CPU
   on the sending thread than Scale2x; a frame that changes between the
   two is sent whole.
+  Not yet read on the dongle: in the wide shot `SEND`'s CPU part should
+  fall (Scale2x was ~10 ms of it) and DRAW's SCR a little; add the row to
+  the table above once it is.
 
 ## What didn't, and what broke
+
+- **Steadier wide shots, the first tries** (after 435):
+  - The tones a face picks change with the camera (the rim light switches
+    on at once, the fog goes by one corner's depth), and were suspected
+    first. They pop now and then as the camera turns, but flicker (a pixel
+    that changes and changes back) was nearly all Scale2x's, so they were
+    left as they are.
+  - The dongle's screen's map at a quarter size with the keys as quads
+    lost them: each key is about a pixel across and its 0.6 px inset left
+    nothing. Quarter size draws a dot a key; half size insets 0.2 px.
 
 - **The edges four pixels at a time with the M4's SIMD** (`usub8`/`sel`,
   build 433 against 432, not released): EDG was the same on wide shots

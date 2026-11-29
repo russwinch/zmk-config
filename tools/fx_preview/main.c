@@ -265,6 +265,9 @@ int main(int argc, char **argv) {
     overlay_set_memory(masks);
     overlay_set_theme(fx_theme(fx));
 
+    /* FX_PREVIEW_IDLE: no keys, shortcuts or knobs (Board's wide shot, for --steady);
+     * FX_PREVIEW_PLAIN: every screen doubled in 2x2 blocks, never smoothed */
+    const bool idle = getenv("FX_PREVIEW_IDLE"), plain_double = getenv("FX_PREVIEW_PLAIN");
     float energy = 0, key_debt = 0;
     unsigned key_seed = 7;
     for (int f = 0; f < frames; f++) {
@@ -276,6 +279,9 @@ int main(int argc, char **argv) {
         }
         struct fx_input in = {.step = 30.0f / fps};
 
+        if (idle) {
+            wpm = 0;
+        }
         key_debt += wpm * 5 / 60 / fps; /* 5 key presses to a word */
         while (key_debt >= 1 && in.n_keys < FX_MAX_KEYS) {
             key_debt -= 1;
@@ -306,7 +312,7 @@ int main(int argc, char **argv) {
             float at;
             const char *key;
         } shortcuts[] = {{0.36f, "S"}, {0.55f, "C"}, {0.58f, "V"}, {0.61f, "V"}};
-        for (unsigned k = 0; k < sizeof(shortcuts) / sizeof(shortcuts[0]); k++) {
+        for (unsigned k = 0; !idle && k < sizeof(shortcuts) / sizeof(shortcuts[0]); k++) {
             if (at >= shortcuts[k].at && at - 1.0f / frames < shortcuts[k].at && in.n_keys < FX_MAX_KEYS) {
                 in.combo_mods = 0x08;
                 snprintf(in.combo_key, sizeof(in.combo_key), "%s", shortcuts[k].key);
@@ -320,10 +326,10 @@ int main(int argc, char **argv) {
             energy = 1;
         }
         in.energy = energy;
-        in.held = f >= fps * 0.3f && f < fps * 7.3f ? 1ull << 11 : 0;
+        in.held = !idle && f >= fps * 0.3f && f < fps * 7.3f ? 1ull << 11 : 0;
         /* the encoders: each turned one way then the other in its own stretch,
          * a step every few frames, then pressed for a moment */
-        for (int e = 0; e < n_encoders; e++) {
+        for (int e = 0; !idle && e < n_encoders; e++) {
             const float from = 0.05f + e * 0.2f, t = (at - from) / 0.15f;
             if (t >= 0 && t < 1 && f % 3 == 0) {
                 /* as ZMK's EC11 driver gives it: whole degrees, 4 a pulse on the
@@ -408,7 +414,7 @@ int main(int argc, char **argv) {
         for (int y = 0; y < FX_H * 2; y++) {
             /* as the dongle does: doubled (fx_smooths), the panel's byte order, then the text */
             if (y % 2 == 0) {
-                if (fx_smooths(fx)) {
+                if (fx_smooths(fx) && !plain_double) {
                     fx_smooth_rows(fb, y / 2, 0, FX_W - 1, palette, pair[0], pair[1]);
                 } else {
                     for (int x = 0; x < FX_W * 2; x++) {
