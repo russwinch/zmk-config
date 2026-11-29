@@ -3775,6 +3775,7 @@ static uint8_t board_aim;   /* the key the camera is on */
 static uint8_t board_flicker;
 #define BOARD_THUMB_TILT 25 /* the dongle's screen: degrees more from above than the wide shot */
 #define BOARD_THUMB_EVERY 4 /* frames: the dongle's screen is too small to show more */
+#define BOARD_THUMB_SEEN 100 /* pixels: the dongle's screen less than this on the picture isn't drawn again */
 static int board_thumb_due; /* frames until the dongle's screen is drawn again, 0: this one */
 static char board_label[12];
 
@@ -4351,15 +4352,47 @@ static void board_thumb(uint8_t *fb, const struct fx_input *in) {
     stages_held = false;
 }
 
+/* About how many of the picture's pixels the dongle's screen covers with
+ * the camera as it is: the area inside its corners on the picture, times
+ * how much of the box round them is on the picture; none when it faces
+ * away, all when a corner is behind the camera. */
+static float board_screen_px(void) {
+    float at[3], up[3], c[3];
+    dongle_screen(at, up);
+    const float n[3] = {0, -up[2], up[1]}, to[3] = {cam.pos[0] - at[0], cam.pos[1] - at[1], cam.pos[2] - at[2]};
+    if (dot3(n, to) <= 0) {
+        return 0;
+    }
+    float xy[4][2], left = 1e9f, right = -1e9f, top = 1e9f, bottom = -1e9f, area = 0;
+    for (int i = 0; i < 4; i++) {
+        const float across = (i == 1 || i == 2 ? 0.5f : -0.5f) * DONGLE_SCREEN_W;
+        const float high = (i < 2 ? 0.5f : -0.5f) * DONGLE_SCREEN_H;
+        const float p[3] = {at[0] + across, at[1] + up[1] * high, at[2] + up[2] * high};
+        to_cam(p, c);
+        if (c[2] < SHOW_NEAR) {
+            return FX_W * FX_H;
+        }
+        xy[i][0] = FX_W * 0.5f + cam.focal * c[0] / c[2];
+        xy[i][1] = FX_H * 0.5f - cam.focal * c[1] / c[2];
+        left = xy[i][0] < left ? xy[i][0] : left;
+        right = xy[i][0] > right ? xy[i][0] : right;
+        top = xy[i][1] < top ? xy[i][1] : top;
+        bottom = xy[i][1] > bottom ? xy[i][1] : bottom;
+    }
+    if (right <= 0 || left >= FX_W || bottom <= 0 || top >= FX_H || right <= left || bottom <= top) {
+        return 0;
+    }
+    for (int i = 0; i < 4; i++) {
+        const int j = (i + 1) % 4;
+        area += xy[i][0] * xy[j][1] - xy[j][0] * xy[i][1];
+    }
+    const float seen = ((right < FX_W ? right : FX_W) - (left > 0 ? left : 0)) *
+                       ((bottom < FX_H ? bottom : FX_H) - (top > 0 ? top : 0));
+    return fabsf(area) * 0.5f * seen / ((right - left) * (bottom - top));
+}
+
 static void board_frame(uint8_t *fb, const struct fx_input *in) {
     show_heat_step(in);
-    /* the dongle's screen: every few frames is enough at its size */
-    if (board_thumb_due == 0) {
-        board_thumb(fb, in);
-        board_thumb_due = BOARD_THUMB_EVERY;
-    }
-    board_thumb_due--;
-    stage("SCR");
     const bool was_calm = board_quiet > BOARD_CALM;
 
     /* the pace: up with each key, and down at once when the keys stop */
@@ -4428,6 +4461,20 @@ static void board_frame(uint8_t *fb, const struct fx_input *in) {
             cam.u[i] = u * c - r * sn;
         }
     }
+
+    /* the dongle's screen: every few frames is enough at its size, and only
+     * while it is big enough on the picture for what it shows to be seen
+     * (then at once). After the camera, so a cut to it shows it new. */
+    if (board_screen_px() < BOARD_THUMB_SEEN) {
+        board_thumb_due = 0;
+    } else {
+        if (board_thumb_due == 0) {
+            board_thumb(fb, in);
+            board_thumb_due = BOARD_THUMB_EVERY;
+        }
+        board_thumb_due--;
+    }
+    stage("SCR");
 
     const bool impact = board_impact >= 0 && board_impact < BOARD_IMPACT;
     /* the ink-on-paper impact draws its own backdrop */
