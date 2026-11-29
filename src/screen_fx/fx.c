@@ -2467,6 +2467,9 @@ OWN_FITS(showroom_own);
 struct __attribute__((__may_alias__)) board_own {
     uint8_t show_thumb[THUMB_H][THUMB_W];
     bool thumb_hot; /* a key glowing in it, or a half not connected */
+    /* each row's glowing pixels, from the first to the last (board_edges_draw;
+     * first > last: none), for board_glow */
+    uint8_t hot_first[FX_H], hot_last[FX_H];
 };
 OWN_FITS(board_own);
 #define show_thumb (OWN(board_own)->show_thumb)
@@ -4061,26 +4064,16 @@ static void board_looks(void) {
     }
 }
 
-/* Where the glowing keys are, from board_edges_draw: x0 > x1 when none are. */
-static int hot_x0, hot_x1, hot_y0, hot_y1;
-static uint32_t hot_rows[(FX_H + 31) / 32]; /* and which rows they are on */
-
-/* Whether a glowing key is on a row from y0 to y1. */
-static bool board_hot_rows(int y0, int y1) {
-    for (int y = y0 < 0 ? 0 : y0; y <= y1 && y < FX_H; y++) {
-        if (hot_rows[y >> 5] >> (y & 31) & 1) {
-            return true;
-        }
-    }
-    return false;
-}
+/* The rows the glowing keys are on, from board_edges_draw: y0 > y1 when
+ * none are (and where on each row: board_own's hot_first, hot_last). */
+static int hot_y0, hot_y1;
 
 /* One pixel's edge or crease (board_edges_draw), `left` and `right` its
  * neighbours' offsets (0 at the row's ends); with `look_hot`, whether it is
  * a glowing key's. */
 static inline __attribute__((always_inline)) void board_edge_at(uint8_t *f, const uint8_t *c, int x, int left,
                                                                 int right, int up, int down, uint8_t screen_id,
-                                                                bool look_hot, bool *hot) {
+                                                                bool look_hot, int *first, int *last) {
     const uint8_t id = c[x];
     if (!id) {
         return;
@@ -4094,9 +4087,8 @@ static inline __attribute__((always_inline)) void board_edge_at(uint8_t *f, cons
         f[x] = (uint8_t)(BOARD_CREASE + board_mat_of[was]);
     }
     if (look_hot && (board_look[f[x]] & LOOK_HOT)) {
-        *hot = true;
-        hot_x0 = x < hot_x0 ? x : hot_x0;
-        hot_x1 = x > hot_x1 ? x : hot_x1;
+        *first = x < *first ? x : *first;
+        *last = x;
     }
 }
 
@@ -4105,16 +4097,16 @@ static inline __attribute__((always_inline)) void board_edge_at(uint8_t *f, cons
  * glowing keys are, for board_glow. Off the picture's sides a pixel's
  * neighbour is itself, which is never an edge or a crease. */
 static void board_edges_draw(uint8_t *fb) {
-    hot_x0 = hot_y0 = FX_W + FX_H;
-    hot_x1 = hot_y1 = -1;
-    memset(hot_rows, 0, sizeof(hot_rows));
+    struct board_own *const own = OWN(board_own);
+    hot_y0 = FX_H;
+    hot_y1 = -1;
     const uint8_t screen_id = show_screen_id;
     const bool look_hot = show_hot; /* nothing glows: no need to look */
     for (int y = 0; y < FX_H; y++) {
         uint8_t *const f = fb + y * FX_W;
         const uint8_t *const c = canvas + y * FX_W;
         const int up = y > 0 ? -FX_W : 0, down = y < FX_H - 1 ? FX_W : 0;
-        bool hot = false;
+        int first = FX_W, last = -1; /* the row's glowing pixels */
         /* four at a time (rows start 4-byte aligned); the row's ends with
          * their neighbours clamped, the rest without */
         for (int x = 0; x < FX_W; x += 4) {
@@ -4130,59 +4122,96 @@ static void board_edges_draw(uint8_t *fb) {
                     c[x + 4] == (uint8_t)ids && colors == (colors & 0xff) * 0x01010101u &&
                     f[x + 4] == (uint8_t)colors && colors == *(const uint32_t *)(f + x + down)) {
                     if (look_hot && (board_look[(uint8_t)colors] & LOOK_HOT)) {
-                        hot = true;
-                        hot_x0 = x < hot_x0 ? x : hot_x0;
-                        hot_x1 = x + 3 > hot_x1 ? x + 3 : hot_x1;
+                        first = x < first ? x : first;
+                        last = x + 3;
                     }
                     continue;
                 }
             }
             if (x > 0 && x + 4 < FX_W) {
                 for (int k = x; k < x + 4; k++) {
-                    board_edge_at(f, c, k, -1, 1, up, down, screen_id, look_hot, &hot);
+                    board_edge_at(f, c, k, -1, 1, up, down, screen_id, look_hot, &first, &last);
                 }
             } else {
                 for (int k = x; k < x + 4; k++) {
-                    board_edge_at(f, c, k, k > 0 ? -1 : 0, k < FX_W - 1 ? 1 : 0, up, down, screen_id, look_hot, &hot);
+                    board_edge_at(f, c, k, k > 0 ? -1 : 0, k < FX_W - 1 ? 1 : 0, up, down, screen_id, look_hot, &first,
+                                  &last);
                 }
             }
         }
-        if (hot) {
+        own->hot_first[y] = (uint8_t)first;
+        own->hot_last[y] = (uint8_t)(last < 0 ? 0 : last);
+        if (last >= 0) {
             hot_y0 = y < hot_y0 ? y : hot_y0;
             hot_y1 = y;
-            hot_rows[y >> 5] |= 1u << (y & 31);
         }
     }
 }
 
 /* The glow round a pressed key: on the backdrop and the case beside it,
- * two pixels out from where the glowing keys are. */
+ * two pixels out from where the glowing keys are (BOARD_GLOW next to them,
+ * BOARD_GLOW + 1 next to that). One sweep down the rows, the second ring a
+ * row behind the first, each only over the columns next to what it grows
+ * from. */
 static void board_glow(uint8_t *fb) {
-    if (hot_x1 < hot_x0) {
+    if (hot_y1 < hot_y0) {
         return;
     }
-    for (int pass = 0; pass < 2; pass++) {
-        const uint8_t to = (uint8_t)(BOARD_GLOW + pass);
-        const int x0 = hot_x0 > 1 + pass ? hot_x0 - 1 - pass : 0, y0 = hot_y0 > 1 + pass ? hot_y0 - 1 - pass : 0;
-        const int x1 = hot_x1 + 1 + pass < FX_W ? hot_x1 + 1 + pass : FX_W - 1;
-        const int y1 = hot_y1 + 1 + pass < FX_H ? hot_y1 + 1 + pass : FX_H - 1;
-        for (int y = y0; y <= y1; y++) {
-            /* only next to a glowing key's row, and next to those the first pass reached */
-            if (!board_hot_rows(y - 1 - pass, y + 1 + pass)) {
-                continue;
+    const struct board_own *const own = OWN(board_own);
+    /* where the first ring is on the last three rows (by y % 3; first > last: none) */
+    int ring_first[3] = {FX_W, FX_W, FX_W}, ring_last[3] = {-1, -1, -1};
+    const int y0 = hot_y0 > 0 ? hot_y0 - 1 : 0, y1 = hot_y1 + 1 < FX_H ? hot_y1 + 1 : FX_H - 1;
+    for (int y = y0 - 1; y <= y1 + 2; y++) {
+        const int at = (y + 3) % 3;
+        ring_first[at] = FX_W;
+        ring_last[at] = -1;
+        if (y >= y0 && y <= y1) {
+            /* the first ring on row y: next to a glowing pixel on it or a row next to it */
+            int from = FX_W, to = -1;
+            for (int k = y - 1; k <= y + 1; k++) {
+                if (k >= 0 && k < FX_H && own->hot_first[k] <= own->hot_last[k]) {
+                    from = own->hot_first[k] < from ? own->hot_first[k] : from;
+                    to = own->hot_last[k] > to ? own->hot_last[k] : to;
+                }
             }
-            for (int x = x0; x <= x1; x++) {
+            from = from > 0 ? from - 1 : 0;
+            to = to < FX_W - 1 ? to + 1 : FX_W - 1;
+            for (int x = from; x <= to; x++) {
                 const int i = y * FX_W + x;
                 const uint8_t c = fb[i];
                 if ((canvas[i] && !(board_look[c] & LOOK_CASE)) || c == BOARD_GLOW) {
                     continue;
                 }
-#define BOARD_NEAR(j) (pass ? fb[j] == BOARD_GLOW : (board_look[fb[j]] & LOOK_HOT))
-                if ((x > 0 && BOARD_NEAR(i - 1)) || (x < FX_W - 1 && BOARD_NEAR(i + 1)) ||
-                    (y > 0 && BOARD_NEAR(i - FX_W)) || (y < FX_H - 1 && BOARD_NEAR(i + FX_W))) {
-                    fb[i] = to;
+                if ((x > 0 && (board_look[fb[i - 1]] & LOOK_HOT)) || (x < FX_W - 1 && (board_look[fb[i + 1]] & LOOK_HOT)) ||
+                    (y > 0 && (board_look[fb[i - FX_W]] & LOOK_HOT)) ||
+                    (y < FX_H - 1 && (board_look[fb[i + FX_W]] & LOOK_HOT))) {
+                    fb[i] = BOARD_GLOW;
+                    ring_first[at] = x < ring_first[at] ? x : ring_first[at];
+                    ring_last[at] = x;
                 }
-#undef BOARD_NEAR
+            }
+        }
+        /* the second ring on the row above, now the first is done round it */
+        const int r = y - 1;
+        if (r < 0 || r >= FX_H || r < y0 - 1) {
+            continue;
+        }
+        int from = FX_W, to = -1;
+        for (int k = 0; k < 3; k++) {
+            from = ring_first[k] < from ? ring_first[k] : from;
+            to = ring_last[k] > to ? ring_last[k] : to;
+        }
+        from = from > 0 ? from - 1 : 0;
+        to = to < FX_W - 1 ? to + 1 : FX_W - 1;
+        for (int x = from; x <= to; x++) {
+            const int i = r * FX_W + x;
+            const uint8_t c = fb[i];
+            if ((canvas[i] && !(board_look[c] & LOOK_CASE)) || c == BOARD_GLOW) {
+                continue;
+            }
+            if ((x > 0 && fb[i - 1] == BOARD_GLOW) || (x < FX_W - 1 && fb[i + 1] == BOARD_GLOW) ||
+                (r > 0 && fb[i - FX_W] == BOARD_GLOW) || (r < FX_H - 1 && fb[i + FX_W] == BOARD_GLOW)) {
+                fb[i] = BOARD_GLOW + 1;
             }
         }
     }
