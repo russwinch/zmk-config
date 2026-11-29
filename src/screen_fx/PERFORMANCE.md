@@ -57,6 +57,14 @@ dongle's numbers on the PC, best first:
     Urchin 39.7 to 36.5 ms, Waterfowl 38.1 to 34.3, Corne 36.4 to 32.9,
     about 8-10% (the
     backdrop's divide per pixel is gone).
+  - Showroom's backdrop was still over a third of its frame (11.7 ms of
+    32.6 in the emulator): a float divide per column on every row, and
+    float maths per pixel. Now the divides are once a frame, each row's
+    tones once a row in integers, and they go in four pixels a word where
+    no solid is. Same picture; 200 frames: Urchin 33.3 to 27.8 ms,
+    Waterfowl 31.4 to 26.3, Corne 29.9 to 24.7.
+  - Not worth it: `%` to wrap round a face's points in the fills (0.1 ms
+    of 26: the compiler had it cheap already).
 - **Callgrind per stage, calibrated.** Quicker to set up (the preview
   already builds): instructions per stage per frame on x86, times a
   factor per stage from one dongle measurement. It ranks pixel loops well

@@ -3398,26 +3398,40 @@ static void show_desk_shadows(uint8_t *fb) {
 static void show_backdrop(uint8_t *fb) {
     static const uint8_t bayer[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
     /* the light, by how far from the middle column: the same both sides */
-    float light[FX_W / 2 + 1];
+    float across[FX_W / 2 + 1];
+    for (int k = 0; k <= FX_W / 2; k++) {
+        const float dx = k / (FX_W * 0.7f);
+        across[k] = dx * dx;
+    }
     for (int y = 0; y < FX_H; y++) {
-        const float dy = (y - FX_H * 0.62f) / (FX_H * 0.62f);
+        const float dy = (y - FX_H * 0.62f) / (FX_H * 0.62f), down = dy * dy;
+        /* this row's light in 16ths of a tone, then its tones dithered */
+        int16_t light[FX_W / 2 + 1];
         for (int k = 0; k <= FX_W / 2; k++) {
-            const float dx = k / (FX_W * 0.7f);
-            const float v = 1 - (dx * dx + dy * dy);
-            light[k] = (v < 0 ? 0 : v * v) * (SHOW_BG_N - 1);
+            const float v = 1 - (across[k] + down);
+            light[k] = (int16_t)((v < 0 ? 0 : v * v) * (SHOW_BG_N - 1) * 16);
         }
-        const uint8_t *const ids = canvas + y * FX_W;
+        uint32_t tones[FX_W / 4];
+        uint8_t *const row = (uint8_t *)tones;
         const uint8_t *const dither = bayer + (y & 3) * 4;
-        for (int x = 0; x < FX_W; x++) {
-            if (!(x & 3) && !HAS_ZERO_BYTE(*(const uint32_t *)(ids + x))) {
-                x += 3; /* four under solids */
-                continue;
+        for (int x = 0; x < FX_W / 2; x++) {
+            row[x] = (uint8_t)(SHOW_BG + ((light[FX_W / 2 - x] + dither[x & 3]) >> 4));
+            row[FX_W / 2 + x] = (uint8_t)(SHOW_BG + ((light[x] + dither[(FX_W / 2 + x) & 3]) >> 4));
+        }
+        /* where no solid is: four at a time where there are none */
+        const uint32_t *const ids = (const uint32_t *)(canvas + y * FX_W);
+        uint32_t *const f = (uint32_t *)(fb + y * FX_W);
+        for (int w = 0; w < FX_W / 4; w++) {
+            const uint32_t id = ids[w];
+            if (!id) {
+                f[w] = tones[w];
+            } else if (HAS_ZERO_BYTE(id)) {
+                for (int x = w * 4; x < w * 4 + 4; x++) {
+                    if (!canvas[y * FX_W + x]) {
+                        fb[y * FX_W + x] = row[x];
+                    }
+                }
             }
-            if (ids[x]) {
-                continue;
-            }
-            const int level = (int)(light[x < FX_W / 2 ? FX_W / 2 - x : x - FX_W / 2] + dither[x & 3] / 16.0f);
-            fb[y * FX_W + x] = (uint8_t)(SHOW_BG + (level > SHOW_BG_N - 1 ? SHOW_BG_N - 1 : level));
         }
     }
 }
