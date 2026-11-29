@@ -8,7 +8,7 @@ square root, more for a taken branch). Prints Board's stages (or the frame
 for other screens) in ms at 64 MHz, averaged over the frames.
 
     tools/fx_m4.py [--fx 3] [--board urchin] [--frames 100] [--from 20]
-                   [--compare <git ref>...] [--refs-only]
+                   [--compare <git ref>...] [--refs-only] [--profile [lines]]
 
 Needs: arm-none-eabi-gcc with newlib (apt: gcc-arm-none-eabi
 libnewlib-arm-none-eabi), and `pip install unicorn capstone`.
@@ -34,7 +34,7 @@ from unicorn.arm_const import UC_ARM_REG_LR, UC_ARM_REG_SP, UC_ARM_REG_PC
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BOARDS = {"forager": 0, "urchin": 1, "waterfowl": 2, "corne": 3}
-CFLAGS = ["-mcpu=cortex-m4", "-mthumb", "-mfloat-abi=hard", "-mfpu=fpv4-sp-d16", "-O2", "-std=gnu11",
+CFLAGS = ["-g", "-mcpu=cortex-m4", "-mthumb", "-mfloat-abi=hard", "-mfpu=fpv4-sp-d16", "-O2", "-std=gnu11",
           "-fno-strict-aliasing", "-ffunction-sections", "-fdata-sections", "-fno-common"]
 MHZ = 64
 CLOCK = 0x50000000
@@ -135,7 +135,40 @@ def cost(insn, after_load):
     return 1, False
 
 
-def run(elf, fx, board, frames, fps, theme):
+def functions(path):
+    """(start, end, name) of each function, by address."""
+    out = subprocess.run(["arm-none-eabi-nm", "-S", "--defined-only", path], capture_output=True, text=True,
+                         check=True).stdout
+    funcs = []
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) == 4 and parts[2] in "tT":
+            start = int(parts[0], 16) & ~1
+            funcs.append((start, start + int(parts[1], 16), parts[3]))
+    return sorted(funcs)
+
+
+def print_profile(elf, profile, by_line, frames):
+    """The cycles each function (or source line) took itself, top 25."""
+    totals = {}
+    if by_line:
+        addrs = sorted(profile)
+        out = subprocess.run(["arm-none-eabi-addr2line", "-e", elf, *[hex(a) for a in addrs]], capture_output=True,
+                             text=True, check=True).stdout.split("\n")
+        for a, where in zip(addrs, out):
+            where = os.path.basename(where.split(" ")[0])
+            totals[where] = totals.get(where, 0) + profile[a]
+    else:
+        funcs = functions(elf)
+        for a, c in profile.items():
+            name = next((f[2] for f in funcs if f[0] <= a < f[1]), "?")
+            totals[name] = totals.get(name, 0) + c
+    total = sum(totals.values())
+    for name, c in sorted(totals.items(), key=lambda kv: -kv[1])[:25]:
+        print(f"    {c / total * 100:5.1f}%  {c / MHZ / 1000 / frames:5.2f} ms  {name}")
+
+
+def run(elf, fx, board, frames, fps, theme, profile=None):
     syms = elf_symbols(elf)
     uc = Uc(UC_ARCH_ARM, UC_MODE_THUMB | UC_MODE_MCLASS)
     md = Cs(CS_ARCH_ARM, CS_MODE_THUMB | CS_MODE_MCLASS)
@@ -172,6 +205,8 @@ def run(elf, fx, board, frames, fps, theme):
             entry = (c, address + size, ends_branch)
             block_cost[address] = entry
         cycles[0] += entry[0]
+        if profile is not None:
+            profile[address] = profile.get(address, 0) + entry[0]
         last[0], last[1] = entry[1], entry[2]
 
     def on_clock(uc_, access, address, size, value, _):
@@ -218,6 +253,8 @@ def main():
     ap.add_argument("--theme", type=int, default=0)
     ap.add_argument("--compare", metavar="REF", nargs="+", default=[],
                     help="also run fx.c as it is at these git refs first, e.g. origin/main")
+    ap.add_argument("--profile", nargs="?", const="functions", choices=("functions", "lines"),
+                    help="also the cycles each function (or line of fx.c) took itself, top 25")
     ap.add_argument("--refs-only", action="store_true", help="only the --compare refs, not the working tree")
     args = ap.parse_args()
 
@@ -236,8 +273,11 @@ def main():
             build(ROOT, os.path.join(tmp, "now.elf"))
             runs.append(("now", os.path.join(tmp, "now.elf")))
         for label, elf in runs:
-            report(label, run(elf, args.fx, BOARDS[args.board], args.frames, args.fps, args.theme), args.skip,
-                   args.fx == 3)
+            profile = {} if args.profile else None
+            report(label, run(elf, args.fx, BOARDS[args.board], args.frames, args.fps, args.theme, profile),
+                   args.skip, args.fx == 3)
+            if profile:
+                print_profile(elf, profile, args.profile == "lines", args.frames)
 
 
 if __name__ == "__main__":

@@ -54,7 +54,8 @@ dongle's numbers on the PC, best first:
   - It misses flash wait states and the cache, the sending thread and
     interrupts. Use it to rank two builds and size the gain, then measure.
   - Showroom, build 435's speed-up (06de7a3 against fac7c50, 200 frames):
-    Urchin 39.7 to 36.5 ms, Waterfowl 38.1 to 34.3, about 8-10% (the
+    Urchin 39.7 to 36.5 ms, Waterfowl 38.1 to 34.3, Corne 36.4 to 32.9,
+    about 8-10% (the
     backdrop's divide per pixel is gone).
 - **Callgrind per stage, calibrated.** Quicker to set up (the preview
   already builds): instructions per stage per frame on x86, times a
@@ -130,6 +131,17 @@ it was, hash the preview's raw output for Board and Showroom on each board
   only looks around keys that glow, using a lookup table. A fill sets each
   span at once and works out each edge's slope once. Together these made
   Board about twice as quick (commit a539fb4).
+- **Faces filled down their two sides** (`show_fill_monotone`, after 435).
+  Profiling KEY in `tools/fx_m4.py --profile lines` showed the fills'
+  pixels were the least of it (~20k a frame, ~1.2 ms in the emulator):
+  ~170 faces a frame of ~10 rows each, and each face's set-up (clip,
+  project, sort its edges by top) and each row's bookkeeping (which edges
+  it crosses, sorting the crossings) took the rest. A face no row crosses
+  more than twice (every convex one: keys, sides) now walks its two sides
+  from the top, each row's crossings worked out as before, so the same
+  pixels. Emulator, 200 frames: Board 28.6 to 25.9 ms on the Urchin
+  (KEY 8.5 to 6.8, SHD and CAS a little), 27.9 to 25.5 on the Waterfowl,
+  Showroom 35.5 to 32.5. Measure on the dongle.
 - **The floor in perspective every 8 pixels** and in straight lines between,
   as old games did. Spans the horizon crosses stay per pixel. About twice
   as quick as the 28 ms it took at build 384.

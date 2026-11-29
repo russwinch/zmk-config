@@ -2628,11 +2628,130 @@ static inline int floor_int(float v) {
 /* Whether a word of four canvas or frame bytes has a 0 in it. */
 #define HAS_ZERO_BYTE(w) (((w) - 0x01010101u) & ~(w) & 0x80808080u)
 
+/* One row's span of a face, from crossing `from` to `to`, as show_fill's `mode` says. */
+__attribute__((always_inline)) static inline void show_span(uint8_t *fb, int y, float from_x, float to_x, uint8_t color,
+                                                             uint8_t mode, uint8_t from_id, uint8_t glint) {
+    int x0 = ceil_int(from_x - 0.5f), x1 = floor_int(to_x - 0.5f);
+    x0 = x0 < 0 ? 0 : x0;
+    x1 = x1 >= FX_W ? FX_W - 1 : x1;
+    if (x1 < x0) {
+        return;
+    }
+    uint8_t *row = fb + y * FX_W, *ids = canvas + y * FX_W;
+    switch (mode) {
+    case FILL_FLOOR_SHADOW:
+        for (int x = x0; x <= x1; x++) {
+            if (!(x & 3) && x + 3 <= x1 && !HAS_ZERO_BYTE(*(const uint32_t *)(ids + x))) {
+                x += 3; /* four under solids */
+                continue;
+            }
+            if (ids[x] == 0 && row[x] >= SHOW_BG && row[x] < SHOW_SHADOWED) {
+                row[x] += SHOW_BG_N;
+            }
+        }
+        break;
+    case FILL_TOP_SHADOW:
+        for (int x = x0; x <= x1; x++) {
+            if (ids[x] >= from_id && row[x] >= SHOW_MAT && row[x] < SHOW_MAT + 2 * SHOW_BANDS) {
+                /* the case or the cover, in shadow: Board's two tones darker */
+                const int band = row[x] - SHOW_MAT - (row[x] >= SHOW_MAT + SHOW_BANDS ? SHOW_BANDS : 0);
+                row[x] -= show_toned ? (band < 2 ? band : 2) : band;
+            }
+        }
+        break;
+    case FILL_PICTURE:
+        show_picture_row(row, x0, x1, y);
+        memset(ids + x0, show_id, x1 - x0 + 1);
+        break;
+    case FILL_GLINT: {
+        memset(row + x0, color, x1 - x0 + 1);
+        memset(ids + x0, show_id, x1 - x0 + 1);
+        /* the glint's band: x + y / 2 - show_glint from 0 to 5 */
+        const float from = show_glint - y * 0.5f;
+        if (from + 6 >= x0 && from - 1 <= x1) {
+            const int g0 = (int)from - 1 > x0 ? (int)from - 1 : x0, g1 = (int)from + 6 < x1 ? (int)from + 6 : x1;
+            for (int x = g0; x <= g1; x++) {
+                const float g = x + y * 0.5f - show_glint;
+                if (g >= 0 && g < 5) {
+                    row[x] = glint;
+                }
+            }
+        }
+        break;
+    }
+    default:
+        memset(row + x0, color, x1 - x0 + 1);
+        memset(ids + x0, show_id, x1 - x0 + 1);
+    }
+}
+
+/* show_fill's face on the picture, its points and a copy of the first after
+ * the last (static: one display thread, and its stack is small). */
+static float show_xy[SHOW_PTS + 5][2];
+
+/* A face no row crosses more than twice (going round it, down only once
+ * and up only once: every convex one, so keys and sides) is filled by
+ * walking its two sides down from the top, each row's crossings worked out
+ * as the general way does (the same pixels). Whether it was. */
+static bool show_fill_monotone(uint8_t *fb, int m, uint8_t color, uint8_t mode, uint8_t from_id, uint8_t glint) {
+    const float(*xy)[2] = (const float(*)[2])show_xy;
+    int top = 0, turns = 0, first = 0, last = 0;
+    float bottom = xy[0][1];
+    for (int i = 0; i < m; i++) {
+        top = xy[i][1] < xy[top][1] ? i : top;
+        bottom = xy[i][1] > bottom ? xy[i][1] : bottom;
+        const float dy = xy[i + 1][1] - xy[i][1];
+        const int dir = dy > 0 ? 1 : dy < 0 ? -1 : 0;
+        if (dir) {
+            turns += last && dir != last;
+            first = first ? first : dir;
+            last = dir;
+        }
+    }
+    turns += first != last; /* round from the last edge to the first */
+    if (turns != 2) {
+        return false;
+    }
+    /* the side going on from the top (edges top, top+1, ...) and the one going
+     * back (edges top-1, top-2, ...), each edge as the general way has it */
+    int a = top, b = (top + m - 1) % m;
+#define EDGE_SLOPE(e) ((xy[(e) + 1][0] - xy[e][0]) / (xy[(e) + 1][1] - xy[e][1]))
+    float a_slope = EDGE_SLOPE(a), b_slope = EDGE_SLOPE(b); /* level ones are passed before they are used */
+    const int y_end = (int)bottom;
+    for (int y = xy[top][1] < 0 ? 0 : (int)xy[top][1]; y < FX_H && y <= y_end; y++) {
+        const float yc = y + 0.5f;
+        if (yc < xy[top][1]) {
+            continue;
+        }
+        if (yc >= bottom) {
+            break;
+        }
+        /* on to the edge each side that this row's middle is above the bottom of */
+        while (xy[a + 1][1] <= yc) {
+            a = (a + 1) % m;
+            a_slope = EDGE_SLOPE(a);
+        }
+        while (xy[b][1] <= yc) {
+            b = (b + m - 1) % m;
+            b_slope = EDGE_SLOPE(b);
+        }
+        const float xa = xy[a][0] + (yc - xy[a][1]) * a_slope, xb = xy[b][0] + (yc - xy[b][1]) * b_slope;
+        if (xa < xb) {
+            show_span(fb, y, xa, xb, color, mode, from_id, glint);
+        } else {
+            show_span(fb, y, xb, xa, color, mode, from_id, glint);
+        }
+    }
+#undef EDGE_SLOPE
+    return true;
+}
+
 /* Fill the face whose points, in the camera's space, are `pts`: in `color`,
  * marking the canvas with show_id; or as `mode` says. */
 static void show_fill(uint8_t *fb, float (*pts)[3], int n, uint8_t color, uint8_t mode, uint8_t from_id) {
     /* off the near side (static: there is one display thread, and its stack is small) */
-    static float clipped[SHOW_PTS + 4][3], xy[SHOW_PTS + 5][2];
+    static float clipped[SHOW_PTS + 4][3];
+    float(*const xy)[2] = show_xy;
     int m = 0;
     for (int i = 0; i < n; i++) {
         const float *a = pts[i], *b = pts[(i + 1) % n];
@@ -2677,6 +2796,10 @@ static void show_fill(uint8_t *fb, float (*pts)[3], int n, uint8_t color, uint8_
     uint8_t by_top[SHOW_PTS + 4], live[SHOW_PTS + 4];
     xy[m][0] = xy[0][0];
     xy[m][1] = xy[0][1];
+    const uint8_t glint = color + (BAND_GLINT - (color - SHOW_MAT) % SHOW_BANDS);
+    if (show_fill_monotone(fb, m, color, mode, from_id, glint)) {
+        return;
+    }
     int edges = 0;
     for (int i = 0; i < m; i++) {
         const float y0 = xy[i][1], y1 = xy[i + 1][1], dy = y1 - y0;
@@ -2693,7 +2816,6 @@ static void show_fill(uint8_t *fb, float (*pts)[3], int n, uint8_t color, uint8_
         by_top[j] = (uint8_t)i;
     }
     int next = 0, n_live = 0;
-    const uint8_t glint = color + (BAND_GLINT - (color - SHOW_MAT) % SHOW_BANDS);
     for (int y = top < 0 ? 0 : (int)top; y < FX_H && y <= (int)bottom; y++) {
         const float yc = y + 0.5f;
         /* crossed when low <= yc < high, as (a <= yc) != (b <= yc) is */
@@ -2719,58 +2841,7 @@ static void show_fill(uint8_t *fb, float (*pts)[3], int n, uint8_t color, uint8_
             }
         }
         for (int c = 0; c + 1 < k; c += 2) {
-            int x0 = ceil_int(xs[c] - 0.5f), x1 = floor_int(xs[c + 1] - 0.5f);
-            x0 = x0 < 0 ? 0 : x0;
-            x1 = x1 >= FX_W ? FX_W - 1 : x1;
-            if (x1 < x0) {
-                continue;
-            }
-            uint8_t *row = fb + y * FX_W, *ids = canvas + y * FX_W;
-            switch (mode) {
-            case FILL_FLOOR_SHADOW:
-                for (int x = x0; x <= x1; x++) {
-                    if (!(x & 3) && x + 3 <= x1 && !HAS_ZERO_BYTE(*(const uint32_t *)(ids + x))) {
-                        x += 3; /* four under solids */
-                        continue;
-                    }
-                    if (ids[x] == 0 && row[x] >= SHOW_BG && row[x] < SHOW_SHADOWED) {
-                        row[x] += SHOW_BG_N;
-                    }
-                }
-                break;
-            case FILL_TOP_SHADOW:
-                for (int x = x0; x <= x1; x++) {
-                    if (ids[x] >= from_id && row[x] >= SHOW_MAT && row[x] < SHOW_MAT + 2 * SHOW_BANDS) {
-                        /* the case or the cover, in shadow: Board's two tones darker */
-                        const int band = row[x] - SHOW_MAT - (row[x] >= SHOW_MAT + SHOW_BANDS ? SHOW_BANDS : 0);
-                        row[x] -= show_toned ? (band < 2 ? band : 2) : band;
-                    }
-                }
-                break;
-            case FILL_PICTURE:
-                show_picture_row(row, x0, x1, y);
-                memset(ids + x0, show_id, x1 - x0 + 1);
-                break;
-            case FILL_GLINT: {
-                memset(row + x0, color, x1 - x0 + 1);
-                memset(ids + x0, show_id, x1 - x0 + 1);
-                /* the glint's band: x + y / 2 - show_glint from 0 to 5 */
-                const float from = show_glint - y * 0.5f;
-                if (from + 6 >= x0 && from - 1 <= x1) {
-                    const int g0 = (int)from - 1 > x0 ? (int)from - 1 : x0, g1 = (int)from + 6 < x1 ? (int)from + 6 : x1;
-                    for (int x = g0; x <= g1; x++) {
-                        const float g = x + y * 0.5f - show_glint;
-                        if (g >= 0 && g < 5) {
-                            row[x] = glint;
-                        }
-                    }
-                }
-                break;
-            }
-            default:
-                memset(row + x0, color, x1 - x0 + 1);
-                memset(ids + x0, show_id, x1 - x0 + 1);
-            }
+            show_span(fb, y, xs[c], xs[c + 1], color, mode, from_id, glint);
         }
     }
 }
