@@ -4,14 +4,16 @@
 
 - Merging straight to `main` is allowed and preferred; no pull request is
   needed unless asked for.
-- Before updating `main`, wait for the firmware build (`.github/workflows/build.yml`)
-  to pass on the branch, then fast-forward `main` to it
-  (`git push origin <branch>:main`). Don't force-push `main`.
-- If `main` has moved on, rebase the branch onto it first and wait for the
-  build again.
-- `main` doesn't build a commit a branch has already released: the build
-  workflow's `promote` job makes that release `main`'s (not a prerelease, the
-  latest). So the build to name after merging is the branch's, not a new one.
+- When a change is ready, push it to `main` straight away
+  (`git push origin <branch>:main`); don't wait for the branch's build. If
+  `main` has moved on, `git pull --rebase origin main` and push again, with
+  no new wait. `main`'s own build releases the merged commit (the latest
+  release, the one to name); if it fails, fix it in the next commit. Don't
+  force-push `main`.
+- Wait for the branch's build only when the user wants to try it before it
+  reaches `main`. If `main` is then fast-forwarded to that very commit, the
+  build workflow's `promote` job makes the branch's release `main`'s instead
+  of building again.
 
 ## Commits
 
