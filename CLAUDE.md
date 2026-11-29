@@ -2,18 +2,19 @@
 
 ## Git workflow: trunk-based
 
-- Merging straight to `main` is allowed and preferred; no pull request is
-  needed unless asked for.
-- When a change is ready, push it to `main` straight away
-  (`git push origin <branch>:main`); don't wait for the branch's build. If
-  `main` has moved on, `git pull --rebase origin main` and push again, with
-  no new wait. `main`'s own build releases the merged commit (the latest
-  release, the one to name); if it fails, fix it in the next commit. Don't
-  force-push `main`.
-- Wait for the branch's build only when the user wants to try it before it
-  reaches `main`. If `main` is then fast-forwarded to that very commit, the
-  build workflow's `promote` job makes the branch's release `main`'s instead
-  of building again.
+- Build on the branch, then merge to `main`; no pull request is needed
+  unless asked for. Each change gets one build and one release.
+- Push the branch first (`git push -u origin <branch>`) and wait for its
+  build to pass. If it fails, fix it on the branch and push again.
+- Then fast-forward `main` to that very commit
+  (`git push origin <branch>:main`). The build workflow's `promote` job
+  makes the branch's release `main`'s (no longer a prerelease, the latest)
+  instead of building again. Never push to `main` before the branch's build:
+  the same commit then builds twice and the releases land out of order.
+- If `main` has moved on, `git pull --rebase origin main` on the branch,
+  push the branch, wait for its new build, then push to `main`. A rebased
+  commit is a new commit, so pushing it to `main` without that wait builds
+  it again. Don't force-push `main`.
 
 ## Commits
 
