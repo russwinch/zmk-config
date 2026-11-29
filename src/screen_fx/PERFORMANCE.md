@@ -9,7 +9,8 @@ The user-facing docs are `README.md` here and the repo's own README.
 
 - Turn on `CONFIG_DONGLE_SCREEN_FX_FRAME_RATE=y` in
   `config/prospector_adapter.conf`; it is off normally. Each number is
-  averaged over a second and changes once a second:
+  averaged over a second and changes once a second, at the bottom left,
+  in place of the status text, which is off while it is on:
   - `FPS DRAW WAIT`: frames a second, ms drawing a frame, and ms it then
     waited for the frame before it to finish sending.
   - Board's stages, in ms (`stage()` in `fx.c`, `fx_stage_text`): `SCR` (the

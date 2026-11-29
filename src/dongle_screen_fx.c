@@ -1156,10 +1156,11 @@ static bool borrow_memory(void) {
     fx_set_clock(clock_us);
 #endif
     band = (uint16_t *)(shown + 2 * PIXELS); /* 3 * PIXELS is a multiple of 4 */
-    overlay = buf->data_size >= needed + OVERLAY_BYTES;
+    /* the frame rate (measuring) takes the status text's place at the bottom */
+    overlay = !IS_ENABLED(CONFIG_DONGLE_SCREEN_FX_FRAME_RATE) && buf->data_size >= needed + OVERLAY_BYTES;
     if (overlay) {
         overlay_set_memory(buf->data + needed);
-    } else {
+    } else if (!IS_ENABLED(CONFIG_DONGLE_SCREEN_FX_FRAME_RATE)) {
         LOG_WRN("screen fx: no room for the status text");
     }
     return true;
@@ -1451,21 +1452,20 @@ static void frame_cb(struct k_work *work) {
         fps_frames = 0;
     }
     if (!plain) {
-        char text[28];
-        snprintf(text, sizeof(text), "%2uFPS DRAW%2u WAIT%2u", fps_shown, (unsigned)avg_ms[T_DRAW],
+        char text[4][28];
+        int lines = 0;
+        snprintf(text[lines++], sizeof(text[0]), "%2uFPS DRAW%2u WAIT%2u", fps_shown, (unsigned)avg_ms[T_DRAW],
                  (unsigned)avg_ms[T_WAIT]);
-        fx_draw_rate(frame, 0, text);
-        int line = 1;
         for (int part = 0; part < 2; part++) {
-            fx_stage_text(text, sizeof(text), part);
-            if (text[0]) {
-                fx_draw_rate(frame, line++, text);
-            }
+            fx_stage_text(text[lines], sizeof(text[0]), part);
+            lines += text[lines][0] != 0;
         }
-        snprintf(text, sizeof(text), "SEND%2u CPU%2u SPI%2u", (unsigned)avg_ms[T_SEND],
+        snprintf(text[lines++], sizeof(text[0]), "SEND%2u CPU%2u SPI%2u", (unsigned)avg_ms[T_SEND],
                  (unsigned)(avg_ms[T_SEND] > avg_ms[T_SPI] ? avg_ms[T_SEND] - avg_ms[T_SPI] : 0),
                  (unsigned)avg_ms[T_SPI]);
-        fx_draw_rate(frame, line, text);
+        for (int line = 0; line < lines; line++) {
+            fx_draw_rate(frame, line, lines, text[line]);
+        }
     }
 #endif
     if (notice != NOTICE_NONE && (int32_t)(notice_until - now) <= 0) {

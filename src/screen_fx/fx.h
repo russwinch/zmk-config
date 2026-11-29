@@ -477,9 +477,11 @@ bool fx_recolor(int fx, uint16_t *palette);
  * it. In the fixed colours, so it reads on any animation. */
 void fx_draw_notice(uint8_t *fb, const char *title, const char *detail);
 
-/* A line of small text in a black box at the top left, `line` from 0 down,
- * for measuring: the frame rate (DONGLE_SCREEN_FX_FRAME_RATE). */
-void fx_draw_rate(uint8_t *fb, int line, const char *text);
+/* A line of small text in a black box at the bottom left, `line` of
+ * `lines` from 0 down, for measuring: the frame rate
+ * (DONGLE_SCREEN_FX_FRAME_RATE). At the bottom, so as not to hide the
+ * dongle's screen in Board's scene. */
+void fx_draw_rate(uint8_t *fb, int line, int lines, const char *text);
 
 /* For measuring too: a clock in microseconds, and then the time in each of
  * the frame's stages, in ms averaged over a second, as text: `line` 0 the
