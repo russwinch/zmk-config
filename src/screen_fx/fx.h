@@ -546,6 +546,9 @@ struct fx_transition {
 int fx_saver_count(void);
 int fx_saver(int n);
 int fx_saver_way_in(int fx);
+/* How often a screensaver comes up against the others: 1 as often as each
+ * other with 1, 3 three times as often. */
+int fx_saver_odds(int fx);
 
 /* Call when one starts, after the fx_start of the animation it goes to. */
 void fx_transition_begin(int kind);

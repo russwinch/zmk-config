@@ -1692,9 +1692,14 @@ static void saver_cb(struct k_work *work) {
     int choices = 0, choice = -1;
     for (int n = 0; n < fx_saver_count(); n++) {
         const int fx = fx_saver(n);
-        /* each one so far is as likely as the next */
+        /* each one so far as likely as its odds say */
         dice = dice * 1103515245u + 12345u;
-        if (fx + 1 != screen && (dice >> 16) % ++choices == 0) {
+        if (fx + 1 == screen) {
+            continue;
+        }
+        const int odds = fx_saver_odds(fx);
+        choices += odds;
+        if ((int)((dice >> 16) % choices) < odds) {
             choice = fx;
         }
     }
