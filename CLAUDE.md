@@ -2,20 +2,10 @@
 
 ## Git workflow: trunk-based
 
-- Work on the branch: commit and push there (`git push -u origin <branch>`),
-  and each push builds a prerelease for the user to try. Keep going on the
-  branch, fixing what doesn't work, for as many builds as it takes.
-- Merge to `main` only when the user says the branch is good; never on your
-  own, not even once its build passes. No pull request unless asked for.
-- To merge, fast-forward `main` to the branch's last built commit
-  (`git push origin <branch>:main`): the build workflow's `promote` job then
-  makes that build's release `main`'s (no longer a prerelease, the latest)
-  instead of building again. Never push a commit to `main` before its branch
-  build: it then builds twice and the releases land out of order.
-- If `main` has moved on, `git pull --rebase origin main` on the branch,
-  push the branch, and wait for its new build to pass before pushing to
-  `main`: a rebased commit is a new commit, so it would otherwise build
-  again. Don't force-push `main`.
+- Work and push on the branch; each push builds a prerelease to try.
+- When it works and the user is happy, rebase onto `main` if needed and
+  push the branch to `main` (`git push origin <branch>:main`). No pull
+  request, and don't ask about one. Don't force-push `main`.
 
 ## Commits
 
