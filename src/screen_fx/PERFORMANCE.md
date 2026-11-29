@@ -87,8 +87,8 @@ dongle's numbers on the PC, best first:
 the sending thread while the next frame is drawn, but it is CPU the drawing
 doesn't get: with WAIT at 0 the frame rate is set by drawing plus that.
 Close-ups are the slowest: big faces, the case filled under the keys, and
-outlines everywhere. The dongle's own screen (SCR) is ~30 ms in one frame of
-four, shown averaged.
+outlines everywhere. Up to build 420 the dongle's own screen (SCR) was ~30 ms
+in one frame of four, shown averaged; it is a flat map since.
 
 Counting instructions in the preview ranks where the work is well enough,
 as long as a change does less work rather than the same work differently
@@ -116,12 +116,18 @@ it was, hash the preview's raw output for Board and Showroom on each board
 - **The floor in perspective every 8 pixels** and in straight lines between,
   as old games did. Spans the horizon crosses stay per pixel. About twice
   as quick as the 28 ms it took at build 384.
-- **The dongle's own screen** (`board_thumb`) is drawn every fourth frame,
-  not every frame, and that isn't noticeable. Since build 404 it is 56x48
-  (it was 35x30), which is as big as `fx_own`'s 3.2 KB holds, so making it
-  bigger needs RAM the Waterfowl doesn't have. It is drawn without the
-  floor grid (`floor_plain`), which was only noise that small, and that
-  saves some of the time the bigger picture costs.
+- **The dongle's own screen as a flat map** (`board_thumb`, after build
+  420). It was a second 3D render of the whole board, 56x48, every fourth
+  frame: ~30 ms in that frame (SCR 7-9 ms averaged), ~500K instructions
+  in the preview, and at the ~290 pixels it covers in the wide shot (about
+  20x14 of the 140x120 picture) it read as noise. Now it is the board
+  flat from above in Board's tones; the cases, covers and the rest are
+  drawn only when a half's look changes, and each frame only the keys
+  are recoloured over the last picture: ~45K instructions, every frame,
+  so no hitch. It isn't drawn while it covers under `BOARD_THUMB_SEEN`
+  (100) pixels: off the frame, facing away or tiny, ~10% of frames. In the
+  preview (300 frames) it went from 37-46M instructions to 12-13M, and
+  Board from 451-480M to 427-449M. Showroom is unchanged pixel for pixel.
 - **`-O2` for `fx.c` and `dongle_screen_fx.c`** (`CMakeLists.txt`; ZMK
   builds `-Os`). Every stage fell a little, and flash had room.
 - **`fx_fill`/`fx_copy`** instead of picolibc's byte-at-a-time ones.
@@ -180,7 +186,8 @@ it was, hash the preview's raw output for Board and Showroom on each board
   picture before lighting them (`show_face`) didn't help either (1% more).
   Evening it out needs the thumbnail's picture and canvas kept between
   frames (2 x 2.7 KB), which there is no RAM for; or it needs to be cheaper
-  as a whole (keys as their top face at that size).
+  as a whole (keys as their top face at that size). It was made cheaper
+  as a whole instead: a flat map (What helped).
 
 - **Fixed-point floor (build 395)**: twice as slow on the dongle (FLR 35-50
   ms against ~22), though quicker on the PC. Stepping six values along each
@@ -218,9 +225,7 @@ Clear ones as of build 418, most likely gain first:
 
 - **`EDG` (12-16 ms on most shots at 418, the biggest stage)**: see
   "The edges" below.
-- **The dongle's screen's hitch**: ~30 ms in one frame of four. Spreading
-  it by rows doesn't work (above, What didn't); make it cheaper instead.
-- **`KEY` (16-27 ms)**: see the level-of-detail idea below.
+- **`KEY` (16-27 ms)**: see level of detail below: it didn't pay.
 - **The swirl every other frame**: it moves slowly, so its ~300 points
   could be worked out on alternate frames (the per-pixel fill still runs
   each frame, as the solids move over it).
@@ -276,15 +281,20 @@ At build 399 each was judged to be worth under 1 fps on its own.
     + `KEY` is ~28 ms). Drawing front to back with a per-row list of
     covered spans would fill only the gaps. This is the biggest gain and
     the most work, and there is no RAM for a depth buffer.
-  - Level of detail by size on screen. A key under ~8 px across could be
-    its top face plus one darker side, not a full cap, and lose its
-    shadow. Most keys in the wide shot qualify.
+  - Level of detail by size on screen: tried after build 420, not kept.
+    Board's keys are 10-12 px across (pitch) in the wide shot and never
+    under ~8 px on the main picture; only the old 3D dongle's screen had
+    smaller ones (4-5 px). Drawing keys under 12 px as their top and the
+    side nearest the camera, with no shadow, saved ~6% of Board's
+    instructions, but the wide shot lost the keys' dark sides and looked
+    flatter. A box shows at most two sides and its top anyway (back faces
+    are skipped cheaply), so only one face a key can go.
   - A cheaper backdrop than the grid floor (17-27 ms): worked out once per
     row, sparse points (stars), or glyphs. The styles pass may do this
     anyway.
   - Already in: back faces skipped (`show_face`), parts off the picture
     skipped, the floor in perspective every 8 px, the dongle's screen as a
-    smaller, sparser copy every fourth frame, edges skipping flat runs.
+    flat map, edges skipping flat runs.
 - The SPI wait (~35 ms) is the floor for a full-screen change. Past that,
   only sending less helps: smaller changed areas, or fewer bands sent when
   the camera moves slowly. Ways to get nearer it, or under it:

@@ -2459,10 +2459,9 @@ struct __attribute__((__may_alias__)) showroom_own {
 OWN_FITS(showroom_own);
 #define loose (OWN(showroom_own)->loose)
 
-/* The dongle's own screen, in Board: the last frame, small (56x48, as big
- * as fx_own holds), found on the screen ray by ray (FILL_PICTURE), so it shows
- * itself, smaller and smaller. Where the screen is: its top left corner,
- * along its top, down its side, and its normal. */
+/* The dongle's own screen, in Board: a picture 56x48 (board_thumb), found on
+ * the screen ray by ray (FILL_PICTURE). Where the screen is: its top left
+ * corner, along its top, down its side, and its normal. */
 #define THUMB_W (FX_W * 2 / 5)
 #define THUMB_H (FX_H * 2 / 5)
 struct __attribute__((__may_alias__)) board_own {
@@ -2548,10 +2547,6 @@ static void part_point(float *out, const struct fx_part *p, float u, float v, fl
     }
     show_point(out, p->x + u * c - v * s, p->y + u * s + v * c, z, p->kind & FX_PART_RIGHT ? -1 : 1);
 }
-
-/* The picture being drawn: the screen, or (Board) the dongle's own, smaller,
- * at the top left of it (rows FX_W apart all the same). */
-static int draw_w = FX_W, draw_h = FX_H;
 
 enum { FILL_SOLID, FILL_GLINT, FILL_FLOOR_SHADOW, FILL_TOP_SHADOW, FILL_PICTURE };
 
@@ -2651,17 +2646,17 @@ static void show_fill(uint8_t *fb, float (*pts)[3], int n, uint8_t color, uint8_
     if (m < 3) {
         return;
     }
-    float top = draw_h, bottom = -1, left = draw_w, right = -1;
+    float top = FX_H, bottom = -1, left = FX_W, right = -1;
     for (int i = 0; i < m; i++) {
         const float per_z = cam.focal / clipped[i][2];
-        xy[i][0] = draw_w * 0.5f + clipped[i][0] * per_z;
-        xy[i][1] = draw_h * 0.5f - clipped[i][1] * per_z;
+        xy[i][0] = FX_W * 0.5f + clipped[i][0] * per_z;
+        xy[i][1] = FX_H * 0.5f - clipped[i][1] * per_z;
         top = xy[i][1] < top ? xy[i][1] : top;
         bottom = xy[i][1] > bottom ? xy[i][1] : bottom;
         left = xy[i][0] < left ? xy[i][0] : left;
         right = xy[i][0] > right ? xy[i][0] : right;
     }
-    if (right <= 0 || left >= draw_w) {
+    if (right <= 0 || left >= FX_W) {
         return; /* off the picture's side: no row would have a pixel */
     }
     /* each edge's x across a row down it, once, not on every row it crosses;
@@ -2691,7 +2686,7 @@ static void show_fill(uint8_t *fb, float (*pts)[3], int n, uint8_t color, uint8_
     }
     int next = 0, n_live = 0;
     const uint8_t glint = color + (BAND_GLINT - (color - SHOW_MAT) % SHOW_BANDS);
-    for (int y = top < 0 ? 0 : (int)top; y < draw_h && y <= (int)bottom; y++) {
+    for (int y = top < 0 ? 0 : (int)top; y < FX_H && y <= (int)bottom; y++) {
         const float yc = y + 0.5f;
         /* crossed when low <= yc < high, as (a <= yc) != (b <= yc) is */
         for (; next < edges && low[by_top[next]] <= yc; next++) {
@@ -2718,7 +2713,7 @@ static void show_fill(uint8_t *fb, float (*pts)[3], int n, uint8_t color, uint8_
         for (int c = 0; c + 1 < k; c += 2) {
             int x0 = ceil_int(xs[c] - 0.5f), x1 = floor_int(xs[c + 1] - 0.5f);
             x0 = x0 < 0 ? 0 : x0;
-            x1 = x1 >= draw_w ? draw_w - 1 : x1;
+            x1 = x1 >= FX_W ? FX_W - 1 : x1;
             if (x1 < x0) {
                 continue;
             }
@@ -3044,7 +3039,7 @@ static void show_part(uint8_t *fb, const struct fx_input *in, const struct fx_pa
         const float press = show_key_state(in, key, &mat);
         mat = show_away(in, p, mat);
         const float foot = SHOW_PCB + SHOW_SWITCH - press;
-        if (show_stems && draw_w == FX_W) { /* too small to see on the dongle's screen */
+        if (show_stems) {
             show_box(fb, p, hw - 14, hh - 14, 0, SHOW_PCB, foot, MAT_RUBBER, false);
         }
         show_box(fb, p, hw - 4, hh - 4, 9, foot, foot + SHOW_CAP, mat, true);
@@ -3103,7 +3098,7 @@ static bool show_part_off(const struct fx_part *p) {
         return true;
     }
     /* each side's plane through the camera: focal * x against half the width * depth */
-    const float hw2 = draw_w * 0.5f, hh2 = draw_h * 0.5f, f = cam.focal;
+    const float hw2 = FX_W * 0.5f, hh2 = FX_H * 0.5f, f = cam.focal;
     const float side_x = r * sqrtf(f * f + hw2 * hw2), side_y = r * sqrtf(f * f + hh2 * hh2);
     return f * c[0] - hw2 * c[2] > side_x || -f * c[0] - hw2 * c[2] > side_x || f * c[1] - hh2 * c[2] > side_y ||
            -f * c[1] - hh2 * c[2] > side_y;
@@ -3114,7 +3109,7 @@ static bool show_part_off(const struct fx_part *p) {
 static int show_part_ids(const struct fx_part *p) {
     switch (p->kind & FX_PART_KIND) {
     case FX_PART_KEY:
-        return show_stems && draw_w == FX_W ? 2 : 1;
+        return show_stems ? 2 : 1;
     case FX_PART_DIAL:
         return 2;
     default:
@@ -3160,8 +3155,8 @@ static void show_half(uint8_t *fb, const struct fx_input *in, int side) {
         keys[j] = (int16_t)(i < shape->n_keys ? i : -1);
     }
 
-    /* each key's shadow on the case (too small to see on the dongle's screen), then the parts */
-    for (int i = 0; i < n && draw_w == FX_W; i++) {
+    /* each key's shadow on the case, then the parts */
+    for (int i = 0; i < n; i++) {
         const struct fx_part *p = &parts[i];
         const int kind = p->kind & FX_PART_KIND;
         if (kind != FX_PART_KEY && kind != FX_PART_DIAL) {
@@ -3773,10 +3768,9 @@ static float board_since;  /* since the last shortcut */
 static uint8_t board_count; /* shortcuts one after another */
 static uint8_t board_aim;   /* the key the camera is on */
 static uint8_t board_flicker;
-#define BOARD_THUMB_TILT 25 /* the dongle's screen: degrees more from above than the wide shot */
-#define BOARD_THUMB_EVERY 4 /* frames: the dongle's screen is too small to show more */
 #define BOARD_THUMB_SEEN 100 /* pixels: the dongle's screen less than this on the picture isn't drawn again */
-static int board_thumb_due; /* frames until the dongle's screen is drawn again, 0: this one */
+static struct view thumb_view; /* where the board is on the dongle's screen (board_thumb) */
+static int8_t thumb_looks[2];  /* each half's look (show_away) its case is drawn in there, -2 not yet */
 static char board_label[12];
 
 /* the backdrop (board_floor) */
@@ -3938,7 +3932,7 @@ static void board_start(uint16_t *palette) {
     board_shot = 0;
     board_pan = 0;
     board_impact = -1;
-    board_thumb_due = 0;
+    thumb_looks[0] = thumb_looks[1] = -2;
     board_shown = 0;
     board_since = 1000;
     board_count = 0;
@@ -3977,23 +3971,9 @@ static void board_turn_step(void) {
     board_turn[2] = h;
 }
 
-/* The backdrop where no solid is (drawn after them); or, `plain` (the
- * dongle's screen, where the swirl would only be noise), one dark tone. The
- * swirl's tones go four pixels to a word, and four pixels the solids cover
- * are skipped. */
-static void board_floor(uint8_t *fb, bool plain) {
-    if (plain) {
-        for (int y = 0; y < draw_h; y++) {
-            uint8_t *row = fb + y * FX_W;
-            const uint8_t *ids = canvas + y * FX_W;
-            for (int x = 0; x < draw_w; x++) {
-                if (!ids[x]) {
-                    row[x] = SHOW_BG + 1;
-                }
-            }
-        }
-        return;
-    }
+/* The backdrop where no solid is (drawn after them). The swirl's tones go
+ * four pixels to a word, and four pixels the solids cover are skipped. */
+static void board_floor(uint8_t *fb) {
     static const uint8_t bayer[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
     enum { COLS = FX_W / BOARD_CELL + 2 };
     const float t = board_time * 1.5f, roll = board_now.roll * (TWO_PI / 360), c = cosf(roll), sn = sinf(roll);
@@ -4096,13 +4076,13 @@ static void board_edges_draw(uint8_t *fb) {
     hot_x1 = hot_y1 = -1;
     memset(hot_rows, 0, sizeof(hot_rows));
     const uint8_t screen_id = show_screen_id;
-    for (int y = 0; y < draw_h; y++) {
+    for (int y = 0; y < FX_H; y++) {
         uint8_t *const f = fb + y * FX_W;
         const uint8_t *const c = canvas + y * FX_W;
-        const int up = y > 0 ? -FX_W : 0, down = y < draw_h - 1 ? FX_W : 0;
+        const int up = y > 0 ? -FX_W : 0, down = y < FX_H - 1 ? FX_W : 0;
         bool hot = false;
-        for (int x = 0; x < draw_w; x++) {
-            if (!(x & 3) && x + 4 < draw_w) { /* four at a time (rows start 4-byte aligned) */
+        for (int x = 0; x < FX_W; x++) {
+            if (!(x & 3) && x + 4 < FX_W) { /* four at a time (rows start 4-byte aligned) */
                 const uint32_t ids = *(const uint32_t *)(c + x);
                 if (!ids) { /* empty floor */
                     x += 3;
@@ -4127,7 +4107,7 @@ static void board_edges_draw(uint8_t *fb) {
             if (!id) {
                 continue;
             }
-            const int left = x > 0 ? -1 : 0, right = x < draw_w - 1 ? 1 : 0;
+            const int left = x > 0 ? -1 : 0, right = x < FX_W - 1 ? 1 : 0;
             const uint8_t was = f[x];
             if (c[x + left] < id || c[x + right] < id || c[x + up] < id || c[x + down] < id) {
                 f[x] = (uint8_t)(BOARD_EDGE + board_mat_of[was]);
@@ -4318,37 +4298,62 @@ static void board_fog(float dist) {
     show_fog_span = dist * 1.4f;
 }
 
-/* The dongle's own screen: the whole board as board_wide films it, drawn
- * THUMB_W by THUMB_H at the top left of fb (the frame is drawn over it
- * next), its own screen in it blank glass. */
+/* The dongle's own screen: the board flat from above, as Typist has it, in
+ * Board's tones (each half's case and cover, its keys and knobs lit as they
+ * are), into show_thumb, through the top left THUMB_W by THUMB_H of fb (the
+ * frame is drawn over it next). The cases, covers and the rest stay as they
+ * are, so they are only drawn again when a half's look changes (and at the
+ * start); otherwise only the keys are, over the last picture. */
+#define THUMB_TONE(mat, k) ((uint8_t)(SHOW_MAT + (mat) * SHOW_BANDS + (k)))
 static void board_thumb(uint8_t *fb, const struct fx_input *in) {
-    const __typeof__(cam) shot = cam;
     stages_held = true; /* all of it is SCR */
-    struct board_view v;
-    board_wide(&v);
-    v.pitch += BOARD_THUMB_TILT; /* more from above: the keys read better that small */
-    show_camera(v.target, v.yaw, v.pitch, v.dist, v.focal * THUMB_W / FX_W);
-    board_fog(v.dist);
-    draw_w = THUMB_W;
-    draw_h = THUMB_H;
-    show_live = false;
-    show_screen_id = 0;
-    for (int y = 0; y < THUMB_H; y++) {
-        memset(canvas + y * FX_W, 0, THUMB_W);
+    const struct view *v = &thumb_view;
+    float pts[2 * 48];
+    int8_t looks[2];
+    for (int right = 0; right < 2; right++) {
+        const struct fx_part half = {.kind = right ? FX_PART_RIGHT : 0};
+        looks[right] = (int8_t)show_away(in, &half, -1); /* -1: up */
     }
-    show_id = 0;
-    show_dongle(fb);
-    show_half(fb, in, cam.pos[0] > 0 ? 1 : -1);
-    show_half(fb, in, cam.pos[0] > 0 ? -1 : 1);
-    board_floor(fb, true);
-    board_edges_draw(fb);
-    for (int y = 0; y < THUMB_H; y++) {
-        memcpy(show_thumb[y], fb + y * FX_W, THUMB_W);
+    if (looks[0] != thumb_looks[0] || looks[1] != thumb_looks[1]) {
+        thumb_looks[0] = looks[0];
+        thumb_looks[1] = looks[1];
+        thumb_view = shape_view(2, 2, THUMB_W - 4, THUMB_H - 4, 4, true);
+        for (int y = 0; y < THUMB_H; y++) {
+            fx_fill(fb + y * FX_W, SHOW_BG, THUMB_W);
+        }
+        for (int right = 0; right < 2; right++) {
+            const int away = looks[right]; /* a half that isn't connected all in its look */
+            fill_poly(fb, pts, outline_px(v, shape->outline, shape->n_outline < 48 ? shape->n_outline : 48, right, pts),
+                      THUMB_TONE(away < 0 ? MAT_CASE : away, 1));
+            if (shape->cover) {
+                fill_poly(fb, pts, outline_px(v, shape->cover, shape->n_cover < 48 ? shape->n_cover : 48, right, pts),
+                          THUMB_TONE(away < 0 ? MAT_COVER : away, 2));
+            }
+        }
+        for (int i = 0; i < shape->n_extras; i++) {
+            const struct fx_part *p = &shape->extras[i];
+            for (int right = 0; right < ((p->kind & FX_PART_BOTH) ? 2 : 1); right++) {
+                const bool screen = (p->kind & FX_PART_KIND) == FX_PART_SCREEN;
+                part_quad(v, p, right || (p->kind & FX_PART_RIGHT), 0.5f, pts);
+                fill_poly(fb, pts, 4, screen ? THUMB_TONE(MAT_SCREEN, 1) : THUMB_TONE(MAT_RUBBER, 2));
+            }
+        }
+    } else {
+        for (int y = 0; y < THUMB_H; y++) {
+            fx_copy(fb + y * FX_W, show_thumb[y], THUMB_W);
+        }
     }
-    draw_w = FX_W;
-    draw_h = FX_H;
-    show_live = true;
-    cam = shot;
+    for (int key = 0; key < shape->n_keys; key++) {
+        const struct fx_part *p = &shape->keys[key];
+        int mat = (p->kind & FX_PART_KIND) != FX_PART_KEY || (p->kind & FX_PART_EXTRA) ? MAT_EXTRA : MAT_CAP;
+        show_key_state(in, key, &mat);
+        mat = show_away(in, p, mat);
+        part_quad(v, p, p->kind & FX_PART_RIGHT, 0.6f, pts);
+        fill_poly(fb, pts, 4, THUMB_TONE(mat, 3));
+    }
+    for (int y = 0; y < THUMB_H; y++) {
+        fx_copy(show_thumb[y], fb + y * FX_W, THUMB_W);
+    }
     stages_held = false;
 }
 
@@ -4462,17 +4467,10 @@ static void board_frame(uint8_t *fb, const struct fx_input *in) {
         }
     }
 
-    /* the dongle's screen: every few frames is enough at its size, and only
-     * while it is big enough on the picture for what it shows to be seen
-     * (then at once). After the camera, so a cut to it shows it new. */
-    if (board_screen_px() < BOARD_THUMB_SEEN) {
-        board_thumb_due = 0;
-    } else {
-        if (board_thumb_due == 0) {
-            board_thumb(fb, in);
-            board_thumb_due = BOARD_THUMB_EVERY;
-        }
-        board_thumb_due--;
+    /* the dongle's screen, while it is big enough on the picture for what
+     * it shows to be seen. After the camera, so a cut to it shows it new. */
+    if (board_screen_px() >= BOARD_THUMB_SEEN) {
+        board_thumb(fb, in);
     }
     stage("SCR");
 
@@ -4491,7 +4489,7 @@ static void board_frame(uint8_t *fb, const struct fx_input *in) {
     show_half(fb, in, cam.pos[0] > 0 ? -1 : 1);
     /* then the backdrop where no solid is, and the shadows on it (only where no solid is either) */
     if (!ink_impact) {
-        board_floor(fb, false);
+        board_floor(fb);
         show_desk_shadows(fb);
     }
     stage("FLR");

@@ -196,14 +196,15 @@ user's own computer: a cloud session can't see USB drives.
   between tones (build 407) looked like glitches on the panel. A shortcut's
   impact is one of `BOARD_IMPACT_*`, picked at random: ink on paper and
   screentone (`board_impact_draw`), or the picture torn like a broken
-  video signal (`board_tear`: bands of rows slid, blocks smeared). The key glow and streaks stay plain. The dongle's screen shows the whole board from
-  the wide shot, drawn again every fourth frame at 56x48, from higher than
-  the wide shot (`board_thumb`, through `draw_w`/`draw_h`) and mapped on
-  ray by ray (`FILL_PICTURE`). The backdrop is a dead channel
+  video signal (`board_tear`: bands of rows slid, blocks smeared). The key glow and streaks stay plain. The dongle's screen in the scene shows the board flat
+  from above at 56x48 (`board_thumb`, `show_thumb`; the cases redrawn only
+  when a half's look changes, the keys each frame), only while it covers
+  `BOARD_THUMB_SEEN` pixels, and is mapped on ray by ray (`FILL_PICTURE`).
+  It was a second 3D render up to build 420: ~30 ms one frame in four, and
+  only noise at the size it shows. The backdrop is a dead channel
   (`board_floor`): a slow swirl in `BOARD_SWIRL_N` dithered tones, worked
   out every 8 pixels with a quick sine and in straight lines between,
-  turning with the camera as if far off (`board_turn`); plain on the
-  dongle's own screen. It is drawn after the
+  turning with the camera as if far off (`board_turn`). It is drawn after the
   solids, only where none is, four pixels a word, then the desk shadows on
   it. Static and slipping bands (build 412) looked like a faulty screen;
   scanlines and a rolling bar (412-413) were dropped too, to add back if wanted. Shortcuts
