@@ -63,6 +63,13 @@ dongle's numbers on the PC, best first:
     tones once a row in integers, and they go in four pixels a word where
     no solid is. Same picture; 200 frames: Urchin 33.3 to 27.8 ms,
     Waterfowl 31.4 to 26.3, Corne 29.9 to 24.7.
+  - Showroom's effects after that (emulator, 200 frames): the glass
+    desk's reflection ~3 ms (each column's lowest solid found a word at
+    a time, then up to 32 rows below it at ~30 cycles a pixel, most of
+    the cost), the sparkles and the wider sheen next to nothing. Urchin
+    27.8 to 31.5 ms with them, still under the 33.3 before the backdrop.
+    If it needs to be quicker: fewer rows (it fades over 32), or only
+    under the keycaps.
   - Not worth it: `%` to wrap round a face's points in the fills (0.1 ms
     of 26: the compiler had it cheap already).
 - **Callgrind per stage, calibrated.** Quicker to set up (the preview
