@@ -3737,8 +3737,7 @@ static void showroom_frame(uint8_t *fb, const struct fx_input *in) {
  * A shortcut gets an impact frame: for a third of a second the picture
  * turns, a fifteenth of a second each, from an ink drawing on paper with
  * speed lines to screentone (dots, bigger nearer the key, and lines
- * across) and back; or else (each shortcut picks one) the picture tears,
- * as if the signal broke, and comes back (board_tear).
+ * across) and back.
  *
  * It is in the theme's colours (board_colors). The palette is Showroom's
  * (so its fills draw as they are), coloured differently, and these after it.
@@ -3753,7 +3752,7 @@ static void showroom_frame(uint8_t *fb, const struct fx_input *in) {
 #define BOARD_BRIGHT (BOARD_LIGHT + 1) /* lines on the screentone, */
 #define BOARD_TONE (BOARD_BRIGHT + 1)  /* its dots and the keys pressed, */
 #define BOARD_SHADE (BOARD_TONE + 1)   /* and its shading */
-#define BOARD_INK (BOARD_SHADE + 1)    /* the lines, and the torn impact's dead rows */
+#define BOARD_INK (BOARD_SHADE + 1)    /* the lines */
 
 #define BOARD_CALM 24.0f    /* 30ths of a second without a key before it pulls back */
 #define BOARD_IMPACT 10.0f  /* the impact frame's length, 30ths of a second */
@@ -3771,8 +3770,6 @@ static float board_quiet;  /* 30ths of a second since a key */
 static float board_shot;   /* left of this shot */
 static float board_pan;    /* the pulled-back view's pan, radians */
 static float board_impact; /* into the impact frame, or < 0 */
-static uint8_t board_impact_style; /* which: BOARD_IMPACT_* */
-enum { BOARD_IMPACT_INK, BOARD_IMPACT_TEAR, BOARD_IMPACT_STYLES };
 static float board_shown;  /* left of the shortcut showing */
 static float board_since;  /* since the last shortcut */
 static uint8_t board_count; /* shortcuts one after another */
@@ -4247,43 +4244,6 @@ static void board_trails(uint8_t *fb, int length, int way) {
     }
 }
 
-/* The torn impact, `t` 30ths of a second in: the frame as if the signal
- * broke and is coming back. Bands of rows slide sideways, leaving their
- * old pixels smeared behind; blocks drop out and smear down from their top
- * row; a few rows go dead. It changes every other frame and dies away. */
-static void board_tear(uint8_t *fb, float t) {
-    const float left = 1 - clampf(t / BOARD_IMPACT, 0, 1);
-    const int seed = board_flicker / 2, reach = (int)(22 * left * left + 2);
-    for (int y = 0; y < FX_H;) {
-        const uint32_t h = hash(y, seed);
-        const int rows = 2 + (int)(h % 9);
-        if (h % 3 == 0) {
-            const int off = (int)((h >> 8) % (2 * reach + 1)) - reach;
-            for (int r = y; r < y + rows && r < FX_H; r++) {
-                uint8_t *row = fb + r * FX_W;
-                if (off > 0) {
-                    memmove(row + off, row, FX_W - off);
-                } else if (off < 0) {
-                    memmove(row, row - off, FX_W + off);
-                }
-            }
-        } else if (h % 11 == 1 && left > 0.3f) {
-            fx_fill(fb + y * FX_W, BOARD_INK, FX_W); /* a dead row */
-        }
-        y += rows;
-    }
-    /* blocks of 8, a few of them, smeared down from their top row */
-    const int blocks = (int)(10 * left);
-    for (int k = 0; k < blocks; k++) {
-        const uint32_t h = hash(k * 7 + 3, seed);
-        const int bx = (int)(h % (FX_W / 8)) * 8, by = (int)((h >> 8) % (FX_H / 8)) * 8;
-        const int w = 8 * (1 + (int)((h >> 16) % 3)), height = 8 * (1 + (int)((h >> 20) % 2));
-        for (int r = by + 1; r < by + height && r < FX_H; r++) {
-            memcpy(fb + r * FX_W + bx, fb + by * FX_W + bx, (size_t)(bx + w <= FX_W ? w : FX_W - bx));
-        }
-    }
-}
-
 /* Whether pixel i (at x, y) is on the edge of its solid. */
 static inline bool board_rim(int x, int y, int i) {
     const uint8_t id = canvas[i];
@@ -4483,7 +4443,6 @@ static void board_frame(uint8_t *fb, const struct fx_input *in) {
         board_count = board_since < BOARD_STREAK ? board_count + 1 : 1;
         board_since = 0;
         board_impact = 0;
-        board_impact_style = (uint8_t)(rnd() % BOARD_IMPACT_STYLES);
         board_shown = BOARD_SHOWN;
         static const char mod_glyph[4] = {FX_GLYPH_CTRL, FX_GLYPH_ALT, FX_GLYPH_SHIFT, FX_GLYPH_GUI};
         static const uint8_t mod_bit[4] = {0x11, 0x44, 0x22, 0x88}; /* HID bits, left and right */
@@ -4541,8 +4500,6 @@ static void board_frame(uint8_t *fb, const struct fx_input *in) {
     stage("SCR");
 
     const bool impact = board_impact >= 0 && board_impact < BOARD_IMPACT;
-    /* the ink-on-paper impact draws its own backdrop */
-    const bool ink_impact = impact && board_impact_style == BOARD_IMPACT_INK;
     memset(canvas, 0, PIXELS);
     board_fog(board_now.dist);
     board_time += in->step * (1 / 30.0f);
@@ -4555,13 +4512,13 @@ static void board_frame(uint8_t *fb, const struct fx_input *in) {
     show_half(fb, in, cam.pos[0] > 0 ? 1 : -1);
     show_half(fb, in, cam.pos[0] > 0 ? -1 : 1);
     /* then the backdrop where no solid is, and the shadows on it (only where no solid is either) */
-    if (!ink_impact) {
+    if (!impact) {
         board_floor(fb);
         show_desk_shadows(fb);
     }
     stage("FLR");
 
-    if (ink_impact) {
+    if (impact) {
         float at[3], c[3];
         board_key_at(board_aim, at);
         to_cam(at, c);
@@ -4573,16 +4530,10 @@ static void board_frame(uint8_t *fb, const struct fx_input *in) {
     } else {
         board_edges_draw(fb);
         board_glow(fb);
-        if (impact) {
-            board_flicker++;
-            board_tear(fb, board_impact);
-            board_impact += s;
-        } else {
-            board_impact = -1;
-            const float swing = fabsf(board_drift.yaw);
-            if (board_quiet <= BOARD_CALM && swing > 0.8f) {
-                board_trails(fb, (int)clampf(swing * 3, 2, 8), board_drift.yaw > 0 ? 1 : -1);
-            }
+        board_impact = -1;
+        const float swing = fabsf(board_drift.yaw);
+        if (board_quiet <= BOARD_CALM && swing > 0.8f) {
+            board_trails(fb, (int)clampf(swing * 3, 2, 8), board_drift.yaw > 0 ? 1 : -1);
         }
     }
     if (board_shown > 0) {
