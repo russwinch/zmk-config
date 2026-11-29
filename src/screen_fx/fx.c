@@ -3322,16 +3322,30 @@ static void show_desk_shadows(uint8_t *fb) {
     }
 }
 
-/* The backdrop: dark, and lighter where the spotlight falls, dithered. */
+/* The backdrop: dark, and lighter where the spotlight falls, dithered; drawn
+ * after the solids, only where none is. */
 static void show_backdrop(uint8_t *fb) {
     static const uint8_t bayer[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
+    /* the light, by how far from the middle column: the same both sides */
+    float light[FX_W / 2 + 1];
     for (int y = 0; y < FX_H; y++) {
         const float dy = (y - FX_H * 0.62f) / (FX_H * 0.62f);
+        for (int k = 0; k <= FX_W / 2; k++) {
+            const float dx = k / (FX_W * 0.7f);
+            const float v = 1 - (dx * dx + dy * dy);
+            light[k] = (v < 0 ? 0 : v * v) * (SHOW_BG_N - 1);
+        }
+        const uint8_t *const ids = canvas + y * FX_W;
+        const uint8_t *const dither = bayer + (y & 3) * 4;
         for (int x = 0; x < FX_W; x++) {
-            const float dx = (x - FX_W / 2) / (FX_W * 0.7f);
-            float v = 1 - (dx * dx + dy * dy);
-            v = v < 0 ? 0 : v * v;
-            int level = (int)(v * (SHOW_BG_N - 1) + bayer[(y & 3) * 4 + (x & 3)] / 16.0f);
+            if (!(x & 3) && !HAS_ZERO_BYTE(*(const uint32_t *)(ids + x))) {
+                x += 3; /* four under solids */
+                continue;
+            }
+            if (ids[x]) {
+                continue;
+            }
+            const int level = (int)(light[x < FX_W / 2 ? FX_W / 2 - x : x - FX_W / 2] + dither[x & 3] / 16.0f);
             fb[y * FX_W + x] = (uint8_t)(SHOW_BG + (level > SHOW_BG_N - 1 ? SHOW_BG_N - 1 : level));
         }
     }
@@ -3496,12 +3510,27 @@ static void show_wall(uint8_t *fb, float t) {
  * to the backdrop). */
 static void show_ink(uint8_t *fb) {
     for (int y = 0; y < FX_H; y++) {
-        for (int x = 0; x < FX_W; x++) {
-            const int i = y * FX_W + x;
-            const uint8_t id = canvas[i];
-            if (id && ((x > 0 && canvas[i - 1] < id) || (x < FX_W - 1 && canvas[i + 1] < id) ||
-                       (y > 0 && canvas[i - FX_W] < id) || (y < FX_H - 1 && canvas[i + FX_W] < id))) {
-                fb[i] = SHOW_INK;
+        uint8_t *const f = fb + y * FX_W;
+        const uint8_t *const c = canvas + y * FX_W;
+        const int up = y > 0 ? -FX_W : 0, down = y < FX_H - 1 ? FX_W : 0;
+        /* four at a time (rows start 4-byte aligned): none where there is no
+         * solid, or inside one with the same solid all round */
+        for (int x = 0; x < FX_W; x += 4) {
+            const uint32_t ids = *(const uint32_t *)(c + x);
+            if (!ids) {
+                continue;
+            }
+            if (x > 0 && x + 4 < FX_W && ids == (ids & 0xff) * 0x01010101u &&
+                ids == *(const uint32_t *)(c + x + up) && ids == *(const uint32_t *)(c + x + down) &&
+                c[x - 1] == (uint8_t)ids && c[x + 4] == (uint8_t)ids) {
+                continue;
+            }
+            for (int k = x; k < x + 4; k++) {
+                const uint8_t id = c[k];
+                if (id && ((k > 0 && c[k - 1] < id) || (k < FX_W - 1 && c[k + 1] < id) || c[k + up] < id ||
+                           c[k + down] < id)) {
+                    f[k] = SHOW_INK;
+                }
             }
         }
     }
@@ -3689,14 +3718,14 @@ static void showroom_frame(uint8_t *fb, const struct fx_input *in) {
         show_glint = -80;
     }
 
-    show_backdrop(fb);
     memset(canvas, 0, PIXELS);
     show_id = 0;
-    show_desk_shadows(fb);
     show_dongle(fb);
     /* the half beyond the gap from the camera first */
     show_half(fb, in, cam.pos[0] > 0 ? 1 : -1);
     show_half(fb, in, cam.pos[0] > 0 ? -1 : 1);
+    show_backdrop(fb);
+    show_desk_shadows(fb);
     if (intro) {
         if (!wall_d) {
             wall_build(view[2]);
@@ -4681,8 +4710,8 @@ void fx_draw_notice(uint8_t *fb, const char *title, const char *detail) {
     }
 }
 
-void fx_draw_rate(uint8_t *fb, int line, const char *text) {
-    const int w = 5 * (int)strlen(text) + 3, left = 18, top = 1 + line * 9;
+void fx_draw_rate(uint8_t *fb, int line, int lines, const char *text) {
+    const int w = 5 * (int)strlen(text) + 3, left = 18, top = FX_H - 1 - (lines - line) * 9;
     for (int y = top; y < top + 9; y++) {
         for (int x = left; x < left + w; x++) {
             plot(fb, x, y, FX_BLACK);
