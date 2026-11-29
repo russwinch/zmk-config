@@ -36,6 +36,14 @@ Board unchanged pixel for pixel). Emulator, 200 frames, Urchin: main 31.6
 ms, without the desk's reflection 28.0, with the new shading 32.9.
 Waterfowl: 30.3, 26.5, 32.7 (before the speed-ups below).
 
+- On the dongle (build 460, Urchin, filmed): 13-16 fps, DRAW 44-48 ms
+  (CAS 8-9, SHD 2-3, KEY 23-24), SEND 9-20 (CPU 1-5, SPI 8-15), WAIT 0:
+  drawing-bound, about 1.45x the emulator as for Board. Smooth, but it
+  read soft: the keycaps blew out to flat white on the panel, and without
+  outlines the board's edge melted into the backdrop. After 462 it is
+  exposed a stop lower (`PHOTO_EXPOSURE`), and edges are a stop darker
+  against a solid behind, a stop and a half against the backdrop (+0.4
+  ms in the emulator).
 - Each face is lit at three corners and graded across the picture, dithered
   between tones (`photo_face`, `FILL_GRADED`). The pixels are cheap: ~1 ms,
   four to a word.

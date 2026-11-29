@@ -2967,7 +2967,7 @@ static int show_band(const float *n, const float *view) {
  */
 #define PHOTO_LAMP 3.5f
 #define PHOTO_KEY 1.4f /* the lamp's light at PHOTO_LAMP off */
-#define PHOTO_EXPOSURE 2.0f /* how much the picture is exposed for the light */
+#define PHOTO_EXPOSURE 1.2f /* how much the picture is exposed for the light */
 static float photo_lamp[3], photo_lamp_r2;
 static float photo_off[MAT_HOT];
 static const struct { uint8_t squarings; float strength; } photo_gloss[MAT_HOT] = {
@@ -3864,9 +3864,15 @@ static void photo_edges(uint8_t *fb) {
             }
             for (int k = x; k < x + 4; k++) {
                 const uint8_t id = c[k];
-                if (id && ((k > 0 && c[k - 1] < id) || (k < FX_W - 1 && c[k + 1] < id) || c[k + up] < id ||
-                           c[k + down] < id)) {
-                    f[k] = photo_darker(f[k], 3);
+                if (!id) {
+                    continue;
+                }
+                /* against the backdrop a stop and a half darker, against a solid behind a stop */
+                const uint8_t l = k > 0 ? c[k - 1] : id, r = k < FX_W - 1 ? c[k + 1] : id;
+                const uint8_t behind = l < r ? l : r, ud = c[k + up] < c[k + down] ? c[k + up] : c[k + down];
+                const uint8_t low = behind < ud ? behind : ud;
+                if (low < id) {
+                    f[k] = photo_darker(f[k], low ? PHOTO_STEPS : PHOTO_STEPS * 3 / 2);
                 }
             }
         }
