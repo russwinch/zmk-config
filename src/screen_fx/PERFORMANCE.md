@@ -70,6 +70,9 @@ dongle's numbers on the PC, best first:
     27.8 to 31.5 ms with them, still under the 33.3 before the backdrop.
     If it needs to be quicker: fewer rows (it fades over 32), or only
     under the keycaps.
+  - The other screens (emulator, 60 frames, Urchin): Warp 2.5 ms, Life
+    3.8, Code 0.3, Typist 0.2. Sending sets their frame rate, so none of
+    this round's drawing changes are worth taking to them.
   - Not worth it: `%` to wrap round a face's points in the fills (0.1 ms
     of 26: the compiler had it cheap already).
 - **Callgrind per stage, calibrated.** Quicker to set up (the preview
