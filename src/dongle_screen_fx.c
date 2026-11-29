@@ -1699,7 +1699,7 @@ static void saver_cb(struct k_work *work) {
         }
         const int odds = fx_saver_odds(fx);
         choices += odds;
-        if ((int)((dice >> 16) % choices) < odds) {
+        if (odds > 0 && (int)((dice >> 16) % choices) < odds) {
             choice = fx;
         }
     }

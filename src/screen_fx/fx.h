@@ -547,7 +547,9 @@ int fx_saver_count(void);
 int fx_saver(int n);
 int fx_saver_way_in(int fx);
 /* How often a screensaver comes up against the others: 1 as often as each
- * other with 1, 3 three times as often. */
+ * other with 1, 3 three times as often, 0 never (while another is the only
+ * one, FX_ODDS_ONLY). */
+#define FX_ODDS_ONLY 255
 int fx_saver_odds(int fx);
 
 /* Call when one starts, after the fx_start of the animation it goes to. */

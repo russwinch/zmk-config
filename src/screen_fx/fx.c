@@ -5056,7 +5056,7 @@ static const struct {
     bool keys;             /* see fx_shows_keys */
     bool smooth;           /* see fx_smooths */
     uint8_t saver;         /* can be the screensaver: the way into it (FX_TR_*) */
-    uint8_t odds;          /* see fx_saver_odds (0 as 1) */
+    uint8_t odds;          /* see fx_saver_odds (0 as 1; FX_ODDS_ONLY: no other) */
 } effects[] = {
     {"DEBUG", debug_start, debug_frame, debug_colors, NULL, {0}, .debug = true},
     {"STATUS", status_start, status_frame, debug_colors, NULL, {0}, .keys = true},
@@ -5066,7 +5066,7 @@ static const struct {
     {"CODE", code_start, code_frame, NULL, &code_text, {.font = FX_FONT_PIXEL, .dots = true, .drop = CORNER_DROP}, .saver = FX_TR_MELT},
     {"LIFE", life_start, life_frame, NULL, &life_text, {.dots = true, .drop = CORNER_DROP}, .saver = FX_TR_INFECT},
     {"SHOWROOM", showroom_start, showroom_frame, NULL, &showroom_text, {.dots = true, .drop = CORNER_DROP},
-     .saver = FX_TR_COLLAPSE, .smooth = true, .odds = 3 /* while its photographic look is new */},
+     .saver = FX_TR_COLLAPSE, .smooth = true, .odds = FX_ODDS_ONLY /* while its photographic look is worked on */},
 };
 #define FX_COUNT ((int)(sizeof(effects) / sizeof(effects[0])))
 
@@ -5208,7 +5208,17 @@ int fx_saver(int n) {
 
 int fx_saver_way_in(int fx) { return fx >= 0 && fx < FX_COUNT ? effects[fx].saver : FX_TR_NONE; }
 
-int fx_saver_odds(int fx) { return fx >= 0 && fx < FX_COUNT && effects[fx].odds ? effects[fx].odds : 1; }
+int fx_saver_odds(int fx) {
+    if (fx < 0 || fx >= FX_COUNT) {
+        return 0;
+    }
+    for (int other = 0; other < FX_COUNT; other++) {
+        if (other != fx && effects[other].saver != FX_TR_NONE && effects[other].odds == FX_ODDS_ONLY) {
+            return 0;
+        }
+    }
+    return effects[fx].odds ? effects[fx].odds : 1;
+}
 
 /* How bright an RGB565 colour is, 0..255. */
 static int brightness(uint16_t c) {

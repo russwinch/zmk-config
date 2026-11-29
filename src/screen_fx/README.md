@@ -34,7 +34,7 @@ breaks into tiles that tumble away with the board behind, then it cuts
 between shots of the board on a desk, sparkles catching on the keycaps,
 its name and parts captioned in the letterbox). Typing reacts in each (in
 Showroom the keys go down and glow); the first key starts the way back to
-your screen. Showroom comes up as often as the other three together.
+your screen. For now Showroom is the only one that comes up.
 
 After an hour idle the panel goes off like an old television, and a key
 brings it back.
