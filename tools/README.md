@@ -33,6 +33,20 @@ tools/fx_preview.py --themes          # every colour theme
 tools/fx_preview.py --contrast        # each theme's contrast ratios, low ones flagged
 ```
 
+## fx_m4.py
+
+Estimates the dongle's frame times without flashing: builds the screens for
+its Cortex-M4 and runs them in an emulator, counting the chip's cycles
+(needs `arm-none-eabi-gcc` with newlib, and `pip install unicorn capstone`).
+Prints the average frame in ms, and Board's stages. The dongle takes about
+1.45 times as long; use it to compare builds, then check on the dongle.
+
+```sh
+tools/fx_m4.py                          # Board on the Urchin, 100 frames
+tools/fx_m4.py --fx 7 --board waterfowl # Showroom on another board
+tools/fx_m4.py --compare origin/main    # main's code first, then yours
+```
+
 ## half_status_preview.py
 
 Draws the left half's nice!view screen for a few made-up states, into

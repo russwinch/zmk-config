@@ -27,27 +27,40 @@ The user-facing docs are `README.md` here and the repo's own README.
   `tools/fx_preview.py --stills` before and after, and compare the PNGs
   pixel for pixel. Most changes here were pixel-for-pixel the same.
 
-## Estimating without flashing (not built yet)
+## Estimating without flashing
 
 Flashing is the slow part of each round. Two ways to get nearer the
 dongle's numbers on the PC, best first:
 
-- **Run the real Cortex-M4 code in an emulator.** `clang` here targets
-  `thumbv7em-none-eabihf -mcpu=cortex-m4`, and the Unicorn emulator (`pip
-  install unicorn`, with capstone to decode) runs Thumb-2 with the FPU.
-  Build `fx.c` with a small shim (`memmove`, the few `libm` calls,
-  `snprintf`), call `board_start`/`board_frame` on a fixed script of
-  frames, hook `stage()` and count instructions per stage, weighted by
-  the M4's cycle costs (1 for most, 2 for a load, 2-12 for `sdiv`, 14 for
-  `vdiv`, 2-4 for a taken branch). That sees what callgrind can't: soft
-  float library calls, division, Thumb code size. It still misses flash
-  wait states and the sending thread, so calibrate it once against one
-  build's dongle numbers (e.g. the 412 row above).
+- **`tools/fx_m4.py`: the real Cortex-M4 code in an emulator.** It builds
+  `fx.c` with `arm-none-eabi-gcc` and the firmware's flags (13.2 here, the
+  firmware's SDK has 12.2: it inlines a little more), runs a typing script
+  in Unicorn and counts cycles block by block with the M4's costs (1 for
+  most, 2 for a load or 1 after another, 1+N for LDM/STM/PUSH/POP, 7 for
+  `sdiv`, 14 for `vdiv`/`vsqrt`, 3 for `vmla`, +2 for a taken branch).
+  `--compare <ref>...` runs older `fx.c`s first. About 9 s for 30 frames.
+  - Checked against the dongle: SIMD edges (433) no quicker, as measured
+    (EDG 9.2 against 9.3). The fixed-point floor (f1a6fe8's parent against
+    f1a6fe8) only came out 2% slower, where the dongle was twice as slow:
+    the old code's stages were laid out differently, so look again before
+    trusting it on a float against fixed-point question.
+  - Calibration, Urchin's wide shot (frames 0-80 of its script) against
+    build 432: emulator CAS 3.0, KEY 9.5, FLR 5.1, EDG 4.3, ~26 ms in all;
+    dongle CAS 8-9, KEY 18-19, FLR 7, EDG 4, DRAW 46-49. The sending
+    thread's CPU (~9 ms) preempts the first stages after a frame is
+    handed over, so it lands in CAS and KEY; the rest is about 1.3x
+    (flash wait states, Bluetooth interrupts, the cache). Roughly: dongle
+    DRAW = 1.45 x the emulator's frame.
+  - It misses flash wait states and the cache, the sending thread and
+    interrupts. Use it to rank two builds and size the gain, then measure.
+  - Showroom, build 435's speed-up (06de7a3 against fac7c50, 200 frames):
+    Urchin 39.7 to 36.5 ms, Waterfowl 38.1 to 34.3, about 8-10% (the
+    backdrop's divide per pixel is gone).
 - **Callgrind per stage, calibrated.** Quicker to set up (the preview
   already builds): instructions per stage per frame on x86, times a
   factor per stage from one dongle measurement. It ranks pixel loops well
   (the floor changes here), and float against fixed point badly (see the
-  fixed-point floor below).
+  fixed-point floor below), and counts a float divide as one.
 
 ## The hardware
 
@@ -261,14 +274,16 @@ it was, hash the preview's raw output for Board and Showroom on each board
 
 ## Ideas not done yet
 
-Clear ones as of build 418, most likely gain first (since build 427,
-the first is sending faster on close-ups: see "Double a band" at the end):
+Clear ones as of build 418, most likely gain first. At 432 KEY is the
+biggest stage on wide shots (18-19 ms), and sending sets close-ups'
+frame rate by only a few ms (see "Double a band" at the end):
 
 - **`EDG` (12-16 ms on most shots at 418, the biggest stage)**: the
   round after 420 did the hot lookups, the row ends, the glow and the
   streaks (SIMD didn't pay); at 432 it is 4 ms wide, 6-14 close.
   See "The edges" below for what is left.
-- **`KEY` (16-27 ms)**: see level of detail below: it didn't pay.
+- **`KEY` (16-27 ms; 18-19 wide at 432)**: level of detail (below) didn't
+  pay. Profile it with `tools/fx_m4.py` first.
 
 ### The edges (after 418)
 
@@ -334,16 +349,21 @@ At build 399 each was judged to be worth under 1 fps on its own.
     a frame. Two half-height band buffers in `band`'s RAM, one filled
     while the other is sent by DMA (an async SPI write, or `display_write`
     from a second thread), would make it the longer of the two, ~35 ms.
-    Drawing (47-62 ms at 418) is nearly down to it, so this is next once
-    WAIT stops being 0. **It has**: build 427 waits up to 6 ms on
-    close-ups, so there the link, not drawing, sets the frame rate, and
-    this is now the next thing to do (~22 to ~28 fps on those shots). The
-    band buffers cost nothing (two half-height bands in `band`'s 9 KB), but
-    Zephyr's `display_write` blocks until SPI is done, so overlapping
-    needs a second sending thread: ~0.7-1 KB of stack the Waterfowl dongle
-    may not have. First read the close-up numbers (FPS, DRAW, SEND CPU and
-    SPI) to size the gain, then `_end` in the latest release's `.elf`s, and
-    whether `SEND_STACK` can shrink to make room.
+    Sized at 432-435: it only removes WAIT, which is 0 on wide shots
+    (drawing is the longer) and 0-5 ms on close-ups, so ~21 to ~23 fps
+    there, not the ~28 once hoped. Not done yet, because of RAM:
+    - A second thread that only writes needs ~0.6 KB of stack plus its
+      `k_thread`. The deepest sending chain measured from 435's `.elf` is
+      ~660 B (`send_loop` 136, `display_write` down to
+      `spi_nrfx_transceive` ~330, the kernel ~200) plus a 104 B exception
+      frame with the FPU, so `SEND_STACK` (1 KB) can't shrink by much.
+    - Free RAM at 435 (`_end`; RAM ends at 0x20040000): Waterfowl 292 B,
+      Corne ~3.2 KB, Urchin and Forager ~5.4 KB. It fits all but the
+      Waterfowl, unless something there is freed.
+    - Without a thread: CASET/RASET/RAMWR through `mipi_dbi_command_write`,
+      then the band's pixels by async SPI (`CONFIG_SPI_ASYNC`,
+      `spi_transceive_cb`) with DC set by hand, doubling the next band
+      meanwhile. No stack, but it goes round the display driver.
   - **12-bit colour.** The ST7789 takes RGB444 (COLMOD 0x03): two pixels
     in three bytes, a quarter less on the wire (a full frame ~25 ms, a
     ceiling of ~36 fps instead of ~27). Zephyr's driver only does 16 and

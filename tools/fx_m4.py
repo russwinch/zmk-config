@@ -15,8 +15,11 @@ libnewlib-arm-none-eabi), and `pip install unicorn capstone`.
 
 It sees what the PC's instruction counts can't (float divides, loads,
 branches, Thumb code), but not flash wait states, the sending thread taking
-the CPU or interrupts: read it for which of two builds is quicker, and by
-roughly how much, and check on the dongle.
+the CPU or interrupts. Against build 432 on Urchin's wide shot it reads
+EDG and FLR about right and CAS and KEY at about half (the sending
+thread's ~9 ms lands in those first stages, and they are the most code):
+the dongle's DRAW is about 1.45 times its frame. Read it for which of two
+builds is quicker, and by roughly how much, and check on the dongle.
 """
 import argparse
 import os
@@ -192,8 +195,9 @@ def run(elf, fx, board, frames, fps, theme):
     return frame_us, names, stage_us
 
 
-def report(label, result, skip):
+def report(label, result, skip, stages):
     frame_us, names, stage_us = result
+    names = names if stages else []  # other screens share some of Board's code, and its stage marks
     used = range(skip, len(frame_us))
     n = len(used)
     avg = sum(frame_us[f] for f in used) / n / 1000
@@ -232,7 +236,8 @@ def main():
             build(ROOT, os.path.join(tmp, "now.elf"))
             runs.append(("now", os.path.join(tmp, "now.elf")))
         for label, elf in runs:
-            report(label, run(elf, args.fx, BOARDS[args.board], args.frames, args.fps, args.theme), args.skip)
+            report(label, run(elf, args.fx, BOARDS[args.board], args.frames, args.fps, args.theme), args.skip,
+                   args.fx == 3)
 
 
 if __name__ == "__main__":
