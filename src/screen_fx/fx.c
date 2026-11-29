@@ -2678,14 +2678,15 @@ __attribute__((always_inline)) static inline void show_span(uint8_t *fb, int y, 
     case FILL_GLINT: {
         memset(row + x0, color, x1 - x0 + 1);
         memset(ids + x0, show_id, x1 - x0 + 1);
-        /* the glint's band: x + y / 2 - show_glint from 0 to 5 */
+        /* the glint's band, a sheen: x + y / 2 - show_glint from 0 to 8,
+         * the light caught from behind at its edges */
         const float from = show_glint - y * 0.5f;
-        if (from + 6 >= x0 && from - 1 <= x1) {
-            const int g0 = (int)from - 1 > x0 ? (int)from - 1 : x0, g1 = (int)from + 6 < x1 ? (int)from + 6 : x1;
+        if (from + 9 >= x0 && from - 1 <= x1) {
+            const int g0 = (int)from - 1 > x0 ? (int)from - 1 : x0, g1 = (int)from + 9 < x1 ? (int)from + 9 : x1;
             for (int x = g0; x <= g1; x++) {
                 const float g = x + y * 0.5f - show_glint;
-                if (g >= 0 && g < 5) {
-                    row[x] = glint;
+                if (g >= 0 && g < 8) {
+                    row[x] = g >= 2 && g < 6 ? glint : glint - (BAND_GLINT - BAND_RIM);
                 }
             }
         }
@@ -3916,7 +3917,7 @@ static void showroom_frame(uint8_t *fb, const struct fx_input *in) {
         focal = show_shots[shot].focal;
     }
     show_camera(target, view[0], view[1], view[2], focal);
-    show_glint += in->step * 1.3f;
+    show_glint += in->step * 1.8f; /* across every 7 s */
     if (show_glint > 300) {
         show_glint = -80;
     }
