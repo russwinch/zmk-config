@@ -120,5 +120,10 @@ jobs:
 
       - name: Keep the newest 30
         run: |
+          # another build's clean-up may have deleted a release or its tag
+          # already: warn and carry on with the rest, rather than fail the build
           gh release list --limit 200 --json tagName --jq '.[30:][].tagName' |
-            xargs -r -n 1 gh release delete --yes --cleanup-tag
+            while read -r tag; do
+              gh release delete "$tag" --yes --cleanup-tag ||
+                echo "::warning::Couldn't delete release $tag (already gone?)"
+            done
