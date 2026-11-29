@@ -119,6 +119,22 @@ Waterfowl: 30.3, 26.5, 32.7 (before the speed-ups below).
 
 ## What helped (biggest first)
 
+- **Faces snapping to another tone** (after 460, no cost): Board's faces
+  are flat in one of five tones, so anything in a face's tone that depends
+  on the camera makes it jump a tone as the camera turns. Logging every
+  face's tone for Board's idle wide shot (600 frames, Urchin), 63 faces
+  changed tone, 6 of them suddenly (the light from behind switching on),
+  the rest crossing over as the fog and highlight changed. Now none do:
+  the light from behind fades in by the face's own turn, the highlight is
+  from a fixed eye up in front, and the fog goes by the part's middle and
+  only comes in with zoom (`board_fog`, from `SHOW_PLAIN_ZOOM`; none on the
+  wide shot). Showroom's photographic faces are graded and dithered, so
+  they fade rather than snap; its glowing keys and the way in's tiles
+  (`show_band`) no longer use the camera either. To check: print each
+  face's tone and its terms from `show_face` in the preview, and match
+  faces by solid number and normal (two parts swapping in the drawing
+  order look like a jump; leave those out).
+
 - **Sending on its own thread while the next frame is drawn** (`send_loop`).
   Anything touching `shown`, the palette or the panel waits for it
   (`wait_sent`).
@@ -156,7 +172,8 @@ Waterfowl: 30.3, 26.5, 32.7 (before the speed-ups below).
   moves, so it was reused on 4% of frames.
 - **Face tones that change with the camera** (rim light switching on at
   once, fog by one corner's depth): suspected of the wobble, but flicker
-  was nearly all Scale2x's. Left as is (see Next).
+  was nearly all Scale2x's. Fixed later for the snapping, not the flicker
+  (What helped).
 - **The quarter-size screen map with keys as quads**: the keys vanished,
   each being ~1 px with a 0.6 px inset. They are now drawn as dots.
 - **Running out of RAM silently** (376-382: black screen, the heap down to
@@ -204,10 +221,7 @@ Steadiness (ask the user what they still see before starting):
    the wide shot the picture changes look once (zoom 0.175-0.185; Board's
    wide shots are 0.14-0.17, close-ups 0.19 and up). If it shows, try
    switching on a cut or when the camera stops moving.
-9. **Face tones popping**: the rim light switches on at once
-   (`dot(n, view) < 0.6` adds 1.4 tones), and fog uses each face's first
-   corner, so a key's faces fade apart. A smooth rim, and fog by the part's
-   middle, cost nothing. It changes close-ups slightly.
+9. Done after 460: see "Faces snapping to another tone" in What helped.
 10. **Showroom**: pulled back it is now unsmoothed too (its shots run 0.10
     to 0.41 zoom). Check how that looks, and extend `--steady` to it
     (`steady()` in `tools/fx_preview.py` only runs Board).
