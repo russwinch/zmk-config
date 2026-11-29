@@ -61,6 +61,37 @@ Waterfowl: 30.3, 26.5, 32.7 (before the speed-ups below).
   above 77 to 46, close 88 to 89, pulling back 233 to 270. The dither is
   fixed to the screen, so tones crossing it as the camera moves add a
   little.
+- Snapping (a face jumping to another shade for a frame): counting 4x4
+  blocks that jump against the frames either side, Showroom snapped about
+  a third as often as the inked look (0.2-1.4 blocks a frame by shot,
+  against 0.5-3.9). Graded faces fade from shade to shade, so what is
+  left is edges and sparkles. Board's own check is in What helped.
+- The panel shows it lighter than `tools/fx_preview.py` does: the
+  backdrop's navy came out mid-blue and near-white keycaps clipped to
+  flat white. Judge exposure and contrast on the dongle, not the preview.
+  The user's videos are about 360x480, too coarse to judge pixels; they
+  show exposure, edges and the readings.
+- On Showroom the frame-rate readings show `CAS`, `SHD` and `KEY` (no
+  `FLR`/`EDG`: Showroom's backdrop and edges aren't staged). KEY is most
+  of DRAW, as on Board.
+
+Next for Showroom's look, most wanted first (each one at a time, measured
+in the emulator against main and checked on the dongle):
+
+1. Crispness, if it still reads soft: less dither on the faces (half a
+   tone, or none on small faces), a thin bright line on each keycap's top
+   edge where the lamp catches it, and corners of the picture a little
+   darker. All cheap.
+2. Soft shadows: the key shadows on the case drawn two or three times
+   with the light nudged, and a dark ring right under the case and each
+   key (contact shadow). ~+1 ms.
+3. Glass only where there is glass: a sheen or reflection on the halves'
+   screens and the dongle's screen.
+4. Rounded keycaps (bevelled corners, 8 sides): takes the low-poly look
+   off, but adds faces to KEY, already the biggest stage. Weigh after
+   the backdrop is cheaper.
+5. A cheaper backdrop to pay for the above: it is ~5.8 ms (emulator) and
+   the same picture every frame (see above).
 
 ## Measure
 
