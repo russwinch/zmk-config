@@ -59,7 +59,11 @@ dongle's numbers on the PC, best first:
   `config/prospector_adapter.overlay`). A whole 280x240 frame takes 33.6 ms
   on the wire, and about 35-37 ms with the driver around it. That caps a
   full-screen change at about 27 fps. Only the columns of each 8-row band
-  that changed are sent (`show_frame`).
+  that changed are sent (`show_frame`). The panel is on SPIM3, the only
+  nRF52840 SPI that reaches 32 MHz (the others stop at 8); QSPI's pins are
+  the XIAO's flash and the panel has one data line, so there is no faster
+  link without new hardware. The ST7789 can't scale, so every one of the
+  280x240 pixels crosses the wire whatever size the frame was drawn at.
 - Frames are drawn at 140x120 and doubled to the panel's 280x240. Board
   and Showroom are doubled with Scale2x (`fx_smooth_rows`, `fx_smooths`)
   and everything else as 2x2 blocks. Drawing at full size would be four
@@ -283,4 +287,23 @@ At build 399 each was judged to be worth under 1 fps on its own.
     smaller, sparser copy every fourth frame, edges skipping flat runs.
 - The SPI wait (~35 ms) is the floor for a full-screen change. Past that,
   only sending less helps: smaller changed areas, or fewer bands sent when
-  the camera moves slowly.
+  the camera moves slowly. Ways to get nearer it, or under it:
+  - **Double a band while the last one is on the wire.** `send_bands`
+    doubles a band (Scale2x, CPU 11-13 ms a frame at 418) and then waits
+    for its `display_write` (SPI 30-35 ms), one after the other: 43-48 ms
+    a frame. Two half-height band buffers in `band`'s RAM, one filled
+    while the other is sent by DMA (an async SPI write, or `display_write`
+    from a second thread), would make it the longer of the two, ~35 ms.
+    Drawing (47-62 ms at 418) is nearly down to it, so this is next once
+    WAIT stops being 0.
+  - **12-bit colour.** The ST7789 takes RGB444 (COLMOD 0x03): two pixels
+    in three bytes, a quarter less on the wire (a full frame ~25 ms, a
+    ceiling of ~36 fps instead of ~27). Zephyr's driver only does 16 and
+    24 bits, so it means setting the window and writing RAMWR through
+    `mipi_dbi_command_write` ourselves, and a 12-bit palette. Render the
+    themes and Board's tones at 4 bits a channel in `tools/fx_preview.py`
+    first: the dark ones may band.
+  - **Fewer windows.** Each band's write sets the panel's window (CASET,
+    RASET, RAMWR) and toggles DC and CS: ~2-3 ms a frame in all. One
+    window per changed rectangle instead of per 8-row band would save
+    some of it. Small.
