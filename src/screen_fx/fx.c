@@ -2594,7 +2594,8 @@ enum { FILL_SOLID, FILL_GLINT, FILL_FLOOR_SHADOW, FILL_TOP_SHADOW, FILL_PICTURE,
  * across the picture, in 4096ths of a tone (photo_tone(x, y) = c + a x + b y),
  * from palette entry photo_base up to photo_top tones above it. */
 static bool show_photo;
-/* Showroom's dongle screen shows static: each pixel a random grey up to
+/* Showroom's dongle screen shows static, dark as an old television's, in
+ * scanlines: each pixel a random grey up to
  * PHOTO_STATIC_SPREAD tones below static_level (tones up the grey run),
  * which swells and sinks at random (static_step). static_id: its solid. */
 #define PHOTO_STATIC_SPREAD 12
@@ -2755,7 +2756,8 @@ __attribute__((always_inline)) static inline void show_span(uint8_t *fb, int y, 
         break;
     case FILL_STATIC: {
         /* four random greys a word of noise: a byte each, spread over PHOTO_STATIC_SPREAD tones */
-        const int level = (int)static_level - (static_stutter > 0 ? 10 : 0);
+        /* every other row darker, as an old television's scanlines */
+        const int level = (int)static_level - (static_stutter > 0 ? 8 : 0) - (y & 1 ? 4 : 0);
         uint32_t r = static_seed;
         for (int x = x0; x <= x1; x++) {
             if (((x - x0) & 3) == 0) {
@@ -4039,7 +4041,7 @@ static void showroom_start(uint16_t *palette) {
     show_halves = false;
     show_toned = false;
     show_photo = true;
-    static_level = static_target = 20;
+    static_level = static_target = 14;
     static_hold = static_stutter = 0;
     show_close = true;
     show_stems = true;
@@ -4154,7 +4156,7 @@ static void show_heat_step(const struct fx_input *in) {
 static void static_step(const struct fx_input *in) {
     static_hold -= in->step;
     if (static_hold <= 0) {
-        static_target = 18 + (float)(rnd() % 14);   /* tones up the grey run: grey to white */
+        static_target = 10 + (float)(rnd() % 10);   /* tones up the grey run: dark to mid grey */
         static_hold = 45 + (float)(rnd() % 120);     /* 1.5 to 5.5 s */
         if (rnd() % 4 == 0) {
             static_stutter = 3 + (float)(rnd() % 5); /* a tenth to a quarter of a second dark */
