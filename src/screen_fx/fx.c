@@ -2468,9 +2468,14 @@ static float show_aim[3]; /* the detail shot's subject */
 #define TILE_FALL 300.0f   /* gravity, quarter mm a second squared: slow motion */
 static float wall_pos[3], wall_r[3], wall_u[3], wall_f[3], wall_focal, wall_d; /* the camera the wall was built for */
 static uint8_t wall_id, loose_from_id, n_loose;
+/* Where a tile's face shows the picture: for the frame's pixel (x, y), the
+ * picture's column is (u[0] + u[1] x + u[2] y) / (d[0] + d[1] x + d[2] y),
+ * its row the same with v, and the face is turned away where that d isn't
+ * below 0 (tile_map). So a pixel takes a division, not a ray's worth of
+ * maths. */
 static struct wall_tile {
-    float o[3], x[3], y[3]; /* in the camera's space: its top left corner, along its top and down its side */
-    uint8_t tile, shade;          /* which, and how lit (256ths, less one) */
+    float u[3], v[3], d[3];
+    uint8_t shade; /* how lit (256ths, less one) */
 } wall_now; /* the wall still standing, as one tile the size of the picture */
 struct __attribute__((__may_alias__)) showroom_own {
     struct wall_tile loose[TILES]; /* on the way in */
@@ -3915,6 +3920,34 @@ static void tile_face(const float *mid, const float *ax, const float *ay, const 
     }
 }
 
+/* A tile's face as the picture's part from (x0, y0), w by h, seen from
+ * the camera: its top left corner `o`, along its top `ax` and down its side
+ * `ay`, in the camera's space. */
+static void tile_map(struct wall_tile *t, const float *o, const float *ax, const float *ay, float x0, float y0,
+                     float w, float h) {
+    float n[3]; /* towards the camera */
+    cross3(ax, ay, n);
+    /* the ray through (x, y) is r = (x X + X0, y Y + Y0, 1), meeting the face
+     * at (o.n / r.n) r: its column is x0 + w ((o.n) (r.ax) / (r.n) - o.ax) / (ax.ax),
+     * r.U / r.n for U below, and its row the same */
+    const float on = dot3(o, n), ku = w / dot3(ax, ax), kv = h / dot3(ay, ay);
+    const float bu = x0 - dot3(o, ax) * ku, bv = y0 - dot3(o, ay) * kv;
+    const float X = 1 / cam.focal, X0 = (0.5f - FX_W / 2) / cam.focal, Y = -1 / cam.focal,
+                Y0 = (FX_H / 2 - 0.5f) / cam.focal;
+    float U[3], V[3];
+    for (int c = 0; c < 3; c++) {
+        U[c] = on * ku * ax[c] + bu * n[c];
+        V[c] = on * kv * ay[c] + bv * n[c];
+    }
+    const float *const in[3] = {U, V, n};
+    float *const out[3] = {t->u, t->v, t->d};
+    for (int k = 0; k < 3; k++) {
+        out[k][0] = in[k][0] * X0 + in[k][1] * Y0 + in[k][2];
+        out[k][1] = in[k][0] * X;
+        out[k][2] = in[k][1] * Y;
+    }
+}
+
 /* The wall, `t` through the way in: what is left of it, then each loose
  * tile, far to near. */
 static void show_wall(uint8_t *fb, float t) {
@@ -3928,18 +3961,19 @@ static void show_wall(uint8_t *fb, float t) {
     {
         float mid[3], ax[3], ay[3], nn[3], quad[4][3];
         const float *basis[3] = {cam.r, cam.u, cam.f};
+        float o[3], x[3], y[3];
         tile_place(0, 0, mid, ax, ay, nn);
         tile_face(mid, ax, ay, nn, 0, quad);
-        to_cam(quad[0], wall_now.o);
+        to_cam(quad[0], o);
         for (int c = 0; c < 3; c++) {
-            wall_now.x[c] = dot3(ax, basis[c]) * TILE_COLS;
-            wall_now.y[c] = dot3(ay, basis[c]) * TILE_ROWS;
+            x[c] = dot3(ax, basis[c]) * TILE_COLS;
+            y[c] = dot3(ay, basis[c]) * TILE_ROWS;
         }
+        tile_map(&wall_now, o, x, y, 0, 0, FX_W, FX_H);
         wall_now.shade = 255;
-        wall_now.tile = 0;
     }
     for (int i = 0; i < TILES; i++) {
-        float mid[3], ax[3], ay[3], nn[3], quad[4][3];
+        float mid[3], ax[3], ay[3], nn[3];
         if (t > tile_loose_at(i)) {
             tile_place(i, (t - tile_loose_at(i)) * secs_in, mid, ax, ay, nn);
             const float d[3] = {mid[0] - cam.pos[0], mid[1] - cam.pos[1], mid[2] - cam.pos[2]};
@@ -3951,11 +3985,27 @@ static void show_wall(uint8_t *fb, float t) {
             }
             depth[j] = far;
             order[j] = (uint8_t)i;
+        }
+    }
+    /* what still stands, a face for each run of tiles along a row: each
+     * face drawn costs more to set up than its pixels */
+    for (int i = 0; i < TILES; i++) {
+        if (t > tile_loose_at(i)) {
             continue;
         }
+        int last = i;
+        while ((last + 1) % TILE_COLS && t <= tile_loose_at(last + 1)) {
+            last++;
+        }
+        float mid[3], ax[3], ay[3], nn[3], first_face[4][3], last_face[4][3];
         tile_place(i, 0, mid, ax, ay, nn);
-        tile_face(mid, ax, ay, nn, 0, quad);
-        show_face(fb, (const float(*)[3])quad, 4, nn, -1, FILL_SOLID);
+        tile_face(mid, ax, ay, nn, 0, first_face);
+        tile_place(last, 0, mid, ax, ay, nn);
+        tile_face(mid, ax, ay, nn, 0, last_face);
+        memcpy(first_face[1], last_face[1], sizeof(first_face[1]));
+        memcpy(first_face[2], last_face[2], sizeof(first_face[2]));
+        show_face(fb, (const float(*)[3])first_face, 4, nn, -1, FILL_SOLID);
+        i = last;
     }
 
     n_loose = 0;
@@ -3965,6 +4015,16 @@ static void show_wall(uint8_t *fb, float t) {
         const float secs = (t - tile_loose_at(i)) * secs_in;
         float mid[3], ax[3], ay[3], nn[3], face[4][3], back[4][3];
         tile_place(i, secs, mid, ax, ay, nn);
+        /* one fallen out of the picture needn't be set up */
+        float at[3];
+        to_cam(mid, at);
+        const float reach = 0.5f * (sqrtf(dot3(ax, ax)) + sqrtf(dot3(ay, ay))) + TILE_THICK;
+        if (at[2] > SHOW_NEAR + reach && (fabsf(at[0]) - reach) * cam.focal > at[2] * (FX_W / 2) + 1) {
+            continue;
+        }
+        if (at[2] > SHOW_NEAR + reach && (fabsf(at[1]) - reach) * cam.focal > at[2] * (FX_H / 2) + 1) {
+            continue;
+        }
         tile_face(mid, ax, ay, nn, TILE_THICK / 2, face);
         tile_face(mid, ax, ay, nn, -TILE_THICK / 2, back);
         show_next();
@@ -3984,17 +4044,18 @@ static void show_wall(uint8_t *fb, float t) {
         /* where the picture on it is, for fx_transition_row; and how lit,
          * taking the light's bands over its first moments loose */
         const float *basis[3] = {cam.r, cam.u, cam.f};
-        to_cam(face[0], loose[n_loose].o);
+        float o[3], x[3], y[3];
+        to_cam(face[0], o);
         for (int c = 0; c < 3; c++) {
-            loose[n_loose].x[c] = dot3(ax, basis[c]);
-            loose[n_loose].y[c] = dot3(ay, basis[c]);
+            x[c] = dot3(ax, basis[c]);
+            y[c] = dot3(ay, basis[c]);
         }
+        tile_map(&loose[n_loose], o, x, y, i % TILE_COLS * TILE_W, i / TILE_COLS * TILE_H, TILE_W, TILE_H);
         float view[3] = {cam.pos[0] - mid[0], cam.pos[1] - mid[1], cam.pos[2] - mid[2]};
         norm3(view);
         const int band = show_band(nn, view);
         const float lit = band == BAND_DARK ? 0.5f : band == BAND_MID ? 0.78f : 1;
         loose[n_loose].shade = (uint8_t)(255 * (1 - (1 - lit) * clampf(secs * 1.5f, 0, 1)));
-        loose[n_loose].tile = (uint8_t)i;
         n_loose++;
     }
 }
@@ -5653,29 +5714,35 @@ static void infect_row(const struct fx_transition *tr, int y, uint16_t *out) {
  */
 static void collapse_row(const struct fx_transition *tr, int y, uint16_t *out) {
     const uint8_t *fb = &tr->fb[y * FX_W], *ids = &canvas[y * FX_W];
-    for (int x = 0; x < FX_W; x++) {
-        const int slot = ids[x] - loose_from_id;
-        const struct wall_tile *t = ids[x] == wall_id ? &wall_now : slot >= 0 && slot < n_loose ? &loose[slot] : NULL;
+    const uint16_t *const palette = tr->palette;
+    for (int x = 0; x < FX_W;) {
+        const uint8_t id = ids[x];
+        const int slot = id - loose_from_id;
+        const struct wall_tile *t = id == wall_id ? &wall_now : slot >= 0 && slot < n_loose ? &loose[slot] : NULL;
         if (fb[x] != SHOW_PICTURE || t == NULL) {
-            out[x] = tr->palette[fb[x]];
-        } else {
-            const float *o = t->o, *ax = t->x, *ay = t->y;
-            float n[3]; /* its face's normal, towards the camera */
-            cross3(ax, ay, n);
-            const float ray[3] = {(x + 0.5f - FX_W / 2) / cam.focal, -(y + 0.5f - FX_H / 2) / cam.focal, 1};
-            const float along = dot3(ray, n);
-            if (along >= 0) {
-                out[x] = tr->palette[fb[x]];
-                continue;
-            }
-            const float k = dot3(o, n) / along;
-            const float q[3] = {ray[0] * k - o[0], ray[1] * k - o[1], ray[2] * k - o[2]};
-            /* the wall spans the picture, a tile its own part of it */
-            const int w = t == &wall_now ? FX_W : TILE_W, h = t == &wall_now ? FX_H : TILE_H;
-            const int sx = t->tile % TILE_COLS * TILE_W + (int)floorf(dot3(q, ax) / dot3(ax, ax) * w);
-            const int sy = t->tile / TILE_COLS * TILE_H + (int)floorf(dot3(q, ay) / dot3(ay, ay) * h);
-            out[x] = dimmed(tr->old_palette[pixel_at(tr->old, sx, sy)], t->shade + 1);
+            out[x] = palette[fb[x]];
+            x++;
+            continue;
         }
+        /* along the run of this tile's picture: where on the picture, and
+         * the division, step by step */
+        float u = t->u[0] + t->u[1] * x + t->u[2] * y, v = t->v[0] + t->v[1] * x + t->v[2] * y,
+              d = t->d[0] + t->d[1] * x + t->d[2] * y;
+        const int dim = t->shade + 1;
+        do {
+            if (d >= 0) {
+                out[x] = palette[SHOW_PICTURE];
+            } else {
+                const float k = 1 / d;
+                /* floored, as pixel_at clamps what is off the picture */
+                const uint16_t c = tr->old_palette[pixel_at(tr->old, (int)(u * k + 1024) - 1024, (int)(v * k + 1024) - 1024)];
+                out[x] = dim > 255 ? c : dimmed(c, dim);
+            }
+            u += t->u[1];
+            v += t->v[1];
+            d += t->d[1];
+            x++;
+        } while (x < FX_W && ids[x] == id && fb[x] == SHOW_PICTURE);
     }
 }
 
