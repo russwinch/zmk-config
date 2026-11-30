@@ -2425,9 +2425,10 @@ static inline unsigned photo_run_from(unsigned c) {
 
 #define SHOW_PCB 28    /* the case's height */
 #define SHOW_COVER 10  /* the cover over the controller, above that: as high as the keycaps' feet */
-#define SHOW_SWITCH 10 /* switch showing under a keycap */
-#define SHOW_CAP 22    /* a keycap's height */
-#define SHOW_PRESS 8   /* how far a key goes down */
+/* The keys, MX or (showroom_looks' `choc`) low profile, set at the start:
+ * how much switch shows under a keycap, the keycap's height, how far in its
+ * top is from its foot, and how far a key goes down. */
+static float show_switch = 10, show_cap = 22, show_taper = 9, show_press = 8;
 #define SHOW_DIAL_R 28 /* a dial's knob at most this round (14 mm across), whatever its footprint */
 #define SHOW_NEAR 6.0f /* the nearest anything is drawn to the camera */
 #define SHOW_BAR 9     /* the letterbox's bars, rows each */
@@ -3590,7 +3591,7 @@ static float show_key_state(const struct fx_input *in, int key, int *mat) {
     if (!show_photo) {
         *mat = heat > 170 || held ? MAT_HOT + 2 : heat > 100 ? MAT_HOT + 1 : heat > 30 ? MAT_HOT : *mat;
     }
-    return held || heat > 200 ? SHOW_PRESS : 0;
+    return held || heat > 200 ? show_press : 0;
 }
 
 /* A part's material, or on Board its half's when that isn't connected
@@ -3653,18 +3654,18 @@ static void show_part(uint8_t *fb, const struct fx_input *in, const struct fx_pa
         int mat = p->kind & FX_PART_EXTRA ? MAT_EXTRA : MAT_CAP;
         const float press = show_key_state(in, key, &mat);
         mat = show_away(in, p, mat);
-        const float foot = SHOW_PCB + SHOW_SWITCH - press;
+        const float foot = SHOW_PCB + show_switch - press;
         if (show_stems) {
             float mid[3], c[3];
             part_point(mid, p, 0, 0, SHOW_PCB);
             to_cam(mid, c);
-            if (SHOW_SWITCH * cam.focal >= SHOW_STEM_PX * c[2]) {
+            if (show_switch * cam.focal >= SHOW_STEM_PX * c[2]) {
                 show_box(fb, p, hw - 14, hh - 14, 0, SHOW_PCB, foot, MAT_RUBBER, false);
             } else {
                 show_next(); /* its number, so the cap's is as it would be */
             }
         }
-        show_box(fb, p, hw - 4, hh - 4, 9, foot, foot + SHOW_CAP, mat, true);
+        show_box(fb, p, hw - 4, hh - 4, show_taper, foot, foot + show_cap, mat, true);
         break;
     }
     case FX_PART_DIAL:
@@ -3680,9 +3681,9 @@ static void show_part(uint8_t *fb, const struct fx_input *in, const struct fx_pa
         const int encoder = key >= 0 ? key_encoder(key) : -1;
         const float turn = encoder >= 0 ? knob_shown[encoder] : 0;
         if ((p->kind & FX_PART_KIND) == FX_PART_DIAL) {
-            show_dial(fb, p, hw - 4 < SHOW_DIAL_R ? hw - 4 : SHOW_DIAL_R, SHOW_PCB, SHOW_PCB + 44 - (held ? SHOW_PRESS / 2 : 0), mat, turn);
+            show_dial(fb, p, hw - 4 < SHOW_DIAL_R ? hw - 4 : SHOW_DIAL_R, SHOW_PCB, SHOW_PCB + 44 - (held ? show_press / 2 : 0), mat, turn);
         } else {
-            show_roller(fb, p, hh - 3, hw - 1, mat, turn, held ? SHOW_PRESS / 2 : 0);
+            show_roller(fb, p, hh - 3, hw - 1, mat, turn, held ? show_press / 2 : 0);
         }
         break;
     }
@@ -3699,7 +3700,7 @@ static void show_part(uint8_t *fb, const struct fx_input *in, const struct fx_pa
  * above or below the case's top) is wholly past one of the picture's sides
  * or behind the near limit. Nothing it would draw could show. */
 static bool show_part_off(const struct fx_part *p) {
-    const float hw = p->w / 2.0f, hh = p->h / 2.0f, roller = 1.75f * hw + SHOW_PRESS;
+    const float hw = p->w / 2.0f, hh = p->h / 2.0f, roller = 1.75f * hw + show_press;
     const float high = roller > 44 ? roller : 44;
     const float r = sqrtf(hw * hw + hh * hh + high * high);
     float mid[3], c[3];
@@ -3777,7 +3778,7 @@ static void show_half(uint8_t *fb, const struct fx_input *in, int side) {
             continue;
         }
         static const int8_t corner[4][2] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
-        const float r = p->w / 2.0f - 4, lift = kind == FX_PART_KEY ? SHOW_SWITCH + SHOW_CAP * 0.6f : 30;
+        const float r = p->w / 2.0f - 4, lift = kind == FX_PART_KEY ? show_switch + show_cap * 0.6f : 30;
         float quad[4][3];
         for (int c = 0; c < 4; c++) {
             float at[3];
@@ -3942,7 +3943,7 @@ static void show_desk_shadows(uint8_t *fb) {
 
     /* a half's: as far as its keycaps' shadows reach (its foot's own shadow is
      * always under the case, which covers its foot) */
-    const float lift = SHOW_PCB + SHOW_SWITCH + SHOW_CAP * 0.7f;
+    const float lift = SHOW_PCB + show_switch + show_cap * 0.7f;
     for (int side = -1; side <= 1; side += 2) {
         static float outline[SHOW_PTS][3];
         const int n = shape->n_outline > SHOW_PTS ? SHOW_PTS : shape->n_outline;
@@ -4487,6 +4488,11 @@ static void showroom_start(uint16_t *palette) {
     show_toned = false;
     show_photo = true;
     show_glass = true;
+    const bool choc = showroom_looks[shape - fx_boards].choc;
+    show_switch = choc ? 4 : 10;
+    show_cap = choc ? 12 : 22;
+    show_taper = choc ? 3 : 9;
+    show_press = choc ? 6 : 8;
     static_level = static_target = 14;
     static_hold = static_stutter = 0;
     show_close = true;
@@ -4764,7 +4770,7 @@ static void big_text(uint8_t *fb, int x, int y, const char *s, uint8_t color);
 /* Where key position `key`'s cap is. */
 static void board_key_at(int key, float *out) {
     if (key < shape->n_keys) {
-        part_point(out, &shape->keys[key], 0, 0, SHOW_PCB + SHOW_SWITCH + SHOW_CAP / 2);
+        part_point(out, &shape->keys[key], 0, 0, SHOW_PCB + show_switch + show_cap / 2);
     } else {
         out[0] = 0;
         out[1] = -show_bd / 2;

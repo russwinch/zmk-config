@@ -218,12 +218,13 @@ static const struct {
     struct color mat[10];
     uint8_t case_squarings;
     float case_shine;
+    bool choc; /* low profile keys: flatter */
 } showroom_looks[FX_BOARDS] = {
     [FX_BOARD_WATERFOWL] = {{[0] = {236, 236, 232}, [2] = {226, 214, 184}, [8] = {200, 204, 210}}},
     /* silver aluminium, dark grey dials */
     [FX_BOARD_CORNE] = {{[0] = {196, 200, 206}, [2] = {238, 238, 234}, [9] = {74, 76, 80}}, 4, 1.4f},
-    [FX_BOARD_URCHIN] = {{[0] = {60, 62, 66}, [2] = {238, 238, 234}}},
-    [FX_BOARD_FORAGER] = {{[0] = {60, 62, 66}, [2] = {238, 238, 234}}},
+    [FX_BOARD_URCHIN] = {{[0] = {60, 62, 66}, [2] = {238, 238, 234}}, .choc = true},
+    [FX_BOARD_FORAGER] = {{[0] = {60, 62, 66}, [2] = {238, 238, 234}}, .choc = true},
 };
 static const struct color showroom_glow = {110, 230, 255};
 static const struct color showroom_ink = {2, 3, 6};
