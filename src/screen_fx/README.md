@@ -34,8 +34,9 @@ breaks into tiles that tumble away with the board behind, then it cuts
 between shots of the board on a desk, the dongle's screen showing static
 that swells and sinks, its name and parts captioned in the letterbox). Typing reacts in each (in Showroom the keys go down);
 the first key switches back to your screen like an old television changing
-channel: the picture breaks up into a flash of snow, then your screen rolls
-down over it and catches, its colour coming in a moment later. For now Showroom is the only
+channel: the picture tears and jumps under static, then your screen rolls
+down over it, overshoots, snaps back into place, and takes its colour a
+moment later. For now Showroom is the only
 one that comes up.
 
 After an hour idle the panel goes off like an old television, and a key
