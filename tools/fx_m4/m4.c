@@ -30,6 +30,7 @@ const char *m4_stage_name[STAGES];
 int32_t m4_n_stages;
 
 static uint8_t m4_fb[PIXELS], m4_canvas[PIXELS];
+static uint32_t m4_spare[PIXELS / 4]; /* the second LVGL buffer's spare room (fx_set_spare) */
 static uint16_t m4_palette[256];
 
 /* a transition's: the still and its palette, and the time its rows took
@@ -62,6 +63,7 @@ static void m4_still(int fx, uint8_t *to, uint16_t *palette) {
 void m4_run(void) {
     fx_set_board(m4_args.board);
     fx_set_canvas(m4_canvas);
+    fx_set_spare((uint8_t *)m4_spare);
     fx_set_scheme(m4_args.theme);
     fx_set_clock(m4_clock);
     const int kind = m4_args.kind;

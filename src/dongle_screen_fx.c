@@ -1213,6 +1213,18 @@ static bool borrow_memory(void) {
     if (keep == NULL) {
         LOG_WRN("screen fx: no second LVGL buffer, transitions wait on the panel");
     }
+    /* and after the transitions' copy, room for a picture an animation keeps
+     * (Showroom's backdrop); LVGL drew here since it was last set, so again */
+    uint8_t *spare = NULL;
+#ifdef HAS_SECOND_BUFFER
+    if (keep != NULL) {
+        spare = (uint8_t *)ROUND_UP((uintptr_t)keep + fx_transition_keep_bytes(), 4);
+        if (spare + PIXELS > other->data + other->data_size) {
+            spare = NULL;
+        }
+    }
+#endif
+    fx_set_spare(spare);
     frame = buf->data;
     shown = frame + PIXELS;
     fx_set_canvas(shown + PIXELS);

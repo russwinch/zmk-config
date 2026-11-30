@@ -37,6 +37,13 @@ static uint32_t fx_own[800];
 
 void fx_set_canvas(uint8_t *memory) { canvas = memory; }
 
+static uint8_t *spare;      /* fx_set_spare's */
+static bool spare_backdrop; /* it holds Showroom's backdrop */
+void fx_set_spare(uint8_t *memory) {
+    spare = memory;
+    spare_backdrop = false;
+}
+
 /* --- helpers -------------------------------------------------------------- */
 
 static uint32_t rng_state = 0x2545f491;
@@ -3814,44 +3821,61 @@ static void show_desk_shadows(uint8_t *fb) {
     }
 }
 
-/* The backdrop: dark, and lighter where the spotlight falls, dithered; drawn
- * after the solids, only where none is. */
-static void show_backdrop(uint8_t *fb) {
+/* Row `y` of the backdrop: dark, and lighter where the spotlight falls,
+ * dithered; `across` is the light's fall-off by how far from the middle
+ * column, the same both sides. */
+static void show_backdrop_row(int y, const float *across, uint8_t *row) {
     static const uint8_t bayer[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
-    /* the light, by how far from the middle column: the same both sides */
-    float across[FX_W / 2 + 1];
+    const float dy = (y - FX_H * 0.62f) / (FX_H * 0.62f), down = dy * dy;
+    /* this row's light in 16ths of a tone, then its tones dithered */
+    int16_t light[FX_W / 2 + 1];
     for (int k = 0; k <= FX_W / 2; k++) {
-        const float dx = k / (FX_W * 0.7f);
-        across[k] = dx * dx;
+        const float v = 1 - (across[k] + down);
+        light[k] = (int16_t)((v < 0 ? 0 : v * v) * (SHOW_BG_N - 1) * 16);
     }
-    for (int y = 0; y < FX_H; y++) {
-        const float dy = (y - FX_H * 0.62f) / (FX_H * 0.62f), down = dy * dy;
-        /* this row's light in 16ths of a tone, then its tones dithered */
-        int16_t light[FX_W / 2 + 1];
+    const uint8_t *const dither = bayer + (y & 3) * 4;
+    for (int x = 0; x < FX_W / 2; x++) {
+        row[x] = (uint8_t)(SHOW_BG + ((light[FX_W / 2 - x] + dither[x & 3]) >> 4));
+        row[FX_W / 2 + x] = (uint8_t)(SHOW_BG + ((light[x] + dither[(FX_W / 2 + x) & 3]) >> 4));
+    }
+}
+
+/* The backdrop, drawn after the solids, only where none is. It is the same
+ * picture every frame, so it is worked out once into the spare memory if
+ * there is some (fx_set_spare: ~6 ms a frame in the emulator to ~1),
+ * else row by row each frame. */
+static void show_backdrop(uint8_t *fb) {
+    float across[FX_W / 2 + 1];
+    if (!spare || !spare_backdrop) {
         for (int k = 0; k <= FX_W / 2; k++) {
-            const float v = 1 - (across[k] + down);
-            light[k] = (int16_t)((v < 0 ? 0 : v * v) * (SHOW_BG_N - 1) * 16);
+            const float dx = k / (FX_W * 0.7f);
+            across[k] = dx * dx;
         }
-        uint32_t tones[FX_W / 4];
-        uint8_t *const row = (uint8_t *)tones;
-        const uint8_t *const dither = bayer + (y & 3) * 4;
-        for (int x = 0; x < FX_W / 2; x++) {
-            row[x] = (uint8_t)(SHOW_BG + ((light[FX_W / 2 - x] + dither[x & 3]) >> 4));
-            row[FX_W / 2 + x] = (uint8_t)(SHOW_BG + ((light[x] + dither[(FX_W / 2 + x) & 3]) >> 4));
+    }
+    if (spare && !spare_backdrop) {
+        for (int y = 0; y < FX_H; y++) {
+            show_backdrop_row(y, across, spare + y * FX_W);
+        }
+        spare_backdrop = true;
+    }
+    uint32_t tones[FX_W / 4];
+    for (int y = 0; y < FX_H; y++) {
+        const uint32_t *const ids = (const uint32_t *)(canvas + y * FX_W);
+        const uint32_t *row = spare ? (const uint32_t *)(spare + y * FX_W) : tones;
+        if (!spare) {
+            show_backdrop_row(y, across, (uint8_t *)tones);
         }
         /* where no solid is: four at a time where there are none */
-        const uint32_t *const ids = (const uint32_t *)(canvas + y * FX_W);
         uint32_t *const f = (uint32_t *)(fb + y * FX_W);
         for (int w = 0; w < FX_W / 4; w++) {
             const uint32_t id = ids[w];
             if (!id) {
-                f[w] = tones[w];
+                f[w] = row[w];
             } else if (HAS_ZERO_BYTE(id)) {
-                for (int x = w * 4; x < w * 4 + 4; x++) {
-                    if (!canvas[y * FX_W + x]) {
-                        fb[y * FX_W + x] = row[x];
-                    }
-                }
+                /* 0xff in each byte with no solid */
+                const uint32_t empty = (((((id & 0x7f7f7f7fu) + 0x7f7f7f7fu) | id) & 0x80808080u) ^ 0x80808080u) >> 7;
+                const uint32_t mask = empty * 0xffu;
+                f[w] = (f[w] & ~mask) | (row[w] & mask);
             }
         }
     }

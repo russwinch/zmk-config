@@ -136,6 +136,8 @@ static int saver_main(int base, int saver, float fps) {
               cut_frames = (int)(FX_SAVER_CUT_MS * fps / 1000);
     saver_fps = fps;
     fx_set_canvas(saver_canvas);
+    static uint32_t spare[FX_W * FX_H / 4];
+    fx_set_spare((uint8_t *)spare);
     fx_start(base, saver_palette);
     for (int f = 0; f < 6 * fps; f++) { /* 4 seconds of it unseen, typing, so there is a picture */
         saver_unseen = f < 4 * fps;
@@ -265,6 +267,8 @@ int main(int argc, char **argv) {
     fx_set_encoders(encoders, n_encoders);
 
     fx_set_canvas(canvas);
+    static uint32_t spare[FX_W * FX_H / 4];
+    fx_set_spare(getenv("FX_PREVIEW_NO_SPARE") ? NULL : (uint8_t *)spare);
     fx_set_scheme(theme);
     fx_start(fx, palette);
     overlay_set_memory(masks);

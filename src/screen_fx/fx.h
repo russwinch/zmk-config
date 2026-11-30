@@ -455,6 +455,12 @@ static inline void fx_smooth_rows(const uint8_t *fb, int y, int x0, int x1, cons
  * fx_start, and again if the memory moves. */
 void fx_set_canvas(uint8_t *memory);
 
+/* Another FX_W * FX_H bytes, 4-byte aligned, that an animation may keep a
+ * picture in that never changes (Showroom's backdrop), or NULL: then it is
+ * worked out again each frame. What is in it may change while no animation
+ * is shown, so call this again after lending it to anything else. */
+void fx_set_spare(uint8_t *memory);
+
 /* Start animation `fx`: resets it, fills `palette` (256 x RGB565). */
 void fx_start(int fx, uint16_t *palette);
 
