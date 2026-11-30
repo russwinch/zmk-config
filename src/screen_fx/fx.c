@@ -2439,6 +2439,10 @@ static float show_intro; /* 0..1 through the way in, while it is on */
 static bool show_intro_now; /* fx_transition_step said so this frame */
 static float show_bw, show_bd, show_gap; /* a half's width and depth; half the gap between them */
 static float show_light[3], show_back[3]; /* to the key light, to the one behind */
+/* Board's highlight: halfway between the key light and a fixed eye up in
+ * front (not the camera, so a face's tone stays as the camera turns: with
+ * flat tones, any change is a face snapping to the next); once, with the light */
+static float show_half_eye[3];
 static float show_glint;                  /* where the glint's band is across the screen */
 static uint8_t show_id;                   /* the last solid's number in the canvas (it stops at 255) */
 static uint8_t show_heat[64];             /* how lately each key was pressed */
@@ -3065,8 +3069,6 @@ static void show_face(uint8_t *fb, const float (*pts)[3], int n, const float *no
         return;
     }
     show_hot |= mat >= MAT_HOT;
-    float view[3] = {to_cam_v[0], to_cam_v[1], to_cam_v[2]};
-    norm3(view);
     if (show_toned && mat >= 0 && (mode == FILL_SOLID || mode == FILL_GLINT)) {
         /* how lit, 0 to SHOW_BANDS - 1 in tones: the key light, some fill from all round, the
          * light from behind catching it side on, and a highlight where the key light glances
@@ -3075,9 +3077,7 @@ static void show_face(uint8_t *fb, const float (*pts)[3], int n, const float *no
         /* the highlight and the light from behind as seen from a fixed eye up in front, not
          * the camera, so a face's tone stays as the camera turns (with flat tones, any
          * change is a face snapping to the next) */
-        static const float eye[3] = {0, -0.5524f, 0.8336f};
-        float half[3] = {show_light[0] + eye[0], show_light[1] + eye[1], show_light[2] + eye[2]};
-        norm3(half);
+        const float *const half = show_half_eye;
         float shine = dot3(normal, half);
         shine = shine > 0.85f ? (shine - 0.85f) * (1 / 0.15f) : 0;
         const float rim = back > 0.2f ? 1.4f * back * clampf((back - 0.2f) * 5, 0, 1) : 0;
@@ -3086,6 +3086,8 @@ static void show_face(uint8_t *fb, const float (*pts)[3], int n, const float *no
         show_fill(fb, c, n, (uint8_t)(SHOW_MAT + mat * SHOW_BANDS + (k < SHOW_BANDS ? k : SHOW_BANDS - 1)), FILL_SOLID, 0);
         return;
     }
+    float view[3] = {to_cam_v[0], to_cam_v[1], to_cam_v[2]};
+    norm3(view);
     const uint8_t color = mat < 0 ? SHOW_PICTURE : (uint8_t)(SHOW_MAT + mat * SHOW_BANDS + show_band(normal, view));
     show_fill(fb, c, n, color, mat < 0 ? (show_live ? FILL_PICTURE : FILL_SOLID) : mode, 0);
 }
@@ -3167,6 +3169,21 @@ static void show_normal(const float (*pts)[3], const float *mid, float *n) {
     norm3(n);
 }
 
+/* Whether the face (a, b, c, ...) of a solid around `mid` faces away from
+ * the camera: show_normal's outward normal, not yet normalised (which keeps
+ * its sign), against show_face's way to the camera. */
+static bool show_turned_away(const float (*pts)[3], const float *mid) {
+    const float e1[3] = {pts[1][0] - pts[0][0], pts[1][1] - pts[0][1], pts[1][2] - pts[0][2]};
+    const float e2[3] = {pts[2][0] - pts[0][0], pts[2][1] - pts[0][1], pts[2][2] - pts[0][2]};
+    float n[3];
+    cross3(e1, e2, n);
+    const float out[3] = {pts[0][0] + pts[2][0] - 2 * mid[0], pts[0][1] + pts[2][1] - 2 * mid[1],
+                          pts[0][2] + pts[2][2] - 2 * mid[2]};
+    const float to_cam_v[3] = {cam.pos[0] - pts[0][0], cam.pos[1] - pts[0][1], cam.pos[2] - pts[0][2]};
+    const float facing = dot3(n, to_cam_v);
+    return dot3(n, out) < 0 ? facing >= 0 : facing <= 0;
+}
+
 /* A block on part `p`: hw by hh at its foot (z0), `inset` less at its top
  * (z1); its sides, then (`lid`) its top. */
 static void show_box(uint8_t *fb, const struct fx_part *p, float hw, float hh, float inset, float z0, float z1, int mat,
@@ -3186,6 +3203,9 @@ static void show_box(uint8_t *fb, const struct fx_part *p, float hw, float hh, f
         memcpy(side[1], foot[j], sizeof(side[0]));
         memcpy(side[2], top[j], sizeof(side[0]));
         memcpy(side[3], top[i], sizeof(side[0]));
+        if (show_turned_away((const float(*)[3])side, mid)) {
+            continue; /* as show_face would, before the normal's square root and divides */
+        }
         show_normal((const float(*)[3])side, mid, n);
         show_face(fb, (const float(*)[3])side, 4, n, mat, FILL_SOLID);
     }
@@ -3215,6 +3235,9 @@ static void show_dial(uint8_t *fb, const struct fx_part *p, float r, float z0, f
         memcpy(side[1], foot[j], sizeof(side[0]));
         memcpy(side[2], top[j], sizeof(side[0]));
         memcpy(side[3], top[i], sizeof(side[0]));
+        if (show_turned_away((const float(*)[3])side, mid)) {
+            continue; /* as show_face would, before the normal's square root and divides */
+        }
         show_normal((const float(*)[3])side, mid, n);
         show_face(fb, (const float(*)[3])side, 4, n, mat, FILL_SOLID);
     }
@@ -4043,6 +4066,11 @@ static void showroom_start(uint16_t *palette) {
     memcpy(show_back, back, sizeof(back));
     norm3(show_light);
     norm3(show_back);
+    static const float eye[3] = {0, -0.5524f, 0.8336f};
+    for (int i = 0; i < 3; i++) {
+        show_half_eye[i] = show_light[i] + eye[i];
+    }
+    norm3(show_half_eye);
     /* the lamp higher than the shadows' light, so the keys' tops are lit more than their sides */
     float to_lamp[3] = {-0.3f, -0.4f, 0.87f};
     norm3(to_lamp);
