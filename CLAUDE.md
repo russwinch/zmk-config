@@ -200,8 +200,8 @@ user's own computer: a cloud session can't see USB drives.
   (`show_desk_shadows`, moving `SHOW_BG` tones to `SHOW_SHADOWED`). Dithering the faces
   between tones (build 407) looked like glitches on the panel. A shortcut's
   impact is ink on paper and screentone (`board_impact_draw`); a torn,
-  broken-signal impact was dropped, as the screen already glitches coming
-  back on and it read as tearing with the camera moving. The key glow and streaks stay plain. The dongle's screen in the scene shows the board flat
+  broken-signal impact was dropped, as the screensaver's way out then
+  glitched too, and it read as tearing with the camera moving. The key glow and streaks stay plain. The dongle's screen in the scene shows the board flat
   from above at 56x48 (`board_thumb`, `show_thumb`; the cases redrawn only
   when a half's look changes, the keys each frame), only while it covers
   `BOARD_THUMB_SEEN` pixels, and is mapped on ray by ray (`FILL_PICTURE`).

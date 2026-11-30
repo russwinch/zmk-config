@@ -500,18 +500,18 @@ void fx_frame(int fx, uint8_t *fb, const struct fx_input *in);
 /*
  * Some animations can be the screensaver: each has its own way in, which
  * distorts the picture that was showing into it. The way out is the same
- * for all: from the first key the screensaver's own picture glitches, more
- * and more (FX_TR_GLITCH), and at the end the screen that was showing
- * before cuts back in through it, block by block (FX_TR_CUT).
+ * for all, an old television changing channel: from the first key the
+ * screensaver's signal fades into snow (FX_TR_DETUNE), then the screen that
+ * was showing comes through the snow, rolling into place (FX_TR_TUNE).
  *
  * Only one animation runs at a time. The other picture is a still: the last
  * frame of the animation that stopped (`old`, palette indexes) and the
  * palette it had. A way in may write to that still.
  */
 #define FX_SAVER_IN_MS 18000         /* the way in */
-#define FX_SAVER_OUT_MS 8000         /* from the first key: the screensaver, breaking up... */
-#define FX_SAVER_GLITCH_FROM_MS 2000 /* ...from here on */
-#define FX_SAVER_CUT_MS 1000         /* then the screen coming back */
+#define FX_SAVER_OUT_MS 8000         /* from the first key: the screensaver, losing its signal... */
+#define FX_SAVER_DETUNE_FROM_MS 2000 /* ...from here on */
+#define FX_SAVER_TUNE_MS 1000        /* then the screen coming back */
 
 enum {
     FX_TR_NONE,
@@ -519,8 +519,8 @@ enum {
     FX_TR_INFECT,     /* into Life: the picture's bright parts come alive and eat it */
     FX_TR_MELT,       /* into Code: it runs down the screen like wax, and only then is anything written */
     FX_TR_COLLAPSE,   /* into Showroom: the picture breaks into tiles that tumble away, the board behind it */
-    FX_TR_GLITCH,     /* `old_palette` is the screen to go back to; `old` isn't used */
-    FX_TR_CUT,        /* `old` is the screensaver's last frame */
+    FX_TR_DETUNE,     /* `old` and `old_palette` aren't used */
+    FX_TR_TUNE,       /* `old` (the screensaver's last frame) isn't used */
     FX_TR_CRT_OFF,    /* the panel going off: the picture closes to a line, then a dot, like an old television */
     FX_TR_STATIC,     /* the panel coming on: white noise that the picture comes through */
 };

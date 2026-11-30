@@ -133,7 +133,7 @@ static void saver_frame(int fx, float energy, int key_every, int f, int kind, fl
 
 static int saver_main(int base, int saver, float fps) {
     const int in_frames = (int)(FX_SAVER_IN_MS * fps / 1000), out_frames = (int)(FX_SAVER_OUT_MS * fps / 1000),
-              cut_frames = (int)(FX_SAVER_CUT_MS * fps / 1000);
+              cut_frames = (int)(FX_SAVER_TUNE_MS * fps / 1000);
     saver_fps = fps;
     fx_set_canvas(saver_canvas);
     fx_start(base, saver_palette);
@@ -157,17 +157,17 @@ static int saver_main(int base, int saver, float fps) {
         saver_frame(saver, energy, 0, f, FX_TR_NONE, 0);
     }
 
-    fx_transition_begin(FX_TR_GLITCH);
+    fx_transition_begin(FX_TR_DETUNE);
     for (int f = 0; f < out_frames; f++) { /* a key, and typing */
         energy += (1 - energy) * 0.1f;
-        saver_frame(saver, energy, 2, f, FX_TR_GLITCH, (float)f / (out_frames - 1));
+        saver_frame(saver, energy, 2, f, FX_TR_DETUNE, (float)f / (out_frames - 1));
     }
     memcpy(saver_old, saver_fb, sizeof(saver_old));
     memcpy(saver_old_palette, saver_palette, sizeof(saver_old_palette));
     fx_start(base, saver_palette);
-    fx_transition_begin(FX_TR_CUT);
+    fx_transition_begin(FX_TR_TUNE);
     for (int f = 0; f < cut_frames + 3 * fps; f++) {
-        saver_frame(base, energy, 2, f, f < cut_frames ? FX_TR_CUT : FX_TR_NONE, (float)f / (cut_frames - 1));
+        saver_frame(base, energy, 2, f, f < cut_frames ? FX_TR_TUNE : FX_TR_NONE, (float)f / (cut_frames - 1));
     }
     return 0;
 }

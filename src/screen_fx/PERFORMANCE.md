@@ -198,6 +198,11 @@ over the whole run), frame + rows in ms:
 | glitch / cut | + 14 / + 18 | + 8 / + 8 |
 | static / CRT off | + 12 / + 3 | same |
 
+The way out became a television changing channel (detune, then tune: a
+smear, a ghost, snow, a roll), timed by the clock rather than the frame
+count: + 19 / + 26 rows, Showroom / Typist. Still under the ~35 ms a frame
+takes to send, so the frame rate holds.
+
 On the dongle the rows now run on the sending thread, so a frame takes
 about the drawing or the rows plus SPI (~34 ms, every pixel is sent),
 whichever is longer, rather than all three. To measure there, the frame
