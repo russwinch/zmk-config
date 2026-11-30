@@ -19,7 +19,11 @@
  * millivolts). Nothing extra is measured: ZMK reads the battery once a
  * minute for its percentage, and this takes that reading every
  * TAKE_EVERY_S and sends it when it has changed, as a notification in a
- * connection event the radio wakes for anyway. The dongle already
+ * connection event the radio wakes for anyway: each minute for the first
+ * FAST_FOR_S after starting up or after USB power comes or goes (while the
+ * voltage moves most), then at most every SEND_EVERY_S. Sending it every
+ * minute all the time (builds 360-491) went with both halves drawing
+ * 6-10 mW, where they used to lose about a percent a day. The dongle already
  * subscribes to it for the charging state, so this asks nothing more of the
  * link. The dongle fits a line through them all, which averages them, so
  * nothing is averaged here.
@@ -64,7 +68,14 @@ void half_charging_update(void) {
                                             : BT_BAS_BLS_CHARGE_STATE_DISCHARGING_ACTIVE);
 }
 
+#if IS_ENABLED(CONFIG_ZMK_BATTERY_REPORTING) && DT_HAS_CHOSEN(zmk_battery)
+static atomic_t fast_from_ms; // uptime when USB power last came or went (0: start-up)
+#endif
+
 static int half_charging_listener(const zmk_event_t *eh) {
+#if IS_ENABLED(CONFIG_ZMK_BATTERY_REPORTING) && DT_HAS_CHOSEN(zmk_battery)
+    atomic_set(&fast_from_ms, (atomic_val_t)k_uptime_get_32());
+#endif
     half_charging_update();
     return ZMK_EV_EVENT_BUBBLE;
 }
@@ -73,7 +84,9 @@ ZMK_LISTENER(half_charging, half_charging_listener);
 ZMK_SUBSCRIPTION(half_charging, zmk_usb_conn_state_changed);
 
 #if IS_ENABLED(CONFIG_ZMK_BATTERY_REPORTING) && DT_HAS_CHOSEN(zmk_battery)
-#define TAKE_EVERY_S 60 // ZMK's reading taken this often (ZMK reads once a minute)
+#define TAKE_EVERY_S 60  // ZMK's reading taken this often (ZMK reads once a minute)
+#define FAST_FOR_S 300   // and sent each time for this long after start-up or USB power changing
+#define SEND_EVERY_S 300 // then at most this often
 #define CHECK_TENTHS 60 // further than this from ZMK's millivolts: ZMK's is sent
 
 #define BATTERY DT_CHOSEN(zmk_battery)
@@ -132,12 +145,18 @@ static K_WORK_DELAYABLE_DEFINE(voltage_work, voltage_cb);
 
 static void voltage_cb(struct k_work *work) {
     static uint16_t sent;
+    static uint32_t sent_ms;
+    const uint32_t now = k_uptime_get_32();
+    const bool fast = now - (uint32_t)atomic_get(&fast_from_ms) < FAST_FOR_S * 1000U;
+    // half a take's slack, as the work runs a little late
+    const bool due = sent == 0 || now - sent_ms >= (SEND_EVERY_S - TAKE_EVERY_S / 2) * 1000U;
     const uint16_t mv = last_millivolts();
-    if (mv != 0) {
+    if (mv != 0 && (fast || due)) {
         const uint32_t fine = fine_tenths(mv);
         const uint16_t tenths = (uint16_t)MIN(fine ? fine : mv * 10U, UINT16_MAX);
         if (tenths != sent) {
             sent = tenths;
+            sent_ms = now;
             bt_bas_bls_set_identifier(tenths);
         }
     }

@@ -133,7 +133,10 @@ user's own computer: a cloud session can't see USB drives.
   nothing. Reading the halves' temperature or transmit power never worked, so
   don't add those back.
 - Battery volts come from each half in tenths of a millivolt: ZMK's own
-  reading, once a minute, sent when it changes (`src/half_charging.c`). On a
+  reading, sent when it changes, each minute for 5 minutes after start-up
+  or USB power changing, then at most every 5 (`src/half_charging.c`):
+  sending every minute all the time (builds 360-491) went with both halves
+  drawing 6-10 mW instead of about a percent a day. On a
   nice!nano it is worked out again from the ADC value ZMK's VDDH driver
   keeps (1.46 mV steps; ZMK rounds to 5), reading the driver's private
   data, checked against ZMK's millivolts; recheck the struct when bumping
