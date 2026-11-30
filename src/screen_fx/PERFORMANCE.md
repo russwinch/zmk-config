@@ -65,7 +65,7 @@ Waterfowl: 30.3, 26.5, 32.7 (before the speed-ups below).
   blocks that jump against the frames either side, Showroom snapped about
   a third as often as the inked look (0.2-1.4 blocks a frame by shot,
   against 0.5-3.9). Graded faces fade from shade to shade, so what is
-  left is edges and sparkles. Board's own check is in What helped.
+  left is edges. Board's own check is in What helped.
 - The panel shows it lighter than `tools/fx_preview.py` does: the
   backdrop's navy came out mid-blue and near-white keycaps clipped to
   flat white. Judge exposure and contrast on the dongle, not the preview.
@@ -75,13 +75,33 @@ Waterfowl: 30.3, 26.5, 32.7 (before the speed-ups below).
   `FLR`/`EDG`: Showroom's backdrop and edges aren't staged). KEY is most
   of DRAW, as on Board.
 
+- Still blurry on the panel after 462. Up close, every face was dithered
+  across a whole tone: a fine checkerboard over each face that ran into
+  the next, and a keycap's top and front only a tone or two apart. After
+  that (emulator, Urchin, 150 frames: 32.3 to 34.3 ms):
+  - the dither spans half a tone (`photo_dither`), so a pixel takes its
+    nearest tone flat but across the middle of a step. No cost.
+  - creases (`photo_edges`, `PHOTO_CREASE`): where a grey pixel is 3+
+    tones lighter than a neighbour of the same solid, beside or below, it
+    goes a stop lighter, a lit line on a keycap's top edge. 2 tones
+    sparkled on the case's gradients. Checking above too cost +1.3 ms for
+    a faint line on the case front, so it doesn't: that needs the row's
+    tones before the pass, since an edge pixel above is darkened already.
+    Words inside one solid skip when no tone in them jumps 3
+    (`photo_jump`, a byte at a time in a word). Remembering each word's
+    jumps for the next word and row was slower (36.9).
+  - The sparkles are gone (the user's call; they cost nothing measurable).
+- On the dongle the screensaver is always Showroom for now
+  (`FX_ODDS_ONLY`); put its odds back when its look is settled.
+
 Next for Showroom's look, most wanted first (each one at a time, measured
 in the emulator against main and checked on the dongle):
 
-1. Crispness, if it still reads soft: less dither on the faces (half a
-   tone, or none on small faces), a thin bright line on each keycap's top
-   edge where the lamp catches it, and corners of the picture a little
-   darker. All cheap.
+1. Crispness, if it still reads soft: none of the dither on small faces,
+   more tone between a keycap's top and front (the lamp's height or the
+   light from above), and corners of the picture a little darker. Still
+   soft wide: keys there are ~8 px and the crease line is most of a
+   key's front.
 2. Soft shadows: the key shadows on the case drawn two or three times
    with the light nudged, and a dark ring right under the case and each
    key (contact shadow). ~+1 ms.
