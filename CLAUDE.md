@@ -165,8 +165,8 @@ user's own computer: a cloud session can't see USB drives.
   Bluetooth reason the dongle reads as asleep or updating
   (`fx_status.half_away`): not counted as a drop. How a half that isn't
   connected looks is one rule in `fx.c`, `half_look`, for every screen that
-  draws the board but Showroom (the screensaver, when the halves sleep): red
-  dropped, grey asleep, flashing green updating. Any other loss, a crash
+  draws the board but Showroom (the screensaver, when the halves sleep): flashing red
+  and grey dropped, grey asleep, flashing green updating. Any other loss, a crash
   included, is a drop as before.
 - Encoder knobs: `encoder_keys` and `ENCODER_TURN_SIGN` in
   `src/dongle_screen_fx.c`, in the order of the dongle overlay's `&sensors`.

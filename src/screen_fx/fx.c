@@ -233,13 +233,13 @@ static int key_x(uint8_t key) { return 8 + key_col(key) * 13 + (int)(rnd() % 7);
 
 /*
  * The same on every screen that draws the board but Showroom (the
- * screensaver: the halves are mostly asleep then): its keys red when its link dropped; grey when it said
+ * screensaver: the halves are mostly asleep then): its keys flashing red and grey when its link dropped; grey when it said
  * it was going to sleep; flashing green while it is being updated
  * (fx_status.half_away, src/half_goodbye.c). Typist, Status and Debug also
  * say SLEEP or UPDATE.
  */
 enum { HALF_UP, HALF_DROPPED, HALF_ASLEEP, HALF_UPDATING };
-#define AWAY_FLASH 30    /* 30ths of a second: green two thirds of it */
+#define AWAY_FLASH 30    /* 30ths of a second: green (or red) two thirds of it */
 static float away_clock; /* timed in fx_frame */
 
 /* Why half `half` is away (FX_AWAY_*), or 0: connected, or it didn't say.
@@ -258,7 +258,9 @@ static int half_look(const struct fx_input *in, int half) {
     case FX_AWAY_UPDATE:
         return (int)away_clock % AWAY_FLASH < AWAY_FLASH * 2 / 3 ? HALF_UPDATING : HALF_UP;
     default:
-        return up ? HALF_UP : HALF_DROPPED;
+        return up                                                     ? HALF_UP
+               : (int)away_clock % AWAY_FLASH < AWAY_FLASH * 2 / 3 ? HALF_DROPPED
+                                                                     : HALF_ASLEEP;
     }
 }
 
@@ -4887,7 +4889,8 @@ static void board_colors(uint16_t *palette) {
             tones[k] = color565(fixed ? mix(black, lit, dark[0][k]) : mix(ink, lit, dark[light][k]));
         }
         tones[3] = color565(lit);
-        tones[4] = color565(fixed ? mix(lit, fixed_white, 110) : mix(lit, light ? base : t->bright, 110));
+        /* the highlight: toward white, but a dropped half's red stays red (mixed with white it read pink) */
+        tones[4] = color565(m == MAT_AWAY ? lit : fixed ? mix(lit, fixed_white, 110) : mix(lit, light ? base : t->bright, 110));
         /* the lines: ink, but round a pressed key in its colour */
         const struct color e = hot ? mix(t->layer, t->bright, 60 + h * 60) : ink;
         palette[BOARD_EDGE + m] = color565(e);

@@ -47,7 +47,7 @@ A bolt means the half is on USB power; while charging, the Typist, Status and
 Debug screens show the dongle's estimate of its level (ZMK's own reads near
 100 from the charger).
 
-A half that isn't connected is red on every screen that draws the board but
+A half that isn't connected flashes red and grey on every screen that draws the board but
 Showroom, unless it said why as it went: grey when it went to sleep,
 flashing green while the Keyboard Writer app (or a bootloader key) updates
 it, and Typist, Status and Debug say `SLEEP` or `UPDATE`. Neither counts as
@@ -75,7 +75,7 @@ They are one line each in `colors.h`.
 | --- | --- |
 | lights along the top | the typing speed, a light per 8 wpm: green, red, then violet from 88 |
 | under them | the typing speed, big |
-| the board | drawn as it is, as in the README: keys white while held and glowing after, orange holding a modifier, violet holding a layer; all of a half red while it isn't connected (grey asleep, flashing green updating). Encoders are knobs that turn with them, the Waterfowl's rollers rolling sideways |
+| the board | drawn as it is, as in the README: keys white while held and glowing after, orange holding a modifier, violet holding a layer; all of a half flashing red and grey while it isn't connected (grey asleep, flashing green updating). Encoders are knobs that turn with them, the Waterfowl's rollers rolling sideways |
 | bottom left, bottom right | each half's battery, its signal's bars (green, amber, red) beside it; `SLEEP` or `UPDATE` instead while it is away |
 | bottom middle | the waves and the profile number (green when connected, white when paired, dim when free) or `USB` (green: listening, amber: computer asleep); after you switch profile, the new one flashes here for 3 s, even over USB |
 
