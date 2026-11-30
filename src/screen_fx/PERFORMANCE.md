@@ -126,6 +126,10 @@ Waterfowl: 30.3, 26.5, 32.7 (before the speed-ups below).
   - Switch stems only where they show 1.5 px high or more
     (`SHOW_STEM_PX`, by the key's depth): 27.0 to 22.9. From afar the
     cap hides all but a sub-pixel sliver; at most 0.3% of pixels change.
+  - Every board, 100 frames from 10, before (build 488) and after the
+    round (with the glass covers, own colours and Choc keys since, no
+    slower): Waterfowl 32.0 to 23.1 ms, Corne 29.9 to 20.8, Urchin 33.7
+    to 24.4, Forager 35.5 to 26.8.
   - Left, roughly even: the fills (~9 ms), face set-up and lighting
     (`show_face`, `photo_light`, `to_cam`, ~6), `photo_edges` (~2-3).
     Small, pixel for pixel: skip `FILL_GRADED`'s clamp on spans whose
