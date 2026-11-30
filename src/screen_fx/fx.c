@@ -2596,9 +2596,12 @@ enum { FILL_SOLID, FILL_GLINT, FILL_FLOOR_SHADOW, FILL_TOP_SHADOW, FILL_PICTURE,
 static bool show_photo;
 static int32_t photo_a, photo_b, photo_c;
 static uint8_t photo_base, photo_top;
-/* a 4x4 Bayer pattern in 4096ths of a tone, for the dithering between tones */
+/* a 4x4 Bayer pattern in 4096ths of a tone, for the dithering between tones:
+ * over half a tone, so a pixel takes the nearest tone flat but across the
+ * middle of a step. Over a whole tone (to build 466) every face was a
+ * checkerboard that ran into the next, and on the panel it read as blur. */
 static const int16_t photo_dither[16] = {
-    128, 2176, 640, 2688, 3200, 1152, 3712, 1664, 896, 2944, 384, 2432, 3968, 1920, 3456, 1408};
+    1088, 2112, 1344, 2368, 2624, 1600, 2880, 1856, 1472, 2496, 1216, 2240, 3008, 1984, 2752, 1728};
 
 /* Board's shading: each material's SHOW_BANDS entries are tones, darkest
  * first, and a face is flat in the one nearest how lit it is. Nothing in it
@@ -3821,24 +3824,50 @@ static inline uint8_t photo_darker(uint8_t color, unsigned by) {
 
 /* Graded, in place of show_ink's lines: a solid's pixels next to one drawn
  * before it (or the backdrop) a little darker, as its edge half covering
- * what is behind and the gap's shadow between keys. */
+ * what is behind and the gap's shadow between keys. And where a solid's
+ * faces meet (its tone jumps PHOTO_CREASE or more from a neighbour's in
+ * the same solid), the lighter side a stop lighter: the lamp catching the
+ * rounded edge, as on a keycap's top. Compared on the tones as drawn, in
+ * the grey run only (keycaps, case, cover: the amber parts and screens are
+ * small). */
+#define PHOTO_CREASE 3
+/* Whether any of four bytes in a and b differ by PHOTO_CREASE or more
+ * (now and then by less: then the pixels are looked at one by one). */
+static inline bool photo_jump(uint32_t a, uint32_t b) {
+    const uint32_t h = 0x80808080u;
+    uint32_t d = ((a | h) - (b & ~h)) ^ ((a ^ ~b) & h);       /* a - b in each byte */
+    d = ((d & ~h) + 0x01010101u * (PHOTO_CREASE - 1)) ^ (d & h); /* + 2: within -2..2 is 0..4 */
+    return (((d + 0x01010101u * (127 - 2 * (PHOTO_CREASE - 1))) | d) & h) != 0; /* any over 4 */
+}
+
 static void photo_edges(uint8_t *fb) {
     for (int y = 0; y < FX_H; y++) {
         uint8_t *const f = fb + y * FX_W;
         const uint8_t *const c = canvas + y * FX_W;
+        const uint8_t *const below = y < FX_H - 1 ? f + FX_W : f;
         const int up = y > 0 ? -FX_W : 0, down = y < FX_H - 1 ? FX_W : 0;
+        uint8_t left = f[0];
         for (int x = 0; x < FX_W; x += 4) {
             const uint32_t ids = *(const uint32_t *)(c + x);
+            const uint32_t tones = *(const uint32_t *)(f + x);
             if (!ids) {
+                left = f[x + 3];
                 continue;
             }
+            /* inside one solid, with no tone jumping: nothing to do */
             if (x > 0 && x + 4 < FX_W && ids == (ids & 0xff) * 0x01010101u &&
                 ids == *(const uint32_t *)(c + x + up) && ids == *(const uint32_t *)(c + x + down) &&
-                c[x - 1] == (uint8_t)ids && c[x + 4] == (uint8_t)ids) {
+                c[x - 1] == (uint8_t)ids && c[x + 4] == (uint8_t)ids &&
+                !photo_jump(tones, *(const uint32_t *)(below + x)) &&
+                !photo_jump(tones, tones << 8 | left) && !photo_jump(tones, tones >> 8 | (uint32_t)f[x + 4] << 24)) {
+                left = f[x + 3];
                 continue;
             }
             for (int k = x; k < x + 4; k++) {
-                const uint8_t id = c[k];
+                const uint8_t id = c[k], was = f[k];
+                const uint8_t right = k < FX_W - 1 ? f[k + 1] : was;
+                const uint8_t before_left = left;
+                left = was;
                 if (!id) {
                     continue;
                 }
@@ -3847,7 +3876,25 @@ static void photo_edges(uint8_t *fb) {
                 const uint8_t behind = l < r ? l : r, ud = c[k + up] < c[k + down] ? c[k + up] : c[k + down];
                 const uint8_t low = behind < ud ? behind : ud;
                 if (low < id) {
-                    f[k] = photo_darker(f[k], low ? PHOTO_STEPS : PHOTO_STEPS * 3 / 2);
+                    f[k] = photo_darker(was, low ? PHOTO_STEPS : PHOTO_STEPS * 3 / 2);
+                    continue;
+                }
+                const unsigned t = (unsigned)(was - SHOW_PHOTO);
+                if (t < PHOTO_CREASE || t >= PHOTO_GREY_N) {
+                    continue;
+                }
+                /* the darkest neighbour of this solid in the grey run, beside or below
+                 * (the one above may be darker already: its edge) */
+                unsigned least = t, o;
+#define CREASE_NEAR(tone, nid)                                                                                   \
+    o = (unsigned)((tone) - SHOW_PHOTO);                                                                         \
+    least = (nid) == id && o < least ? o : least
+                CREASE_NEAR(before_left, l);
+                CREASE_NEAR(right, r);
+                CREASE_NEAR(below[k], c[k + down]);
+#undef CREASE_NEAR
+                if (t - least >= PHOTO_CREASE) {
+                    f[k] = (uint8_t)(SHOW_PHOTO + (t + PHOTO_STEPS < PHOTO_GREY_N - 1 ? t + PHOTO_STEPS : PHOTO_GREY_N - 1));
                 }
             }
         }
