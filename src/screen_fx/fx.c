@@ -4758,7 +4758,7 @@ static char board_label[12];
 #define BOARD_SWIRL_N 6 /* its tones, at SHOW_BG, darkest first */
 #define BOARD_FRINGE 8  /* and after them, each half way to ink (in shadow too, after SHOW_SHADOWED's) */
 _Static_assert(BOARD_FRINGE >= BOARD_SWIRL_N && BOARD_FRINGE + BOARD_SWIRL_N <= SHOW_BG_N, "the fringe's tones");
-#define BOARD_CELL 8
+#define BOARD_CELL 16 /* a power of two, four pixels or more */
 #define BOARD_SWIRL_SIZE 46.0f /* the swirl's features, about, in pixels */
 #define BOARD_TOP ((BOARD_SWIRL_N - 1) * 256 - 8) /* a tone in 256ths, at most (room for rounding) */
 
@@ -4993,26 +4993,32 @@ static void board_floor(uint8_t *fb) {
             if (y >= FX_H) {
                 break;
             }
+            /* in 16ths of the swirl's 256ths, so the steps across a cell don't round away */
             for (int i = 0; i < COLS; i++) {
-                const int v = top[i] + (bottom[i] - top[i]) * r / BOARD_CELL;
-                here[i] = v < 8 ? 8 : v; /* room for the steps between rounding down */
+                const int v = top[i] * 16 + (bottom[i] - top[i]) * 16 * r / BOARD_CELL;
+                here[i] = v < 8 * 16 ? 8 * 16 : v; /* room for the steps between rounding down */
             }
             /* the dither, with the first tone's colour added in */
             const uint8_t *b = bayer + (y & 3) * 4;
-            const int d0 = b[0] * 16 + (SHOW_BG << 8), d1 = b[1] * 16 + (SHOW_BG << 8);
-            const int d2 = b[2] * 16 + (SHOW_BG << 8), d3 = b[3] * 16 + (SHOW_BG << 8);
+            const int d0 = (b[0] * 16 + (SHOW_BG << 8)) * 16, d1 = (b[1] * 16 + (SHOW_BG << 8)) * 16;
+            const int d2 = (b[2] * 16 + (SHOW_BG << 8)) * 16, d3 = (b[3] * 16 + (SHOW_BG << 8)) * 16;
             uint8_t *row = fb + y * FX_W;
             uint32_t *const words = (uint32_t *)row;
             const uint32_t *const id_words = (const uint32_t *)(canvas + y * FX_W);
-            for (int g = 0; g < FX_W / 4; g++) {
+            /* cell by cell, its step across worked out once */
+            enum { WORDS = BOARD_CELL / 4 }; /* a cell's words */
+            for (int g = 0, i = 0, dv = 0, v = 0; g < FX_W / 4; g++, v += 4 * dv) {
+                if (g % WORDS == 0) {
+                    dv = (here[i + 1] - here[i]) / BOARD_CELL;
+                    v = here[i++];
+                }
                 const uint32_t id = id_words[g];
                 if (!HAS_ZERO_BYTE(id & 0x7f7f7f7fu)) {
                     continue; /* all four under solids */
                 }
-                const int i = g >> 1, dv = (here[i + 1] - here[i]) >> 3, v = here[i] + ((g & 1) ? 4 * dv : 0);
-                const uint32_t w = (uint32_t)((v + d0) >> 8) | (uint32_t)((v + dv + d1) >> 8) << 8 |
-                                   (uint32_t)((v + 2 * dv + d2) >> 8) << 16 |
-                                   (uint32_t)((v + 3 * dv + d3) >> 8) << 24;
+                const uint32_t w = (uint32_t)((v + d0) >> 12) | (uint32_t)((v + dv + d1) >> 12) << 8 |
+                                   (uint32_t)((v + 2 * dv + d2) >> 12) << 16 |
+                                   (uint32_t)((v + 3 * dv + d3) >> 12) << 24;
                 if (!id) {
                     words[g] = w;
                 } else {

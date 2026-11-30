@@ -226,7 +226,7 @@ user's own computer: a cloud session can't see USB drives.
   It was a second 3D render up to build 420: ~30 ms one frame in four, and
   only noise at the size it shows. The backdrop is a dead channel
   (`board_floor`): a slow swirl in `BOARD_SWIRL_N` dithered tones, worked
-  out every 8 pixels with a quick sine and in straight lines between,
+  out every 16 pixels with a quick sine and in straight lines between,
   turning with the camera as if far off (`board_turn`). It is drawn after the
   solids, only where none is, four pixels a word, then the desk shadows on
   it. Static and slipping bands (build 412) looked like a faulty screen;

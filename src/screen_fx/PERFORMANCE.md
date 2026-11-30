@@ -330,6 +330,13 @@ async SPI.
   per face and per row was most of KEY, not the pixels.
 - **The backdrop in perspective every 8 px**, straight lines between, and
   four pixels to a word.
+- **Board's backdrop every 16 px, not 8** (after 508): idle wide shot
+  (emulator, 120 frames from 60) Waterfowl 25.6 to 24.7 ms, Urchin 27.7 to
+  26.9. FLR is the swirl (~3.2 ms now, ~4.1 before) and the desk shadows
+  (~1.6): timed apart with a `stage()` after `board_floor`. The swirl lost
+  a few of its thinnest bright ridges. The steps across a cell are kept in
+  16ths, and worked out once a cell, not once a word (no change on its
+  own). What is left is per pixel, ~12 cycles each.
 - **The dongle's screen as a flat map** (`board_thumb`), not a second 3D
   render. It is drawn at half or quarter size while small on the picture
   (`board_thumb_level`), which is steadier and cheaper (SCR 2 to 1).
@@ -388,8 +395,9 @@ Speed, wide shot (drawing-bound; aim for DRAW ~33 ms):
    (see Didn't help: the spare memory). What is left is each face's
    set-up and each row's spans (`show_span`'s rounding, the crossings'
    insertion sort); profile the wide shot by lines before trying.
-3. **FLR (8-9)**: a cheaper backdrop, such as tones worked out once per row
-   or sparse points. This changes the look, so ask first.
+3. **FLR (8-9 at 454, about 1.3 less after 508)**: the swirl is now per
+   pixel (~12 cycles); the desk shadows are ~1.6 ms in the emulator.
+   Anything cheaper changes the look, so ask first.
 4. **EDG (4 wide, 6-14 close)**: a wider fast path (groups inside one solid
    in two tones go per pixel now), and the streaks a word at a time.
 
