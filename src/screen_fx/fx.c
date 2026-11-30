@@ -3823,8 +3823,10 @@ static inline uint8_t photo_darker(uint8_t color, unsigned by) {
 }
 
 /* Graded, in place of show_ink's lines: a solid's pixels next to one drawn
- * before it (or the backdrop) a little darker, as its edge half covering
- * what is behind and the gap's shadow between keys. And where a solid's
+ * after it (in front) darker, the gap's shadow round each key, and next to
+ * the backdrop a little darker. A solid's own edge against one behind is
+ * left clean: darkened (to build 478) it ringed each small key in the
+ * case's grey and the wide shots read blurry. And where a solid's
  * faces meet (its tone jumps PHOTO_CREASE or more from a neighbour's in
  * the same solid), the lighter side a stop lighter: the lamp catching the
  * rounded edge, as on a keycap's top. Compared on the tones as drawn, in
@@ -3871,12 +3873,18 @@ static void photo_edges(uint8_t *fb) {
                 if (!id) {
                     continue;
                 }
-                /* against the backdrop a stop and a half darker, against a solid behind a stop */
+                /* next to a solid in front, two stops darker (the gap's
+                 * shadow, round each key); against the backdrop a stop */
                 const uint8_t l = k > 0 ? c[k - 1] : id, r = k < FX_W - 1 ? c[k + 1] : id;
-                const uint8_t behind = l < r ? l : r, ud = c[k + up] < c[k + down] ? c[k + up] : c[k + down];
-                const uint8_t low = behind < ud ? behind : ud;
-                if (low < id) {
-                    f[k] = photo_darker(was, low ? PHOTO_STEPS : PHOTO_STEPS * 3 / 2);
+                const uint8_t cu = c[k + up], cd = c[k + down];
+                const uint8_t lo_lr = l < r ? l : r, lo_ud = cu < cd ? cu : cd;
+                const uint8_t hi_lr = l > r ? l : r, hi_ud = cu > cd ? cu : cd;
+                if ((hi_lr > hi_ud ? hi_lr : hi_ud) > id) {
+                    f[k] = photo_darker(was, PHOTO_STEPS * 2);
+                    continue;
+                }
+                if (!(lo_lr < lo_ud ? lo_lr : lo_ud)) {
+                    f[k] = photo_darker(was, PHOTO_STEPS);
                     continue;
                 }
                 const unsigned t = (unsigned)(was - SHOW_PHOTO);
