@@ -679,6 +679,8 @@ static struct {
     uint8_t wpm_log[FX_HISTORY];
     int8_t conn_log[3][FX_CONN_HISTORY];
     uint16_t conn_seconds; /* into the newest slot */
+    int16_t conn_sum[3];   /* its signal readings so far, for their average */
+    uint8_t conn_n[3];
     uint16_t mv_log[3][FX_MV_HISTORY];
     uint16_t mv_seconds; /* into the newest slot */
 } readings; /* under debug_lock */
@@ -744,6 +746,8 @@ static void readings_cb(struct k_work *work) {
             for (int i = 0; i < 3; i++) {
                 memmove(readings.conn_log[i], readings.conn_log[i] + 1, FX_CONN_HISTORY - 1);
                 readings.conn_log[i][FX_CONN_HISTORY - 1] = 0;
+                readings.conn_sum[i] = 0;
+                readings.conn_n[i] = 0;
             }
         }
         for (int i = 0; i < 3; i++) {
@@ -753,7 +757,16 @@ static void readings_cb(struct k_work *work) {
                                : link[i].rssi_known   ? (int8_t)CLAMP(link[i].rssi, -127, -2)
                                                       : 0;
             int8_t *slot = &readings.conn_log[i][FX_CONN_HISTORY - 1];
-            *slot = fx_conn_worse(*slot, now);
+            if (now <= -2 && now != FX_SIGNAL_DOWN && *slot != FX_SIGNAL_DOWN) {
+                /* a signal: the slot's average of them, the same readings
+                 * the number shows, so the strip agrees with it rather
+                 * than catching the one weak second in a minute */
+                readings.conn_sum[i] += now;
+                readings.conn_n[i]++;
+                *slot = (int8_t)((readings.conn_sum[i] - readings.conn_n[i] / 2) / readings.conn_n[i]);
+            } else {
+                *slot = fx_conn_worse(*slot, now);
+            }
         }
         /* and the volts, the latest known in each slot, idle or not */
         if (++readings.mv_seconds > FX_MV_SLOT_S) {
