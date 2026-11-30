@@ -4482,7 +4482,14 @@ static void showroom_frame(uint8_t *fb, const struct fx_input *in) {
         bar = (int)(SHOW_BAR * show_ease((show_intro - 0.15f) / 0.4f) + 0.5f);
         show_time = 0;
     } else {
+        const float was = show_time;
         show_time += in->step * (1 + in->energy * 0.6f);
+        if (show_out_now) {
+            /* on the way out the shot carries on but never cuts to the
+             * next: the camera leaves from wherever it is */
+            const float end = (floorf(was / SHOW_SHOT) + 1) * SHOW_SHOT - 0.01f;
+            show_time = show_time < end ? show_time : end > was ? end : was;
+        }
         shot = (int)(show_time / SHOW_SHOT) % SHOW_SHOTS;
         u = fmodf(show_time, SHOW_SHOT) / SHOW_SHOT;
         shot_camera(shot, 0.5f * u + 0.5f * show_ease(u), target, view);
