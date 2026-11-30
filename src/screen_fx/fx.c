@@ -2588,12 +2588,19 @@ static void part_point(float *out, const struct fx_part *p, float u, float v, fl
     show_point(out, p->x + u * c - v * s, p->y + u * s + v * c, z, p->kind & FX_PART_RIGHT ? -1 : 1);
 }
 
-enum { FILL_SOLID, FILL_GLINT, FILL_FLOOR_SHADOW, FILL_TOP_SHADOW, FILL_PICTURE, FILL_GRADED };
+enum { FILL_SOLID, FILL_GLINT, FILL_FLOOR_SHADOW, FILL_TOP_SHADOW, FILL_PICTURE, FILL_GRADED, FILL_STATIC };
 
 /* Showroom's photographic shading: on, and the face being filled graded
  * across the picture, in 4096ths of a tone (photo_tone(x, y) = c + a x + b y),
  * from palette entry photo_base up to photo_top tones above it. */
 static bool show_photo;
+/* Showroom's dongle screen shows static: each pixel a random grey up to
+ * PHOTO_STATIC_SPREAD tones below static_level (tones up the grey run),
+ * which swells and sinks at random (static_step). static_id: its solid. */
+#define PHOTO_STATIC_SPREAD 12
+static float static_level, static_target, static_hold, static_stutter;
+static uint8_t static_id;
+static uint32_t static_seed = 0x9e3779b9u;
 static int32_t photo_a, photo_b, photo_c;
 static uint8_t photo_base, photo_top;
 /* a 4x4 Bayer pattern in 4096ths of a tone, for the dithering between tones:
@@ -2746,6 +2753,23 @@ __attribute__((always_inline)) static inline void show_span(uint8_t *fb, int y, 
         show_picture_row(row, x0, x1, y);
         memset(ids + x0, show_id, x1 - x0 + 1);
         break;
+    case FILL_STATIC: {
+        /* four random greys a word of noise: a byte each, spread over PHOTO_STATIC_SPREAD tones */
+        const int level = (int)static_level - (static_stutter > 0 ? 10 : 0);
+        uint32_t r = static_seed;
+        for (int x = x0; x <= x1; x++) {
+            if (((x - x0) & 3) == 0) {
+                r ^= r << 13;
+                r ^= r >> 17;
+                r ^= r << 5;
+            }
+            const int t = level - (int)(((r >> (((x - x0) & 3) * 8)) & 0xff) * PHOTO_STATIC_SPREAD >> 8);
+            row[x] = (uint8_t)(SHOW_PHOTO + clamp_int(t, 0, PHOTO_GREY_N - 1));
+        }
+        static_seed = r;
+        memset(ids + x0, show_id, x1 - x0 + 1);
+        break;
+    }
     case FILL_GLINT: {
         memset(row + x0, color, x1 - x0 + 1);
         memset(ids + x0, show_id, x1 - x0 + 1);
@@ -3519,7 +3543,11 @@ static void show_dongle(uint8_t *fb) {
         }
     }
     show_next();
-    if (show_live) {
+    if (show_photo) {
+        /* Showroom: static, lit from within */
+        static_id = show_id;
+        show_face(fb, (const float(*)[3])screen, 4, n, MAT_GLASS, FILL_STATIC);
+    } else if (show_live) {
         /* showing the last frame: the corners are top left, top right, bottom right, bottom left */
         for (int k = 0; k < 3; k++) {
             show_scr_o[k] = screen[0][k];
@@ -3873,7 +3901,7 @@ static void photo_edges(uint8_t *fb) {
                 const uint8_t right = k < FX_W - 1 ? f[k + 1] : was;
                 const uint8_t before_left = left;
                 left = was;
-                if (!id) {
+                if (!id || id == static_id) {
                     continue;
                 }
                 /* next to a solid in front, two stops darker (the gap's
@@ -4011,6 +4039,8 @@ static void showroom_start(uint16_t *palette) {
     show_halves = false;
     show_toned = false;
     show_photo = true;
+    static_level = static_target = 20;
+    static_hold = static_stutter = 0;
     show_close = true;
     show_stems = true;
     knobs_start();
@@ -4118,8 +4148,27 @@ static void show_heat_step(const struct fx_input *in) {
     }
 }
 
+/* The dongle's static: drifting towards a brightness picked at random every
+ * few seconds, slowly, so it swells and sinks like breathing; now and then
+ * it stutters dark for a moment (static_stutter, 30ths of a second left). */
+static void static_step(const struct fx_input *in) {
+    static_hold -= in->step;
+    if (static_hold <= 0) {
+        static_target = 18 + (float)(rnd() % 14);   /* tones up the grey run: grey to white */
+        static_hold = 45 + (float)(rnd() % 120);     /* 1.5 to 5.5 s */
+        if (rnd() % 4 == 0) {
+            static_stutter = 3 + (float)(rnd() % 5); /* a tenth to a quarter of a second dark */
+        }
+    }
+    static_level += (static_target - static_level) * clampf(in->step * 0.04f, 0, 1);
+    if (static_stutter > 0) {
+        static_stutter -= in->step;
+    }
+}
+
 static void showroom_frame(uint8_t *fb, const struct fx_input *in) {
     const bool intro = show_intro_now;
+    static_step(in);
     show_intro_now = false;
     show_heat_step(in);
 

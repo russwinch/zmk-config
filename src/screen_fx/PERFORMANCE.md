@@ -97,6 +97,12 @@ Waterfowl: 30.3, 26.5, 32.7 (before the speed-ups below).
   two stops darker (the gap's shadow, outside each key) and its own edge
   is left clean, but for a stop against the backdrop. No cost. Pressed
   keys no longer glow blue in Showroom (the user: out of place).
+- The dongle's screen shows static (`FILL_STATIC`, `static_step`): random
+  greys from the grey run under a level that drifts at random, with a
+  dark stutter now and then. 0.5 ms quicker than the lit glass it
+  replaced. The user wants it cheap for now; light from it on the board
+  (a point light in `photo_light`, a term per face corner) was left for
+  later.
 - On the dongle the screensaver is always Showroom for now
   (`FX_ODDS_ONLY`); put its odds back when its look is settled.
 
