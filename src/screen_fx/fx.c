@@ -2396,7 +2396,7 @@ write:;
 enum { BAND_DARK, BAND_MID, BAND_LIT, BAND_RIM, BAND_GLINT };
 /* MAT_HOT: 3 of them, glowing more; MAT_AWAY: on Board, a half not connected (half_look): dropped, asleep,
  * updating */
-enum { MAT_CASE, MAT_COVER, MAT_CAP, MAT_EXTRA, MAT_SCREEN, MAT_RUBBER, MAT_GLASS, MAT_DONGLE, MAT_METAL, MAT_HOT,
+enum { MAT_CASE, MAT_COVER, MAT_CAP, MAT_EXTRA, MAT_SCREEN, MAT_RUBBER, MAT_GLASS, MAT_DONGLE, MAT_METAL, MAT_DIAL, MAT_HOT,
        MAT_AWAY = MAT_HOT + 3, SHOW_MATS = MAT_AWAY + 3 };
 #define SHOW_INK (SHOW_MAT + SHOW_MATS * SHOW_BANDS)
 #define SHOW_PICTURE (SHOW_INK + 1) /* on the way in: what was showing, on the tiles it breaks into */
@@ -3225,10 +3225,13 @@ static int show_band(const float *n, const float *view) {
 static float photo_lamp[3], photo_lamp_r2;
 static float photo_off[MAT_HOT];
 static uint8_t photo_run[MAT_HOT]; /* each material's run's first entry (photo_palette) */
+_Static_assert(MAT_HOT <= sizeof(showroom_looks[0].mat) / sizeof(showroom_looks[0].mat[0]), "showroom_looks' materials");
+static struct { uint8_t squarings; float strength; } photo_shine[MAT_HOT]; /* photo_gloss, or the board's own */
+static bool photo_dark_dials; /* the board's dials are dark: their marks light */
 static const struct { uint8_t squarings; float strength; } photo_gloss[MAT_HOT] = {
     [MAT_CASE] = {5, 0.5f},   [MAT_COVER] = {6, 12.0f}, /* glass: its own light is dim (PHOTO_GLASS_ALBEDO) */  [MAT_CAP] = {3, 0.3f},   [MAT_EXTRA] = {4, 0.4f},
     [MAT_SCREEN] = {6, 0.9f}, [MAT_RUBBER] = {3, 0.1f}, [MAT_GLASS] = {6, 0.9f}, [MAT_DONGLE] = {5, 0.5f},
-    [MAT_METAL] = {5, 1.2f},
+    [MAT_METAL] = {5, 1.2f},  [MAT_DIAL] = {4, 0.5f},
 };
 
 /* log2, near enough (to ~0.005) and with no library call */
@@ -3263,7 +3266,7 @@ static float photo_light(const float *p, const float *n, int mat) {
     const float h[3] = {l[0] * to_l + v[0] * to_v, l[1] * to_l + v[1] * to_v, l[2] * to_l + v[2] * to_v};
     float shine = dot3(n, h) * quick_rsqrt(dot3(h, h) + 1e-9f);
     shine = shine > 0 ? shine : 0;
-    for (int i = photo_gloss[mat].squarings; i > 0; i--) {
+    for (int i = photo_shine[mat].squarings; i > 0; i--) {
         shine *= shine;
     }
     float lit = (nl > 0 ? PHOTO_KEY * nl * falloff : 0) + 0.05f + 0.05f * n[2] +
@@ -3271,7 +3274,7 @@ static float photo_light(const float *p, const float *n, int mat) {
     if (p[2] < SHOW_PCB) {
         lit *= 0.45f + 0.55f * p[2] * (1.0f / SHOW_PCB);
     }
-    lit += photo_gloss[mat].strength * shine * falloff * (nl > 0);
+    lit += photo_shine[mat].strength * shine * falloff * (nl > 0);
     return lit > 1e-4f ? lit : 1e-4f;
 }
 
@@ -3518,7 +3521,8 @@ static void show_dial(uint8_t *fb, const struct fx_part *p, float r, float z0, f
         const float u = mark_uv[i][0], v = mark_uv[i][1] * r;
         part_point(mark[i], p, u * c - v * sn, u * sn + v * c, z1);
     }
-    show_face(fb, (const float(*)[3])mark, 4, up, show_photo ? MAT_RUBBER : MAT_CASE, FILL_SOLID);
+    show_face(fb, (const float(*)[3])mark, 4, up, !show_photo ? MAT_CASE : photo_dark_dials ? MAT_CAP : MAT_RUBBER,
+              FILL_SOLID);
 }
 
 #define ROLLER_RIBS 8 /* ribs round the part of it that shows */
@@ -3667,10 +3671,9 @@ static void show_part(uint8_t *fb, const struct fx_input *in, const struct fx_pa
     case FX_PART_ROLLER: {
         /* glowing when turned (a turn comes as a press) or pressed, a little
          * down while pressed, turned as its encoder is */
-        /* silver rollers where the board's colours are known (the Waterfowl's) */
-        int mat = show_photo && shape == &fx_boards[FX_BOARD_WATERFOWL] && (p->kind & FX_PART_KIND) == FX_PART_ROLLER
-                      ? MAT_METAL
-                      : MAT_EXTRA;
+        /* in Showroom each its own material (the board's own colour, or as the keys) */
+        const bool dial = (p->kind & FX_PART_KIND) == FX_PART_DIAL;
+        int mat = !show_photo ? MAT_EXTRA : dial ? MAT_DIAL : MAT_METAL;
         show_key_state(in, key, &mat);
         mat = show_away(in, p, mat);
         const bool held = key >= 0 && key < 64 && (in->held >> key & 1);
@@ -4403,16 +4406,20 @@ static void shot_camera(int shot, float u, float *target, float *view) {
     view[2] = k[5] * half;
 }
 
-/* Whether Showroom has the Waterfowl's own colours (showroom_waterfowl). */
-static bool photo_waterfowl(void) { return shape == &fx_boards[FX_BOARD_WATERFOWL]; }
+/* The board's own colour for material `mat` in Showroom (showroom_looks), or NULL. */
+static const struct color *photo_own(int mat) {
+    const struct color *c = &showroom_looks[shape - fx_boards].mat[mat];
+    return c->r || c->g || c->b ? c : NULL;
+}
 
-/* A material's colour as light, 0..1 a channel (sRGB taken as gamma 2). */
+/* A material's colour as light, 0..1 a channel (sRGB taken as gamma 2): the
+ * board's own, else the usual; the extra keys, and rollers and dials
+ * without their own, as the keycaps. */
 static void photo_linear(int mat, float *out) {
-    struct color c = showroom_materials[mat][BAND_LIT];
-    if (photo_waterfowl() && mat < (int)(sizeof(showroom_waterfowl) / sizeof(showroom_waterfowl[0]))) {
-        const struct color own = showroom_waterfowl[mat];
-        c = own.r || own.g || own.b ? own : c;
+    if (!photo_own(mat) && (mat == MAT_EXTRA || mat == MAT_METAL || mat == MAT_DIAL)) {
+        mat = MAT_CAP;
     }
+    const struct color c = photo_own(mat) ? *photo_own(mat) : showroom_materials[mat][BAND_LIT];
     out[0] = (c.r / 255.0f) * (c.r / 255.0f);
     out[1] = (c.g / 255.0f) * (c.g / 255.0f);
     out[2] = (c.b / 255.0f) * (c.b / 255.0f);
@@ -4421,15 +4428,15 @@ static void photo_linear(int mat, float *out) {
 /* The graded runs: tone k of a run is its colour in light lowest *
  * 2^(k / PHOTO_STEPS), exposed as film is (rolling off into white); and each
  * material's run (photo_run) and place on it (photo_off). The keycaps' run
- * is their colour; the body's is the case's on a board with its own colours
- * (the Waterfowl's white), else the keycaps' too, the others darker greys
- * on it. The extra keys, dials and rollers are the keycaps' colour, as
- * they are (amber, as the README's pictures mark them, was out of place). */
+ * is their colour; the body's is the case's hue, as light as the keycaps
+ * (so a dark case still has its highlights), the others greys on it. The
+ * extra keys are the keycaps' colour, and rollers and dials too unless the
+ * board has their own (amber, as the README's pictures mark them, was out
+ * of place). */
 static void photo_palette(uint16_t *palette) {
-    const bool own = photo_waterfowl();
     const struct { int at, n, mat; float top; } runs[] = {
         {SHOW_PHOTO, PHOTO_GREY_N, MAT_CAP, 2.2f},
-        {PHOTO_BODY, PHOTO_GREY_N, own ? MAT_CASE : MAT_CAP, 2.2f},
+        {PHOTO_BODY, PHOTO_GREY_N, MAT_CASE, 2.2f},
         {PHOTO_SCREEN, PHOTO_HUE_N, MAT_SCREEN, 2.0f},
     };
     float lowest[3], run_y[3];
@@ -4437,6 +4444,12 @@ static void photo_palette(uint16_t *palette) {
         float hue[3];
         photo_linear(runs[r].mat, hue);
         run_y[r] = 0.2f * hue[0] + 0.7f * hue[1] + 0.1f * hue[2];
+        if (r == 1) {
+            for (int i = 0; i < 3; i++) {
+                hue[i] *= run_y[0] / (run_y[1] + 1e-6f);
+            }
+            run_y[1] = run_y[0];
+        }
         lowest[r] = runs[r].top / exp2f((runs[r].n - 1) / (float)PHOTO_STEPS);
         for (int k = 0; k < runs[r].n; k++) {
             const float light = lowest[r] * exp2f(k / (float)PHOTO_STEPS);
@@ -4448,9 +4461,19 @@ static void photo_palette(uint16_t *palette) {
         }
     }
     for (int m = 0; m < MAT_HOT; m++) {
-        const int r = m == MAT_CAP || m == MAT_EXTRA ? 0 : m == MAT_SCREEN ? 2 : 1;
+        const bool as_keys = m == MAT_CAP || m == MAT_EXTRA || ((m == MAT_METAL || m == MAT_DIAL) && !photo_own(m));
+        const int r = as_keys ? 0 : m == MAT_SCREEN ? 2 : 1;
         float c[3];
-        photo_linear(m == MAT_EXTRA ? MAT_CAP : m, c);
+        photo_linear(m, c);
+        if (m == MAT_DIAL) {
+            photo_dark_dials = 0.2f * c[0] + 0.7f * c[1] + 0.1f * c[2] < 0.1f;
+        }
+        photo_shine[m].squarings = photo_gloss[m].squarings;
+        photo_shine[m].strength = photo_gloss[m].strength;
+        if (m == MAT_CASE && showroom_looks[shape - fx_boards].case_shine > 0) {
+            photo_shine[m].squarings = showroom_looks[shape - fx_boards].case_squarings;
+            photo_shine[m].strength = showroom_looks[shape - fx_boards].case_shine;
+        }
         /* on its own hue's run, the run's colour; on a shared one, its own lightness on it */
         const float albedo = r == 2 ? 1 : (0.2f * c[0] + 0.7f * c[1] + 0.1f * c[2]) / run_y[r];
         photo_run[m] = (uint8_t)runs[r].at;
@@ -4838,7 +4861,8 @@ static void board_colors(uint16_t *palette) {
         light ? mix(base, t->dim, 70) : mix(t->dim, t->label, 90),
         light ? mix(base, t->label, 30) : t->text, t->warn,
         mix(base, t->label, 90),               mix(base, t->dim, 90),
-        mix(base, t->label, 70),               light ? mix(base, t->dim, 90) : mix(t->dim, t->label, 140)};
+        mix(base, t->label, 70),               light ? mix(base, t->dim, 90) : mix(t->dim, t->label, 140),
+        t->warn,                               t->warn}; /* rollers and dials: Showroom's only */
     const struct color away[3] = {t->bad, t->label, t->good};
     for (int m = 0; m < SHOW_MATS; m++) {
         const bool hot = m >= MAT_HOT && m < MAT_AWAY, gone = m >= MAT_AWAY;

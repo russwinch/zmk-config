@@ -179,10 +179,10 @@ user's own computer: a cloud session can't see USB drives.
 - Showroom builds the board in 3D from `boards.h` and draws it back to
   front with no depth buffer (the canvas holds which solid each pixel is,
   for the outlines); its way in finds the old picture on each falling tile
-  ray by ray (`collapse_row`). Its colours follow `tools/boards.py`'s, but
-  not its amber (boards.h's `FX_PART_EXTRA`): those parts are the keycaps'
-  colour; and the Waterfowl has its own (`showroom_waterfowl` in colors.h: on the photo look's
-  keycap and body runs, `photo_run`). The controllers' covers are clear
+  ray by ray (`collapse_row`). Its colours are each board's own
+  (`showroom_looks` in colors.h, by material, over `showroom_materials`),
+  not `tools/boards.py`'s: no amber for boards.h's `FX_PART_EXTRA`. The
+  photo look has a keycaps' run and a body's (`photo_run`). The controllers' covers are clear
   glass (`FILL_GLASS`), with the controller and screen drawn under them
   first (`show_under_glass`).
   Its look is photographic (`show_photo`, Showroom only): a lamp up front

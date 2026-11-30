@@ -206,15 +206,24 @@ static const struct color showroom_materials[][5] = {
     {{12, 14, 17}, {24, 27, 31}, {36, 40, 46}, {70, 90, 120}, {130, 150, 180}},       /* screen edges: #1d2126 */
     {{20, 19, 23}, {40, 38, 44}, {64, 61, 70}, {110, 140, 190}, {180, 188, 205}},      /* the dongle, and the tiles' backs */
     {{118, 76, 22}, {190, 130, 44}, {232, 170, 70}, {255, 214, 150}, {255, 245, 222}}, /* rollers: as the extra keys */
+    {{118, 76, 22}, {190, 130, 44}, {232, 170, 70}, {255, 214, 150}, {255, 245, 222}}, /* dials: as the extra keys */
 };
 /* Showroom's photographic look (show_photo) takes each material's lit
- * colour above, but on a board whose own colours are known, these instead
- * (the Waterfowl here: a white case, cream keys and dials, silver rollers).
- * {0} keeps the one above. */
-static const struct color showroom_waterfowl[] = {
-    [0] = {236, 236, 232}, /* the case */
-    [2] = {226, 214, 184}, /* keycaps, and the extra keys and dials as they */
-    [8] = {200, 204, 210}, /* rollers */
+ * colour above, but each board's own where it has one here, by material:
+ * 0 the case, 2 keycaps (and the extra keys), 8 rollers, 9 dials; {0}
+ * keeps the one above, and rollers and dials without one are as the keys.
+ * `case_shine`: the case's highlight, if not the usual (squarings of the
+ * cosine, strength; see photo_gloss in fx.c). */
+static const struct {
+    struct color mat[10];
+    uint8_t case_squarings;
+    float case_shine;
+} showroom_looks[FX_BOARDS] = {
+    [FX_BOARD_WATERFOWL] = {{[0] = {236, 236, 232}, [2] = {226, 214, 184}, [8] = {200, 204, 210}}},
+    /* silver aluminium, dark grey dials */
+    [FX_BOARD_CORNE] = {{[0] = {196, 200, 206}, [2] = {238, 238, 234}, [9] = {74, 76, 80}}, 4, 1.4f},
+    [FX_BOARD_URCHIN] = {{[0] = {60, 62, 66}, [2] = {238, 238, 234}}},
+    [FX_BOARD_FORAGER] = {{[0] = {60, 62, 66}, [2] = {238, 238, 234}}},
 };
 static const struct color showroom_glow = {110, 230, 255};
 static const struct color showroom_ink = {2, 3, 6};
