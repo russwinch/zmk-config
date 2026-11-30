@@ -151,6 +151,11 @@ user's own computer: a cloud session can't see USB drives.
   frame takes about 35 ms over SPI at 32 MHz (`config/prospector_adapter.overlay`;
   the nRF52840 only has 8, 16 or 32). `CONFIG_DONGLE_SCREEN_FX_FRAME_RATE` (off normally) shows
   the frame rate and each frame's draw and send ms over the animations.
+- The screensaver's transitions are worked out on the sending thread from a
+  copy of the frame (`fx_transition_keep`) kept in LVGL's second drawing
+  buffer (`keep`), while the next frame is drawn; their row functions in
+  `fx.c` read only `tr` and its `kept` copy, never the animation's live
+  state (that is being drawn meanwhile). See PERFORMANCE.md.
 - Crashes: the reason and program counter survive the restart in a register
   and the first KB of RAM (`config/prospector_adapter.overlay` keeps it out of
   Zephyr's). Each release has the dongles'

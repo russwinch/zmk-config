@@ -5720,6 +5720,29 @@ static void infect_row(const struct fx_transition *tr, int y, uint16_t *out) {
     }
 }
 
+/* fx_transition_keep's copy */
+struct transition_kept {
+    uint8_t fb[PIXELS];
+    uint8_t ids[PIXELS]; /* the way into Showroom: the canvas, and the tiles */
+    struct wall_tile wall, tiles[TILES];
+    uint8_t wall_id, loose_from_id, n_loose;
+    float warp_cx, warp_cy; /* the way into Warp */
+};
+
+/* The way into Showroom's solids and tiles: kept, or the animation's own. */
+static const uint8_t *kept_ids(const void *kept) {
+    return kept ? ((const struct transition_kept *)kept)->ids : canvas;
+}
+
+static const struct wall_tile *kept_tile(const void *kept, uint8_t id) {
+    const struct transition_kept *k = kept;
+    const int slot = id - (k ? k->loose_from_id : loose_from_id);
+    if (id == (k ? k->wall_id : wall_id)) {
+        return k ? &k->wall : &wall_now;
+    }
+    return slot >= 0 && slot < (k ? k->n_loose : n_loose) ? (k ? &k->tiles[slot] : &loose[slot]) : NULL;
+}
+
 /*
  * Into Showroom. The animation draws the wall of tiles (show_wall) in
  * SHOW_PICTURE: on what is left of the wall, and on each loose tile, the
@@ -5727,12 +5750,11 @@ static void infect_row(const struct fx_transition *tr, int y, uint16_t *out) {
  * lit (the wall isn't).
  */
 static void collapse_row(const struct fx_transition *tr, int y, uint16_t *out) {
-    const uint8_t *fb = &tr->fb[y * FX_W], *ids = &canvas[y * FX_W];
+    const uint8_t *fb = &tr->fb[y * FX_W], *ids = &kept_ids(tr->kept)[y * FX_W];
     const uint16_t *const palette = tr->palette;
     for (int x = 0; x < FX_W;) {
         const uint8_t id = ids[x];
-        const int slot = id - loose_from_id;
-        const struct wall_tile *t = id == wall_id ? &wall_now : slot >= 0 && slot < n_loose ? &loose[slot] : NULL;
+        const struct wall_tile *t = kept_tile(tr->kept, id);
         if (fb[x] != SHOW_PICTURE || t == NULL) {
             out[x] = palette[fb[x]];
             x++;
@@ -5798,7 +5820,9 @@ static void hyperspace_row(const struct fx_transition *tr, int y, uint16_t *out)
     const float t = tr->t, zoom = 8.5f * t * t * sqrtf(t), hole = 60 * t * t * t, hole2 = hole * hole;
     const unsigned dim = (unsigned)(32 * (1 - 0.5f * t) + 0.5f);
     const uint8_t *fb = &tr->fb[y * FX_W];
-    const float cx = warp_cx, cy = warp_cy, dy = y - cy, step = TWO_PI / 140;
+    const struct transition_kept *const kept = tr->kept;
+    const float cx = kept ? kept->warp_cx : warp_cx, cy = kept ? kept->warp_cy : warp_cy, dy = y - cy,
+                step = TWO_PI / 140;
     /* Each of 140 directions from the vanishing point is blown up at its own
      * rate. Along the row the direction only turns one way, so rather than
      * an arctan a pixel, the row is walked from one direction's edge to the
@@ -5992,6 +6016,25 @@ static void static_row(const struct fx_transition *tr, int y, uint16_t *out) {
         const int from = x + shift * (256 - through) / 256;
         out[x] = between(rgb(grey, grey, grey), tr->palette[pixel_at(tr->fb, from, y)], through);
     }
+}
+
+size_t fx_transition_keep_bytes(void) { return sizeof(struct transition_kept); }
+
+void fx_transition_keep(struct fx_transition *tr, void *keep) {
+    struct transition_kept *k = keep;
+    fx_copy(k->fb, tr->fb, PIXELS);
+    tr->fb = k->fb;
+    if (tr->kind == FX_TR_COLLAPSE) {
+        fx_copy(k->ids, canvas, PIXELS);
+        k->wall = wall_now;
+        memcpy(k->tiles, loose, n_loose * sizeof(k->tiles[0]));
+        k->wall_id = wall_id;
+        k->loose_from_id = loose_from_id;
+        k->n_loose = n_loose;
+    }
+    k->warp_cx = warp_cx;
+    k->warp_cy = warp_cy;
+    tr->kept = k;
 }
 
 void fx_transition_row(const struct fx_transition *tr, int y, uint16_t *out) {
