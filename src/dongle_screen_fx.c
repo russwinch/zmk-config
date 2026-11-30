@@ -70,8 +70,12 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/settings/settings.h>
 #include <lvgl.h>
-/* the display's second drawing buffer (see borrow_memory) */
-#if __has_include(<src/display/lv_display_private.h>)
+/* the display's second drawing buffer (see borrow_memory): Zephyr puts
+ * LVGL's src/ on the include path */
+#if __has_include(<display/lv_display_private.h>)
+#include <display/lv_display_private.h>
+#define HAS_SECOND_BUFFER
+#elif __has_include(<src/display/lv_display_private.h>)
 #include <src/display/lv_display_private.h>
 #define HAS_SECOND_BUFFER
 #endif
