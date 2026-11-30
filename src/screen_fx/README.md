@@ -86,7 +86,7 @@ Laid out like a racing car's steering wheel display.
 | Part | Shows |
 | --- | --- |
 | signals along the top | each link's dBm (`--` in red when down, a half's `SLEEP` in grey or `UPDATE` in green when it said why); in the middle the waves and the profile number (coloured as on Typist) and the computer's dBm, or over USB `USB` (green when ready, amber when the computer sleeps); after you switch profile, the new one flashes there for 3 s |
-| connection strips | under each Bluetooth link (none for the computer over USB), its last 40 minutes, a minute a step: a dim line while all was well, and only trouble in colour, taller the worse: a short amber line for a weak signal, a taller red one for a red signal, a full-height red one where the link was down; a gap where the keyboard was idle (the halves may have been asleep) or a half was asleep or updating |
+| connection strips | under each Bluetooth link (none for the computer over USB), its last 40 minutes, a minute a step, each the minute's average signal in the same colours as the number: a dim line while all was well, and only trouble in colour, taller the worse: a short amber line for a weak signal, a taller red one for a red signal, a full-height red one where the link was down; a gap where the keyboard was idle (the halves may have been asleep) or a half was asleep or updating |
 | the keys | as they are on the board, lit as on Typist |
 | between the halves | only if something has gone wrong, one a line, worst at the top: `HANG` or `CRSH` (the dongle restarted), `CH` charging state failed, `UE` USB reports not taken, `DR` the computer's link dropped, the dongle's temperature from 60 °C |
 | over each battery | `DR` and how often that half's link has dropped, if it has |
@@ -111,7 +111,7 @@ speed is on Typist, the battery levels on Typist and Status.
 | Row | Shows |
 | --- | --- |
 | `dBm` | signal: green above -85 (all is well), amber to -90 (packets start going missing: move the dongle closer), red below (the link is about to drop). `E` and a code when the radio wouldn't say; `USB` while typing over it; a half's `SLEEP` or `UPDATE` while it is away |
-| chart under `dBm` | the signal's last 30 minutes, a column a minute (the weakest in it): weak minutes solid amber or red, a full red column where the link was down, full over USB, nothing while idle |
+| chart under `dBm` | the signal's last 30 minutes, a column a minute (its average, coloured as the number would be): weak minutes solid amber or red, a full red column where the link was down, full over USB, nothing while idle |
 | `DROPS` | times the link was lost since the dongle started (not a half going to sleep or being updated), then why the last: `08` went silent, `13` the other end closed it, `16` the dongle did, `3E` never got going |
 | `%` | the battery's level: amber at 15 or under, red at 10; the dongle's estimate while charging (ZMK's reads high), a bolt while on USB power |
 | `V` | the battery's volts, to the millivolt (dim while charging: the charger's); the dongle's own 3.3 V supply |

@@ -930,8 +930,22 @@ static int put_right(uint8_t *fb, int right, int y, const char *s, uint8_t color
 #define SIGNAL_GOOD_DBM -85 /* above it: green */
 #define SIGNAL_WARN_DBM -90 /* above it: amber; red at and below */
 
+/* Where a signal stands: the one place the bands are decided, for the
+ * number, the Debug chart and the Status strip alike, so they agree. */
+enum signal_band { SIGNAL_GOOD, SIGNAL_WEAK, SIGNAL_LOW };
+static enum signal_band signal_band(int dbm) {
+    return dbm > SIGNAL_GOOD_DBM ? SIGNAL_GOOD : dbm > SIGNAL_WARN_DBM ? SIGNAL_WEAK : SIGNAL_LOW;
+}
+
+/* Amber or red for a weak or low signal; `good` for a good one. */
+static uint8_t signal_band_color(int dbm, uint8_t good) {
+    static const uint8_t colors[] = {[SIGNAL_WEAK] = DBG_WARN, [SIGNAL_LOW] = DBG_BAD};
+    const enum signal_band band = signal_band(dbm);
+    return band == SIGNAL_GOOD ? good : colors[band];
+}
+
 static uint8_t signal_color(const struct fx_link *link) {
-    return link->rssi > SIGNAL_GOOD_DBM ? DBG_GOOD : link->rssi > SIGNAL_WARN_DBM ? DBG_WARN : DBG_BAD;
+    return signal_band_color(link->rssi, DBG_GOOD);
 }
 
 /* Signal strength as four bars, 7 wide and 7 high: a bar every 10 dB from -90. */
@@ -1142,20 +1156,20 @@ static void chart(uint8_t *fb, int x, int y, const uint8_t *high, const uint8_t 
 }
 
 /* A link's last DBG_CHART_W minutes of signal (`log`, fx_debug's conn_log,
- * a minute a slot): the weakest of each, -95 dBm a column one up and -40
+ * a minute a slot): the average of each, coloured as the number is, -95 dBm a column one up and -40
  * the full height, white, amber or red; down, red at the top; over USB, green at
  * the top; idle, nothing. */
 static void signal_chart(uint8_t *fb, int x, int y, const int8_t *log) {
     uint8_t high[DBG_CHART_W], color[DBG_CHART_W];
     for (int i = 0; i < DBG_CHART_W; i++) {
-        const int8_t worst = log[FX_CONN_HISTORY - DBG_CHART_W + i];
-        if (worst == FX_SIGNAL_DOWN || worst == FX_CONN_USB) {
+        const int8_t slot = log[FX_CONN_HISTORY - DBG_CHART_W + i];
+        if (slot == FX_SIGNAL_DOWN || slot == FX_CONN_USB) {
             high[i] = DBG_CHART_H;
-            color[i] = worst == FX_CONN_USB ? DBG_TEXT : DBG_BAD;
-        } else if (worst < 0) {
-            const int h = 1 + (worst + 95) * (DBG_CHART_H - 1) / 55;
+            color[i] = slot == FX_CONN_USB ? DBG_TEXT : DBG_BAD;
+        } else if (slot < 0) {
+            const int h = 1 + (slot + 95) * (DBG_CHART_H - 1) / 55;
             high[i] = (uint8_t)(h < 1 ? 1 : h > DBG_CHART_H ? DBG_CHART_H : h);
-            color[i] = worst > SIGNAL_GOOD_DBM ? DBG_TEXT : worst > SIGNAL_WARN_DBM ? DBG_WARN : DBG_BAD;
+            color[i] = signal_band_color(slot, DBG_TEXT);
         } else {
             high[i] = 0;
             color[i] = DBG_DIM;
@@ -2022,7 +2036,8 @@ static void keys_frame(uint8_t *fb, const struct fx_input *in) {
  *   each link's latest dBm, the halves' over their batteries and the
  *   computer's between after the profile in use, its waves and number
  *   (over USB, USB in its place, and no strip); under each a strip of
- *   its last FX_CONN_HISTORY slots of FX_CONN_SLOT_S seconds: a dim line
+ *   its last FX_CONN_HISTORY slots of FX_CONN_SLOT_S seconds, each the
+ *   slot's average signal, banded as the number is: a dim line
  *   while all was well, with nothing else coloured so one bad slot stands
  *   out: a short amber line for a weak signal, a taller red one for a red
  *   signal, a full-height red one where the link was down; a gap where the
@@ -2208,13 +2223,16 @@ static void status_frame(uint8_t *fb, const struct fx_input *in) {
             if (v == 0 || v == FX_CONN_IDLE) {
                 continue; /* nothing known, or idle: a gap */
             }
-            if (v == FX_CONN_USB || (v != FX_SIGNAL_DOWN && v > SIGNAL_GOOD_DBM)) {
+            if (v == FX_CONN_USB || (v != FX_SIGNAL_DOWN && signal_band(v) == SIGNAL_GOOD)) {
                 plot(fb, x + px, foot, DBG_DIM);
                 continue;
             }
-            /* trouble stands up from the line, taller the worse it was */
-            const int high = v == FX_SIGNAL_DOWN ? STATUS_CONN_H : v > SIGNAL_WARN_DBM ? STATUS_CONN_WEAK : STATUS_CONN_LOW;
-            line(fb, x + px, foot - high + 1, x + px, foot, v > SIGNAL_WARN_DBM ? DBG_WARN : DBG_BAD);
+            /* trouble stands up from the line, taller the worse it was,
+             * in the colour the number had */
+            const int high = v == FX_SIGNAL_DOWN               ? STATUS_CONN_H
+                             : signal_band(v) == SIGNAL_WEAK ? STATUS_CONN_WEAK
+                                                              : STATUS_CONN_LOW;
+            line(fb, x + px, foot - high + 1, x + px, foot, v == FX_SIGNAL_DOWN ? DBG_BAD : signal_band_color(v, DBG_BAD));
         }
     }
 

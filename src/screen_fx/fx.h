@@ -249,9 +249,10 @@ struct fx_debug {
      * computer's while typing over USB), FX_SIGNAL_DOWN down */
     int8_t signal_log[3][FX_HISTORY];
     uint8_t wpm_log[FX_HISTORY]; /* and the typing speed, 255 at most */
-    /* each link's connection over a longer time: the worst of each
-     * FX_CONN_SLOT_S seconds, the newest last and still filling; as
-     * signal_log, or FX_CONN_IDLE, or for the computer FX_CONN_USB over USB
+    /* each link's connection over a longer time: each FX_CONN_SLOT_S
+     * seconds, the newest last and still filling: FX_SIGNAL_DOWN if the
+     * link was down in it, else the average signal (as the number shows it,
+     * so their colours agree), or FX_CONN_IDLE, or for the computer FX_CONN_USB over USB
      * (FX_SIGNAL_DOWN when USB isn't ready, idle when the computer sleeps) */
     int8_t conn_log[3][FX_CONN_HISTORY];
     /* the halves' battery and the dongle's supply over a longer time: the
