@@ -509,8 +509,8 @@ void fx_frame(int fx, uint8_t *fb, const struct fx_input *in);
  * distorts the picture that was showing into it. The way out is the same
  * for all, an old television switched to another channel: a moment after
  * the first key the screensaver's picture loses its sync and breaks up
- * into snow (FX_TR_DETUNE), then the screen that was showing rolls down
- * over its last picture and catches (FX_TR_TUNE).
+ * under static (FX_TR_DETUNE), then the screen that was showing rolls down
+ * over its last picture, past the lock and back (FX_TR_TUNE).
  *
  * Only one animation runs at a time. The other picture is a still: the last
  * frame of the animation that stopped (`old`, palette indexes) and the
@@ -519,7 +519,7 @@ void fx_frame(int fx, uint8_t *fb, const struct fx_input *in);
 #define FX_SAVER_IN_MS 18000         /* the way in */
 #define FX_SAVER_OUT_MS 700         /* from the first key: the screensaver, breaking up... */
 #define FX_SAVER_DETUNE_FROM_MS 300 /* ...from here on */
-#define FX_SAVER_TUNE_MS 1100       /* then the screen coming back */
+#define FX_SAVER_TUNE_MS 750        /* then the screen coming back */
 
 enum {
     FX_TR_NONE,

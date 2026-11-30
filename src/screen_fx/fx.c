@@ -6118,9 +6118,10 @@ static void hyperspace_row(const struct fx_transition *tr, int y, uint16_t *out)
 
 /*
  * The way out is an old television switched to another channel: quick and
- * a bit violent. The picture loses its sync and breaks up, a flash of snow,
+ * a bit violent. The picture loses its sync and breaks up under static,
  * then the two pictures roll past each other with the black bar between
- * them until the new one catches, coming in grey and taking its colour a
+ * them, the new one overshooting the lock and snapping back, coming in
+ * grey and taking its colour a
  * moment later, as a set's colour did. Everything that moves is timed by
  * the clock, not the frame count, so it goes at the same pace however
  * quickly frames come; only the snow is new each frame, as a tube's was
@@ -6207,35 +6208,45 @@ static void detune_row(const struct fx_transition *tr, int y, uint16_t *out) {
         palette_row(tr->fb, tr->palette, at, source);
     }
     analog_row(source, y, torn(at, secs, e), e > 0.3f, (int)(3 * e), (unsigned)(32 * (1 - e)),
-               (unsigned)clamp_int((int)(32 * e * e), 0, 32), tr->frame, out);
+               (unsigned)(6 + 10 * e), tr->frame, out);
 }
 
 /*
- * The way out, last part: a flash of snow, then the screen that was showing
- * rolls down over the screensaver's last picture, the bar between them,
- * still torn; it catches with a little bounce, the tearing settles, and its
- * colour comes in last.
+ * The way out, last part: the screen that was showing rolls down over the
+ * screensaver's last picture, the bar between them, fast and still torn,
+ * all under snow. It overshoots the lock, a part of itself showing above
+ * the bar, snaps back and shudders as it catches; the snow and tearing die
+ * away, and its colour comes in last.
  */
 static void tune_row(const struct fx_transition *tr, int y, uint16_t *out) {
-    const float t = tr->t, secs = t * (FX_SAVER_TUNE_MS / 1000.0f);
-    const float k = clampf((t - 0.08f) / 0.67f, 0, 1), left = 1 - k;
-    /* how far the new picture has rolled in (quick, then slowing as it
-     * catches), and its bounce as it does */
-    const float in = 1 - left * left;
-    const float bounce = t > 0.75f && t < 0.92f ? 6 * sinf((t - 0.75f) / 0.17f * (TWO_PI / 2)) : 0;
-    const int strip = (int)((1 - in) * (FX_H + ROLL_BAR) - bounce) + y; /* the new picture, the bar, the old */
+    const float t = tr->t, secs = t * (FX_SAVER_TUNE_MS / 1000.0f), period = FX_H + ROLL_BAR;
+    /* where the roll is, in pictures: 1 the old one showing, 0 locked, below 0 past it */
+    float p;
+    if (t < 0.42f) {
+        p = 1 - 1.3f * clampf(t / 0.42f, 0, 1);
+    } else if (t < 0.6f) {
+        const float v = 1 - (t - 0.42f) / 0.18f;
+        p = -0.3f * v * v;
+    } else {
+        p = t < 0.85f ? 0.03f * sinf((t - 0.6f) * 60) * (0.85f - t) / 0.25f : 0;
+    }
+    const float settle = clampf((t - 0.15f) / 0.65f, 0, 1), left = 1 - settle;
+    int strip = (int)lroundf(p * period) + y; /* the new picture, the bar, the old */
     uint16_t source[FX_W] = {0};
     unsigned sat = 0;
     int split = 0;
-    if (strip >= 0 && strip < FX_H) {
-        palette_row(tr->fb, tr->palette, strip, source);
-        sat = (unsigned)clamp_int((int)((t - 0.6f) / 0.3f * 32), 0, 32);
-        split = (int)lroundf(2 * left);
-    } else if (strip >= FX_H + ROLL_BAR && strip < 2 * FX_H + ROLL_BAR) {
-        palette_row(tr->old, tr->old_palette, strip - FX_H - ROLL_BAR, source);
+    if (strip < 0) {
+        strip += (int)period; /* past the lock: the new picture's foot, above the bar */
     }
-    const unsigned snow = t < 0.1f ? 30 : (unsigned)(12 * left * left);
-    analog_row(source, y, torn(strip, secs + 3, left * left), left > 0.4f, split, sat, snow, tr->frame + 7919, out);
+    if (strip < FX_H || (p < 0 && strip >= (int)period)) {
+        palette_row(tr->fb, tr->palette, strip % (int)period, source);
+        sat = (unsigned)clamp_int((int)((t - 0.6f) / 0.25f * 32), 0, 32);
+        split = (int)lroundf(2 * left);
+    } else if (strip >= (int)period && strip < FX_H + (int)period) {
+        palette_row(tr->old, tr->old_palette, strip - (int)period, source);
+    }
+    const unsigned snow = (unsigned)(t < 0.05f ? 18 : 14 * left * left);
+    analog_row(source, y, torn(strip, secs + 3, left * left), left > 0.5f, split, sat, snow, tr->frame + 7919, out);
 }
 
 /* A colour k/256 of the way from `a` to `b`. */
