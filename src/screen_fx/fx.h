@@ -500,18 +500,19 @@ void fx_frame(int fx, uint8_t *fb, const struct fx_input *in);
 /*
  * Some animations can be the screensaver: each has its own way in, which
  * distorts the picture that was showing into it. The way out is the same
- * for all, an old television changing channel: from the first key the
- * screensaver's signal fades into snow (FX_TR_DETUNE), then the screen that
- * was showing comes through the snow, rolling into place (FX_TR_TUNE).
+ * for all, an old television switched to another channel: a moment after
+ * the first key the screensaver's picture loses its sync and breaks up
+ * into snow (FX_TR_DETUNE), then the screen that was showing rolls down
+ * over its last picture and catches (FX_TR_TUNE).
  *
  * Only one animation runs at a time. The other picture is a still: the last
  * frame of the animation that stopped (`old`, palette indexes) and the
  * palette it had. A way in may write to that still.
  */
 #define FX_SAVER_IN_MS 18000         /* the way in */
-#define FX_SAVER_OUT_MS 8000         /* from the first key: the screensaver, losing its signal... */
-#define FX_SAVER_DETUNE_FROM_MS 2000 /* ...from here on */
-#define FX_SAVER_TUNE_MS 1000        /* then the screen coming back */
+#define FX_SAVER_OUT_MS 700         /* from the first key: the screensaver, breaking up... */
+#define FX_SAVER_DETUNE_FROM_MS 300 /* ...from here on */
+#define FX_SAVER_TUNE_MS 1100       /* then the screen coming back */
 
 enum {
     FX_TR_NONE,
@@ -520,7 +521,7 @@ enum {
     FX_TR_MELT,       /* into Code: it runs down the screen like wax, and only then is anything written */
     FX_TR_COLLAPSE,   /* into Showroom: the picture breaks into tiles that tumble away, the board behind it */
     FX_TR_DETUNE,     /* `old` and `old_palette` aren't used */
-    FX_TR_TUNE,       /* `old` (the screensaver's last frame) isn't used */
+    FX_TR_TUNE,       /* `old` is the screensaver's last frame */
     FX_TR_CRT_OFF,    /* the panel going off: the picture closes to a line, then a dot, like an old television */
     FX_TR_STATIC,     /* the panel coming on: white noise that the picture comes through */
 };
