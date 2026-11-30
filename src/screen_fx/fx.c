@@ -2476,9 +2476,10 @@ static float show_intro; /* 0..1 through the way in, while it is on */
  * screen meanwhile (showroom_frame). */
 static float show_out;
 static bool show_out_now;
-#define SHOW_OUT_FLY_FROM 1.0f /* seconds after the key: typing on the board first, */
-#define SHOW_OUT_OVER 2.1f     /* up to an overview of the whole board by here, */
-#define SHOW_OUT_FLY_TO 3.4f   /* then dropping down into the screen, straight on, filling the picture */
+#define SHOW_OUT_FLY_FROM 2.8f /* seconds after the key: the typing on the board first, */
+#define SHOW_OUT_OVER 4.6f     /* up to an overview of the whole board by here, */
+#define SHOW_OUT_FLY_TO 6.4f   /* dropping down to the screen, straight on, filling the picture, */
+#define SHOW_OUT_INTO 12.0f    /* then on in between its scanlines, this many times closer by the end */
 #define SHOW_OUT_FOCAL 120.0f
 static bool show_intro_now; /* fx_transition_step said so this frame */
 static float show_bw, show_bd, show_gap; /* a half's width and depth; half the gap between them */
@@ -2658,10 +2659,11 @@ static bool show_photo;
  * each is STATIC_LINE_PX or more on the picture, none if the screen is
  * too small for STATIC_LINES_LEAST. */
 #define PHOTO_STATIC_SPREAD 12
-#define STATIC_LINES_MOST 64
+#define STATIC_LINES_MOST 32
 #define STATIC_LINES_LEAST 4
 #define STATIC_LINE_PX 2.5f
 static int static_lines;
+static uint8_t static_dark = 4; /* how much darker the dark lines are: more once they are wide */
 static float static_level, static_target, static_hold, static_stutter;
 static uint8_t static_id;
 static uint32_t static_seed = 0x9e3779b9u;
@@ -2961,7 +2963,7 @@ __attribute__((always_inline)) static inline void show_span(uint8_t *fb, int y, 
                 r ^= r >> 17;
                 r ^= r << 5;
             }
-            const int t = level - (static_lines && (down >> 16 & 1) ? 4 : 0) -
+            const int t = level - (static_lines && (down >> 16 & 1) ? static_dark : 0) -
                           (int)(((r >> (((x - x0) & 3) * 8)) & 0xff) * PHOTO_STATIC_SPREAD >> 8);
             row[x] = (uint8_t)(PHOTO_BODY + clamp_int(t, 0, PHOTO_GREY_N - 1));
         }
@@ -3919,6 +3921,7 @@ static void show_dongle(uint8_t *fb) {
             static_lines /= 2;
         }
         static_lines = static_lines >= STATIC_LINES_LEAST ? static_lines : 0;
+        static_dark = static_lines && tall > static_lines * 6 ? 9 : 4; /* bands, flying in between them */
         show_face(fb, (const float(*)[3])screen, 4, n, MAT_GLASS, FILL_STATIC);
     } else if (show_live) {
         /* showing the last frame: the corners are top left, top right, bottom right, bottom left */
@@ -4710,6 +4713,9 @@ static void showroom_frame(uint8_t *fb, const struct fx_input *in) {
         view[1] += (end_v[1] - view[1]) * tip;
         view[2] = expf(logf(view[2]) + (logf(end_v[2]) - logf(view[2])) * fall);
         focal += (SHOW_OUT_FOCAL - focal) * fall;
+        /* and on in, between the scanlines */
+        const float into = clampf((show_out - SHOW_OUT_FLY_TO) / (FX_SAVER_OUT_MS / 1000.0f - SHOW_OUT_FLY_TO), 0, 1);
+        view[2] /= 1 + (SHOW_OUT_INTO - 1) * into * into;
         bar = (int)(SHOW_BAR * (1 - up_k) + 0.5f);
         if (drop > 0.6f) {
             static_target = 21; /* the static coming up as it closes in */

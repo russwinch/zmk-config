@@ -518,9 +518,9 @@ void fx_frame(int fx, uint8_t *fb, const struct fx_input *in);
  * palette it had. A way in may write to that still.
  */
 #define FX_SAVER_IN_MS 18000         /* the way in */
-#define FX_SAVER_OUT_MS 4100         /* from the first key: the screensaver, breaking up... */
-#define FX_SAVER_DETUNE_FROM_MS 3700 /* ...from here on */
-#define FX_SAVER_TUNE_MS 750        /* then the screen coming back */
+#define FX_SAVER_OUT_MS 7700         /* from the first key: the screensaver, breaking up... */
+#define FX_SAVER_DETUNE_FROM_MS 7000 /* ...from here on */
+#define FX_SAVER_TUNE_MS 1000        /* then the screen coming back */
 
 enum {
     FX_TR_NONE,
