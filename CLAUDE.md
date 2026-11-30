@@ -191,7 +191,9 @@ user's own computer: a cloud session can't see USB drives.
   apart (`photo_palette`, after the captions, where Board keeps its own),
   and edges a few tones darker in place of ink (`photo_edges`).
 - Board reuses Showroom's solids, camera and palette layout (coloured
-  from the theme in `board_colors`, its own entries after Showroom's), and
+  in `board_colors`: keys and dials from the theme, the cases, covers,
+  screens and dongle the board's own as in Showroom, alike in every
+  theme; its own entries after Showroom's), and
   swaps the backdrop, ink and glint for its own (`BOARD_INK` and after).
   Its look is inked: each material's five bands are tones, darkest first,
   and a face is flat in the one nearest how lit it is (`show_toned`: key
