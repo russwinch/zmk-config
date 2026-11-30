@@ -7,13 +7,3 @@
 #include "waterfowl_layout.dtsi"
 #include "keymap.dtsi"
 #include "half_status.dtsi"
-
-/*
- * TEST (drain): the rollers and dials off on the halves. Their pins are then
- * never set up, so no current flows through an encoder resting with a
- * contact closed. Drop this commit once the halves' draw has been read.
- */
-&roller_left_encoder { status = "disabled"; };
-&dial_left_encoder { status = "disabled"; };
-&dial_right_encoder { status = "disabled"; };
-&roller_right_encoder { status = "disabled"; };
