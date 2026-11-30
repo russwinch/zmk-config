@@ -70,6 +70,11 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/settings/settings.h>
 #include <lvgl.h>
+/* the display's second drawing buffer (see borrow_memory) */
+#if __has_include(<src/display/lv_display_private.h>)
+#include <src/display/lv_display_private.h>
+#define HAS_SECOND_BUFFER
+#endif
 
 #include <zmk/activity.h>
 #include <zmk/ble.h>
@@ -125,6 +130,11 @@ static const struct device *panel = DEVICE_DT_GET(DT_CHOSEN(zephyr_display));
 static uint8_t *frame;
 static uint8_t *shown; /* what the panel has now */
 static uint16_t *band;
+/* from LVGL's other drawing buffer, if there is room: a transition's frame
+ * kept (fx_transition_keep) for the sending thread to work its rows out
+ * from while the next is drawn; else they are worked out and sent on the
+ * display queue, the frame waiting */
+static void *keep;
 
 static uint16_t palette[256]; /* RGB565 in the panel's byte order */
 /* the same as fx.c gave it, and the one of the picture a transition has as
@@ -953,17 +963,63 @@ static void send_bands(void) {
     }
 }
 
+/* The whole frame as a transition has it: its rows worked out band by band
+ * and sent. */
+static void transition_bands(const struct fx_transition *tr) {
+    static uint16_t line[FX_W];
+
+    for (int top = 0; top < FX_H; top += BAND_ROWS) {
+        /* the text stays where it is, so not over a picture that is closing */
+        const bool text = overlay && !plain && tr->kind != FX_TR_CRT_OFF && top <= overlay_frame_row1() &&
+                          top + BAND_ROWS > overlay_frame_row0();
+        uint16_t *out = band;
+        for (int y = top; y < top + BAND_ROWS; y++) {
+            fx_transition_row(tr, y, line);
+            uint32_t *row0 = (uint32_t *)out, *row1 = (uint32_t *)(out + PANEL_W);
+            for (int x = 0; x < FX_W; x++) {
+                const uint32_t c = sys_cpu_to_be16(line[x]);
+                row0[x] = row1[x] = c | c << 16;
+            }
+            if (text) {
+                overlay_blend_row(out, 0, y * 2, PANEL_W);
+                overlay_blend_row(out + PANEL_W, 0, y * 2 + 1, PANEL_W);
+            }
+            out += PANEL_W * 2;
+        }
+
+        const struct display_buffer_descriptor desc = {
+            .buf_size = BAND_PIXELS * sizeof(*band),
+            .width = PANEL_W,
+            .height = BAND_ROWS * 2,
+            .pitch = PANEL_W,
+        };
+        panel_write(0, top * 2, &desc);
+    }
+}
+
+/* what the sending thread is to send next: send_bands, or this transition */
+static struct fx_transition send_tr;
+static bool send_transition;
+
+static void send_any(void) {
+    if (send_transition) {
+        transition_bands(&send_tr);
+    } else {
+        send_bands();
+    }
+}
+
 static void send_loop(void *a, void *b, void *c) {
     for (;;) {
         k_sem_take(&send_go, K_FOREVER);
 #if IS_ENABLED(CONFIG_DONGLE_SCREEN_FX_FRAME_RATE)
         const uint32_t from = clock_us();
         spi_us = 0;
-        send_bands();
+        send_any();
         sent_us = clock_us() - from;
         sent_spi_us = spi_us;
 #else
-        send_bands();
+        send_any();
 #endif
         k_sem_give(&send_idle);
     }
@@ -1038,6 +1094,7 @@ static void show_frame(void) {
     redraw_all = false;
     text_x0 = FX_W;
     text_x1 = -1;
+    send_transition = false;
     k_sem_take(&send_idle, K_FOREVER);
     k_sem_give(&send_go);
 }
@@ -1047,6 +1104,8 @@ static void show_frame(void) {
 static bool stage_transition(uint32_t now, struct fx_transition *tr) {
     uint32_t into = now - stage_at;
     uint32_t length;
+
+    *tr = (struct fx_transition){0};
 
     if (power != POWER_STEADY) {
         tr->kind = power == POWER_GOING_OFF ? FX_TR_CRT_OFF : FX_TR_STATIC;
@@ -1087,35 +1146,18 @@ static bool stage_transition(uint32_t now, struct fx_transition *tr) {
     return true;
 }
 
-/* Send the whole frame to the panel as a transition has it. */
-static void show_transition(const struct fx_transition *tr) {
-    static uint16_t line[FX_W];
-
-    for (int top = 0; top < FX_H; top += BAND_ROWS) {
-        /* the text stays where it is, so not over a picture that is closing */
-        const bool text = overlay && !plain && tr->kind != FX_TR_CRT_OFF && top <= overlay_frame_row1() &&
-                          top + BAND_ROWS > overlay_frame_row0();
-        uint16_t *out = band;
-        for (int y = top; y < top + BAND_ROWS; y++) {
-            fx_transition_row(tr, y, line);
-            for (int x = 0; x < FX_W; x++) {
-                out[x * 2] = out[x * 2 + 1] = sys_cpu_to_be16(line[x]);
-            }
-            memcpy(out + PANEL_W, out, PANEL_W * sizeof(*band));
-            if (text) {
-                overlay_blend_row(out, 0, y * 2, PANEL_W);
-                overlay_blend_row(out + PANEL_W, 0, y * 2 + 1, PANEL_W);
-            }
-            out += PANEL_W * 2;
-        }
-
-        const struct display_buffer_descriptor desc = {
-            .buf_size = BAND_PIXELS * sizeof(*band),
-            .width = PANEL_W,
-            .height = BAND_ROWS * 2,
-            .pitch = PANEL_W,
-        };
-        panel_write(0, top * 2, &desc);
+/* Send the whole frame to the panel as a transition has it: from the
+ * sending thread, from a copy, if there is memory for one; else here. Only
+ * after wait_sent. Every pixel can change, and `shown` is left alone. */
+static void show_transition(struct fx_transition *tr) {
+    if (keep != NULL) {
+        fx_transition_keep(tr, keep);
+        send_tr = *tr;
+        send_transition = true;
+        k_sem_take(&send_idle, K_FOREVER);
+        k_sem_give(&send_go);
+    } else {
+        transition_bands(tr);
     }
     text_x0 = FX_W;
     text_x1 = -1;
@@ -1153,6 +1195,20 @@ static bool borrow_memory(void) {
         return false;
     }
     start_sending();
+    keep = NULL;
+#ifdef HAS_SECOND_BUFFER
+    /* LVGL draws in neither of its buffers while it is parked */
+    lv_draw_buf_t *other = display->buf_1 == buf ? display->buf_2 : display->buf_1;
+    if (other != NULL && other != buf && other->data != NULL && other->data_size >= fx_transition_keep_bytes()) {
+        keep = (void *)ROUND_UP((uintptr_t)other->data, 4);
+        if ((uint8_t *)keep + fx_transition_keep_bytes() > other->data + other->data_size) {
+            keep = NULL;
+        }
+    }
+#endif
+    if (keep == NULL) {
+        LOG_WRN("screen fx: no second LVGL buffer, transitions wait on the panel");
+    }
     frame = buf->data;
     shown = frame + PIXELS;
     fx_set_canvas(shown + PIXELS);
@@ -1273,6 +1329,7 @@ static void saver_done(void) {
 /* The wanted screen comes back: an animation cuts in over the still in
  * `shown` (whose palette is in old_palette); the module's screen just does. */
 static void saver_cut(void) {
+    wait_sent(); /* the panel may go back to LVGL, and `shown` is the still */
     screen = atomic_get(&wanted_screen);
     if (screen == 0) {
         saver = SAVER_OFF;
@@ -1312,6 +1369,7 @@ static bool saver_step(uint32_t now) {
         break;
     case SAVER_OUT:
         if (into >= FX_SAVER_OUT_MS) {
+            wait_sent(); /* the glitch being sent reads old_palette */
             memcpy(shown, frame, PIXELS);
             memcpy(old_palette, native_palette, sizeof(old_palette));
             saver_cut();
@@ -1332,8 +1390,11 @@ static void frame_cb(struct k_work *work) {
         return;
     }
     atomic_inc(&frames_begun);
-    if (start_pending || saver != SAVER_OFF || power != POWER_STEADY) {
-        /* these change `shown`, the palette or the panel's owner */
+    if (start_pending) {
+        /* that changes `shown`, the palette and the panel's owner; the
+         * screensaver's stages wait where they do (saver_step), so that the
+         * screensaver and its transitions are drawn while the last frame is
+         * still being sent, as the other screens are */
         wait_sent();
     }
 
@@ -1515,6 +1576,7 @@ static void frame_cb(struct k_work *work) {
         /* that frame was black: nothing more until the panel is back on */
         power = POWER_STEADY;
         if (atomic_get(&sleep_wanted)) {
+            wait_sent();
             atomic_set(&paused, 1);
             return;
         }

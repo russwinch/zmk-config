@@ -538,6 +538,7 @@ struct fx_transition {
     uint8_t *old;                /* the still */
     const uint16_t *palette;     /* the running animation's: RGB565, as fx_start gives it */
     const uint16_t *old_palette; /* the still's */
+    const void *kept;            /* fx_transition_keep's copy, or NULL: the animation's own */
 };
 
 /* The animations that are screensavers, and the way into each
@@ -565,3 +566,11 @@ void fx_transition_step(const struct fx_transition *tr);
 /* Each frame, after fx_frame: row `y` of the picture to show, FX_W pixels
  * of RGB565. */
 void fx_transition_row(const struct fx_transition *tr, int y, uint16_t *out);
+
+/* So that the rows can be worked out on another thread while the next
+ * frame is drawn: after fx_frame, copy what they read of this frame (the
+ * frame itself, and the animation's own state some ways in use) into
+ * `keep`, fx_transition_keep_bytes() of it, 4-byte aligned, and point `tr`
+ * at the copy. The still and the palettes aren't copied: they stay put. */
+size_t fx_transition_keep_bytes(void);
+void fx_transition_keep(struct fx_transition *tr, void *keep);

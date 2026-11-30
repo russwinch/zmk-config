@@ -126,6 +126,53 @@ in the emulator against main and checked on the dongle):
 5. A cheaper backdrop to pay for the above: it is ~5.8 ms (emulator) and
    the same picture every frame (see above).
 
+## The screensaver's transitions (after 470)
+
+The ways in and out ran well below the animations (the way into Showroom
+at about 5 fps). Three reasons, all fixed:
+
+- **Sent on the display queue, nothing overlapped.** A transition frame
+  was drawn, then its rows worked out, doubled and sent, each waiting for
+  the last; and the display queue waited for the sending thread before
+  every screensaver frame, even with no transition showing. Now a
+  transition's frame is copied (`fx_transition_keep`: the frame, and for
+  the way into Showroom its canvas and tile maps, ~37 KB) into LVGL's
+  *other* drawing buffer (`keep` in `src/dongle_screen_fx.c`; the
+  Prospector has two of 67 KB, both idle while LVGL is parked), and the
+  sending thread works the rows out from the copy while the next frame is
+  drawn. Without a second buffer it falls back to the old way. The
+  screensaver itself no longer waits either: only its stage changes do.
+- **Rows costly per pixel.** Into Showroom, each tile's pixel was a whole
+  ray-plane intersection (a cross product, four divisions, two `floorf`
+  calls); now a per-tile map (`tile_map`) leaves one division a pixel. Into
+  Warp, an arctangent and two divisions a pixel became a walk along the row
+  from one streak direction's edge to the next. The way out's blocks roll
+  their dice once a block, not once a pixel. `dim32` dims in 32 steps with
+  one multiply.
+- **Showroom's wall.** The standing wall was 80 quads, now one per run of
+  tiles along a row; tiles fallen out of the picture aren't set up.
+
+Emulator (`tools/fx_m4.py --transition`, Urchin, from Typist, 24 frames
+over the whole run), frame + rows in ms:
+
+| | before | after |
+|---|---|---|
+| into Showroom | 44 + 36 (worst 121 together) | 37 + 13 (worst 59) |
+| into Warp | 2 + 35 | 2 + 21 |
+| into Code | 0 + 17 | 0 + 11 |
+| into Life | 13 + 4 | same |
+| glitch / cut | + 14 / + 18 | + 8 / + 8 |
+| static / CRT off | + 12 / + 3 | same |
+
+On the dongle the rows now run on the sending thread, so a frame takes
+about the drawing or the rows plus SPI (~34 ms, every pixel is sent),
+whichever is longer, rather than all three. To measure there, the frame
+rate readings (`CONFIG_DONGLE_SCREEN_FX_FRAME_RATE`) show SEND including the
+rows' CPU. Next, if wanted: the rows and SPI are still one after the other
+on the sending thread; working out a band while the last is on the wire
+needs a second band buffer (~9 KB, only in the second LVGL buffer) and
+async SPI.
+
 ## Measure
 
 - **On the dongle** (the only real answer): set

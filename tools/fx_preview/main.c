@@ -114,6 +114,11 @@ static void saver_frame(int fx, float energy, int key_every, int f, int kind, fl
     }
     fx_transition_step(&tr);
     fx_frame(fx, saver_fb, &in);
+    /* the rows from a copy, as the dongle works them out while drawing the next frame */
+    static uint32_t keep[64 * 1024 / 4];
+    if (fx_transition_keep_bytes() <= sizeof(keep)) {
+        fx_transition_keep(&tr, keep);
+    }
     for (int y = 0; y < FX_H && !saver_unseen; y++) {
         fx_transition_row(&tr, y, row);
         for (int x = 0; x < FX_W * 2; x++) {
