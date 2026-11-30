@@ -99,9 +99,12 @@ Waterfowl: 30.3, 26.5, 32.7 (before the speed-ups below).
   keys no longer glow blue in Showroom (the user: out of place).
 - The dongle's screen shows static (`FILL_STATIC`, `static_step`): random
   greys from the grey run under a level that drifts at random (dark to
-  mid grey, every other row darker as scanlines), with a
+  mid grey, every other scanline darker), with a
   dark stutter now and then. 0.5 ms quicker than the lit glass it
-  replaced. The user wants it cheap for now; light from it on the board
+  replaced. The scanlines run across the dongle's screen, level with
+  its edges (`static_half_lines`, from each span's two ends): as the
+  picture's rows they seemed to turn against it as the camera moved.
+  4-64 of them, halved until each is 2.5 px; +0.2 ms. The user wants it cheap for now; light from it on the board
   (a point light in `photo_light`, a term per face corner) was left for
   later.
 - On the dongle the screensaver is always Showroom for now

@@ -2613,8 +2613,17 @@ static bool show_photo;
 /* Showroom's dongle screen shows static, dark as an old television's, in
  * scanlines: each pixel a random grey up to
  * PHOTO_STATIC_SPREAD tones below static_level (tones up the grey run),
- * which swells and sinks at random (static_step). static_id: its solid. */
+ * which swells and sinks at random (static_step). static_id: its solid.
+ * The scanlines run across the dongle's screen, level with its edges
+ * however the camera turns (as the picture's rows, to build 493, they
+ * seemed to turn against it): static_lines of them down it, halved until
+ * each is STATIC_LINE_PX or more on the picture, none if the screen is
+ * too small for STATIC_LINES_LEAST. */
 #define PHOTO_STATIC_SPREAD 12
+#define STATIC_LINES_MOST 64
+#define STATIC_LINES_LEAST 4
+#define STATIC_LINE_PX 2.5f
+static int static_lines;
 static float static_level, static_target, static_hold, static_stutter;
 static uint8_t static_id;
 static uint32_t static_seed = 0x9e3779b9u;
@@ -2678,6 +2687,22 @@ static void show_picture_row(uint8_t *row, int x0, int x1, int y) {
         dx += dx_step;
         dy += dy_step;
     }
+}
+
+/* How far down the dongle's screen the ray through pixel (x, y) meets it,
+ * in half scanlines (static_lines * 2 down it), 16.16. */
+static int32_t static_half_lines(float x, int y) {
+    float d[3], o[3];
+    for (int c = 0; c < 3; c++) {
+        d[c] = cam.f[c] * cam.focal + cam.r[c] * (x + 0.5f - FX_W / 2) + cam.u[c] * (FX_H / 2 - (y + 0.5f));
+        o[c] = show_scr_o[c] - cam.pos[c];
+    }
+    const float across = dot3(d, show_scr_n);
+    if (across > -1e-6f && across < 1e-6f) {
+        return 0;
+    }
+    const float v = (dot3(o, show_scr_n) / across * dot3(d, show_scr_y) - dot3(o, show_scr_y)) / dot3(show_scr_y, show_scr_y);
+    return (int32_t)(clampf(v, 0, 1) * (2 * static_lines) * 65536);
 }
 
 /* ceilf and floorf, to an int, without the library's calls (the FPU has
@@ -2857,16 +2882,24 @@ __attribute__((always_inline)) static inline void show_span(uint8_t *fb, int y, 
         break;
     case FILL_STATIC: {
         /* four random greys a word of noise: a byte each, spread over PHOTO_STATIC_SPREAD tones */
-        /* every other row darker, as an old television's scanlines */
-        const int level = (int)static_level - (static_stutter > 0 ? 8 : 0) - (y & 1 ? 4 : 0);
+        /* every other scanline darker, as an old television's: where along the row
+         * each pixel is down the screen, from its two ends (the screen is small
+         * on the picture, so straight between is near enough) */
+        const int level = (int)static_level - (static_stutter > 0 ? 8 : 0);
+        int32_t down = 0, step = 0;
+        if (static_lines) {
+            down = static_half_lines((float)x0, y);
+            step = x1 > x0 ? (static_half_lines((float)x1, y) - down) / (x1 - x0) : 0;
+        }
         uint32_t r = static_seed;
-        for (int x = x0; x <= x1; x++) {
+        for (int x = x0; x <= x1; x++, down += step) {
             if (((x - x0) & 3) == 0) {
                 r ^= r << 13;
                 r ^= r >> 17;
                 r ^= r << 5;
             }
-            const int t = level - (int)(((r >> (((x - x0) & 3) * 8)) & 0xff) * PHOTO_STATIC_SPREAD >> 8);
+            const int t = level - (static_lines && (down >> 16 & 1) ? 4 : 0) -
+                          (int)(((r >> (((x - x0) & 3) * 8)) & 0xff) * PHOTO_STATIC_SPREAD >> 8);
             row[x] = (uint8_t)(SHOW_PHOTO + clamp_int(t, 0, PHOTO_GREY_N - 1));
         }
         static_seed = r;
@@ -3760,8 +3793,31 @@ static void show_dongle(uint8_t *fb) {
     }
     show_next();
     if (show_photo) {
-        /* Showroom: static, lit from within */
+        /* Showroom: static, lit from within, its scanlines as many as show
+         * (STATIC_LINE_PX each, from how tall the screen is on the picture) */
         static_id = show_id;
+        for (int k = 0; k < 3; k++) {
+            show_scr_o[k] = screen[0][k];
+            show_scr_y[k] = screen[3][k] - screen[0][k];
+            show_scr_n[k] = n[k];
+        }
+        float top[3], bottom[3], ends[2][3];
+        for (int k = 0; k < 3; k++) {
+            ends[0][k] = (screen[0][k] + screen[1][k]) * 0.5f;
+            ends[1][k] = (screen[2][k] + screen[3][k]) * 0.5f;
+        }
+        to_cam(ends[0], top);
+        to_cam(ends[1], bottom);
+        float tall = 0;
+        if (top[2] > SHOW_NEAR && bottom[2] > SHOW_NEAR) {
+            const float dx = top[0] / top[2] - bottom[0] / bottom[2], dy = top[1] / top[2] - bottom[1] / bottom[2];
+            tall = sqrtf(dx * dx + dy * dy) * cam.focal;
+        }
+        static_lines = STATIC_LINES_MOST;
+        while (static_lines >= STATIC_LINES_LEAST && tall < static_lines * STATIC_LINE_PX) {
+            static_lines /= 2;
+        }
+        static_lines = static_lines >= STATIC_LINES_LEAST ? static_lines : 0;
         show_face(fb, (const float(*)[3])screen, 4, n, MAT_GLASS, FILL_STATIC);
     } else if (show_live) {
         /* showing the last frame: the corners are top left, top right, bottom right, bottom left */
