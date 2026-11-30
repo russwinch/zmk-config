@@ -37,6 +37,9 @@ BOARDS = {"forager": 0, "urchin": 1, "waterfowl": 2, "corne": 3}
 CFLAGS = ["-g", "-mcpu=cortex-m4", "-mthumb", "-mfloat-abi=hard", "-mfpu=fpv4-sp-d16", "-O2", "-std=gnu11",
           "-fno-strict-aliasing", "-ffunction-sections", "-fdata-sections", "-fno-common"]
 MHZ = 64
+# fx.h's FX_TR_*
+TRANSITIONS = {"hyperspace": 1, "infect": 2, "melt": 3, "collapse": 4, "glitch": 5, "cut": 6, "crt_off": 7,
+               "static": 8}
 CLOCK = 0x50000000
 STACK_TOP = 0x20100000
 DONE = 0x30000000
@@ -168,7 +171,7 @@ def print_profile(elf, profile, by_line, frames):
         print(f"    {c / total * 100:5.1f}%  {c / MHZ / 1000 / frames:5.2f} ms  {name}")
 
 
-def run(elf, fx, board, frames, fps, theme, profile=None):
+def run(elf, fx, board, frames, fps, theme, profile=None, kind=0, from_fx=2):
     syms = elf_symbols(elf)
     uc = Uc(UC_ARCH_ARM, UC_MODE_THUMB | UC_MODE_MCLASS)
     md = Cs(CS_ARCH_ARM, CS_MODE_THUMB | CS_MODE_MCLASS)
@@ -179,7 +182,7 @@ def run(elf, fx, board, frames, fps, theme, profile=None):
     uc.mem_map(DONE, 0x1000)
     for addr, data, _ in elf_loads(elf):
         uc.mem_write(addr, data)
-    uc.mem_write(syms["m4_args"], struct.pack("<iiiif", fx, frames, board, theme, fps))
+    uc.mem_write(syms["m4_args"], struct.pack("<iiiifii", fx, frames, board, theme, fps, kind, from_fx))
 
     cycles = [0]
     block_cost = {}
@@ -227,17 +230,24 @@ def run(elf, fx, board, frames, fps, theme, profile=None):
         names.append(bytes(uc.mem_read(p, 8)).split(b"\0")[0].decode())
     raw = uc.mem_read(syms["m4_stage_us"], 4 * stages_max * frames)
     stage_us = [struct.unpack_from(f"<{stages_max}I", raw, 4 * stages_max * f)[:n_stages] for f in range(frames)]
-    return frame_us, names, stage_us
+    rows_us = struct.unpack_from(f"<{frames}I", uc.mem_read(syms["m4_rows_us"], 4 * frames))
+    return frame_us, names, stage_us, rows_us
 
 
 def report(label, result, skip, stages):
-    frame_us, names, stage_us = result
+    frame_us, names, stage_us, rows_us = result
     names = names if stages else []  # other screens share some of Board's code, and its stage marks
     used = range(skip, len(frame_us))
     n = len(used)
     avg = sum(frame_us[f] for f in used) / n / 1000
     worst = max(frame_us[f] for f in used) / 1000
     line = f"{label:>10}: frame {avg:5.1f} ms (worst {worst:5.1f})"
+    if any(rows_us):
+        # a transition: its rows (and doubling) apart, and both together
+        rows = sum(rows_us[f] for f in used) / n / 1000
+        both = max(frame_us[f] + rows_us[f] for f in used) / 1000
+        line += f"  rows {rows:5.1f} (worst {max(rows_us[f] for f in used) / 1000:5.1f})"
+        line += f"  both {avg + rows:5.1f} (worst {both:5.1f})"
     for i, name in enumerate(names):
         line += f"  {name} {sum(stage_us[f][i] for f in used) / n / 1000:4.1f}"
     print(line)
@@ -251,6 +261,10 @@ def main():
     ap.add_argument("--from", dest="skip", type=int, default=20, help="frames to leave out of the average first")
     ap.add_argument("--fps", type=float, default=15, help="the frame rate the script steps at")
     ap.add_argument("--theme", type=int, default=0)
+    ap.add_argument("--transition", choices=TRANSITIONS,
+                    help="time a transition over the whole run instead: a way in (from --base into --fx), "
+                         "glitch (--fx breaking up) or cut (--base coming back over --fx); --from 0 to see all of it")
+    ap.add_argument("--base", type=int, default=2, help="the screen a transition starts from or goes back to (2 Typist)")
     ap.add_argument("--compare", metavar="REF", nargs="+", default=[],
                     help="also run fx.c as it is at these git refs first, e.g. origin/main")
     ap.add_argument("--profile", nargs="?", const="functions", choices=("functions", "lines"),
@@ -274,7 +288,9 @@ def main():
             runs.append(("now", os.path.join(tmp, "now.elf")))
         for label, elf in runs:
             profile = {} if args.profile else None
-            report(label, run(elf, args.fx, BOARDS[args.board], args.frames, args.fps, args.theme, profile),
+            kind = TRANSITIONS[args.transition] if args.transition else 0
+            report(label, run(elf, args.fx, BOARDS[args.board], args.frames, args.fps, args.theme, profile, kind,
+                              args.base),
                    args.skip, args.fx == 3)
             if profile:
                 print_profile(elf, profile, args.profile == "lines", args.frames)

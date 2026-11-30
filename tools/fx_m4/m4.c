@@ -17,7 +17,11 @@ static uint32_t m4_clock(void) { return *M4_CLOCK; }
 struct {
     int32_t fx, frames, board, theme;
     float fps;
-} m4_args = {3, 100, FX_BOARD_URCHIN, 0, 15};
+    /* a transition instead (FX_TR_*): over the whole of its frames, from a
+     * still of `base`; for the way out, `fx` is the screensaver and `base`
+     * the screen coming back */
+    int32_t kind, base;
+} m4_args = {3, 100, FX_BOARD_URCHIN, 0, 15, FX_TR_NONE, 2};
 
 /* read back by the emulator: each frame's time, and each stage's in it */
 uint32_t m4_frame_us[M4_FRAMES];
@@ -28,12 +32,55 @@ int32_t m4_n_stages;
 static uint8_t m4_fb[PIXELS], m4_canvas[PIXELS];
 static uint16_t m4_palette[256];
 
+/* a transition's: the still and its palette, and the time its rows took
+ * (with the doubling to the panel, as the dongle does it) */
+static uint8_t m4_old[PIXELS];
+static uint16_t m4_old_palette[256];
+uint32_t m4_rows_us[M4_FRAMES];
+static uint16_t m4_line[FX_W];
+static uint32_t m4_band[FX_W * 2];
+
+static void m4_rows(const struct fx_transition *tr) {
+    for (int y = 0; y < FX_H; y++) {
+        fx_transition_row(tr, y, m4_line);
+        for (int x = 0; x < FX_W; x++) {
+            m4_band[x] = m4_band[FX_W + x] = m4_line[x] | (uint32_t)m4_line[x] << 16;
+        }
+    }
+}
+
+/* A still of `fx` as it would be after a few frames. */
+static void m4_still(int fx, uint8_t *to, uint16_t *palette) {
+    fx_start(fx, palette);
+    for (int f = 0; f < 4; f++) {
+        struct fx_input in = {.step = 2, .energy = 0.5f};
+        fx_frame(fx, m4_fb, &in);
+    }
+    memcpy(to, m4_fb, PIXELS);
+}
+
 void m4_run(void) {
     fx_set_board(m4_args.board);
     fx_set_canvas(m4_canvas);
     fx_set_scheme(m4_args.theme);
     fx_set_clock(m4_clock);
-    fx_start(m4_args.fx, m4_palette);
+    const int kind = m4_args.kind;
+    if (kind == FX_TR_GLITCH) {
+        fx_start(m4_args.base, m4_old_palette); /* only the palette is used */
+        fx_start(m4_args.fx, m4_palette);
+    } else if (kind == FX_TR_CUT) {
+        m4_still(m4_args.fx, m4_old, m4_old_palette);
+        fx_start(m4_args.base, m4_palette);
+    } else if (kind != FX_TR_NONE) {
+        m4_still(m4_args.base, m4_old, m4_old_palette);
+        fx_start(m4_args.fx, m4_palette);
+    } else {
+        fx_start(m4_args.fx, m4_palette);
+    }
+    if (kind != FX_TR_NONE) {
+        fx_transition_begin(kind);
+    }
+    const int shown_fx = kind == FX_TR_CUT ? m4_args.base : m4_args.fx;
     float energy = 0, key_debt = 0;
     unsigned seed = 7;
     const int frames = m4_args.frames < M4_FRAMES ? m4_args.frames : M4_FRAMES;
@@ -55,9 +102,21 @@ void m4_run(void) {
         in.energy = energy > 1 ? 1 : energy;
         in.wpm = (uint16_t)wpm;
 
+        struct fx_transition tr = {.kind = (uint8_t)kind, .t = frames > 1 ? (float)f / (frames - 1) : 1, .frame = f,
+                                   .fb = m4_fb, .old = m4_old, .palette = m4_palette, .old_palette = m4_old_palette};
         const uint32_t from = m4_clock();
-        fx_frame(m4_args.fx, m4_fb, &in);
+        if (kind != FX_TR_NONE) {
+            const float driven = fx_transition_energy(kind, tr.t);
+            in.energy = driven >= 0 ? driven : in.energy;
+            fx_transition_step(&tr);
+        }
+        fx_frame(shown_fx, m4_fb, &in);
         m4_frame_us[f] = m4_clock() - from;
+        if (kind != FX_TR_NONE) {
+            const uint32_t rows_from = m4_clock();
+            m4_rows(&tr);
+            m4_rows_us[f] = m4_clock() - rows_from;
+        }
         for (int i = 0; i < n_stages; i++) {
             m4_stage_us[f][i] = stage_us[i];
             m4_stage_name[i] = stage_name[i];
