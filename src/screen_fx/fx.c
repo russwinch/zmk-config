@@ -3531,8 +3531,11 @@ static int show_away(const struct fx_input *in, const struct fx_part *p, int mat
     return look == HALF_UP ? mat : MAT_AWAY + look - HALF_DROPPED;
 }
 
-/* Each key's switch stem under its cap: Showroom's, not Board's. */
+/* Each key's switch stem under its cap: Showroom's, not Board's. Only
+ * where it shows SHOW_STEM_PX pixels high or more: further off the cap
+ * hides all but a sliver, and the stems were a sixth of the wide shot. */
 static bool show_stems;
+#define SHOW_STEM_PX 1.5f
 
 /* Part `p` (key position `key`, or -1 for an extra). */
 static void show_part(uint8_t *fb, const struct fx_input *in, const struct fx_part *p, int key) {
@@ -3544,7 +3547,14 @@ static void show_part(uint8_t *fb, const struct fx_input *in, const struct fx_pa
         mat = show_away(in, p, mat);
         const float foot = SHOW_PCB + SHOW_SWITCH - press;
         if (show_stems) {
-            show_box(fb, p, hw - 14, hh - 14, 0, SHOW_PCB, foot, MAT_RUBBER, false);
+            float mid[3], c[3];
+            part_point(mid, p, 0, 0, SHOW_PCB);
+            to_cam(mid, c);
+            if (SHOW_SWITCH * cam.focal >= SHOW_STEM_PX * c[2]) {
+                show_box(fb, p, hw - 14, hh - 14, 0, SHOW_PCB, foot, MAT_RUBBER, false);
+            } else {
+                show_next(); /* its number, so the cap's is as it would be */
+            }
         }
         show_box(fb, p, hw - 4, hh - 4, 9, foot, foot + SHOW_CAP, mat, true);
         break;
