@@ -180,7 +180,11 @@ user's own computer: a cloud session can't see USB drives.
   front with no depth buffer (the canvas holds which solid each pixel is,
   for the outlines); its way in finds the old picture on each falling tile
   ray by ray (`collapse_row`). Its colours follow `tools/boards.py`'s, and
-  boards.h's `FX_PART_EXTRA` marks the parts drawn amber there.
+  boards.h's `FX_PART_EXTRA` marks the parts drawn amber there, but for the
+  Waterfowl's own (`showroom_waterfowl` in colors.h: on the photo look's
+  keycap and body runs, `photo_run`). The controllers' covers are clear
+  glass (`FILL_GLASS`), with the controller and screen drawn under them
+  first (`show_under_glass`).
   Its look is photographic (`show_photo`, Showroom only): a lamp up front
   left (`photo_light`), each face lit at three corners and graded across,
   dithered (`photo_face`, `FILL_GRADED`), in runs of tones a quarter stop

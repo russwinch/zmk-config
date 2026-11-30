@@ -2396,7 +2396,7 @@ write:;
 enum { BAND_DARK, BAND_MID, BAND_LIT, BAND_RIM, BAND_GLINT };
 /* MAT_HOT: 3 of them, glowing more; MAT_AWAY: on Board, a half not connected (half_look): dropped, asleep,
  * updating */
-enum { MAT_CASE, MAT_COVER, MAT_CAP, MAT_EXTRA, MAT_SCREEN, MAT_RUBBER, MAT_GLASS, MAT_DONGLE, MAT_HOT,
+enum { MAT_CASE, MAT_COVER, MAT_CAP, MAT_EXTRA, MAT_SCREEN, MAT_RUBBER, MAT_GLASS, MAT_DONGLE, MAT_METAL, MAT_HOT,
        MAT_AWAY = MAT_HOT + 3, SHOW_MATS = MAT_AWAY + 3 };
 #define SHOW_INK (SHOW_MAT + SHOW_MATS * SHOW_BANDS)
 #define SHOW_PICTURE (SHOW_INK + 1) /* on the way in: what was showing, on the tiles it breaks into */
@@ -2404,24 +2404,32 @@ enum { MAT_CASE, MAT_COVER, MAT_CAP, MAT_EXTRA, MAT_SCREEN, MAT_RUBBER, MAT_GLAS
 #define SHOW_CAPTION_N 8
 /* Showroom's photographic shading (show_photo): each face lit at its corners
  * and graded smoothly across, in runs of tones PHOTO_STEPS to a stop of
- * light, darkest first: one grey run that the case, cover, keycaps, switches,
- * screens' edges and the dongle share (each its own number of stops down
- * it), and one for the amber parts and one for the halves' screens. After
+ * light, darkest first: the keycaps' run, and the body's that the case,
+ * cover, switches, screens' edges, rollers and the dongle share (each its
+ * own number of stops down it; on most boards the keycaps' colour too), one
+ * for the amber parts and one for the halves' screens (photo_run). After
  * the captions, where Board keeps its own colours. */
 #define SHOW_PHOTO (SHOW_CAPTION + SHOW_CAPTION_N)
 #define PHOTO_STEPS 4
-#define PHOTO_GREY_N 32
+#define PHOTO_GREY_N 32 /* the keycaps' run and the body's, each */
 #define PHOTO_HUE_N 20
-#define PHOTO_AMBER (SHOW_PHOTO + PHOTO_GREY_N)
+#define PHOTO_BODY (SHOW_PHOTO + PHOTO_GREY_N)
+#define PHOTO_AMBER (PHOTO_BODY + PHOTO_GREY_N)
 #define PHOTO_SCREEN (PHOTO_AMBER + PHOTO_HUE_N)
 #define PHOTO_END (PHOTO_SCREEN + PHOTO_HUE_N)
 _Static_assert(PHOTO_END <= 256, "Showroom's palette runs past 256 colours");
+/* Where the run that tone `c` (from SHOW_PHOTO) is in starts, from SHOW_PHOTO. */
+static inline unsigned photo_run_from(unsigned c) {
+    const unsigned g = PHOTO_GREY_N, h = PHOTO_HUE_N;
+    return c < g ? 0 : c < 2 * g ? g : c < 2 * g + h ? 2 * g : 2 * g + h;
+}
 
 #define SHOW_PCB 28    /* the case's height */
 #define SHOW_COVER 10  /* the cover over the controller, above that: as high as the keycaps' feet */
 #define SHOW_SWITCH 10 /* switch showing under a keycap */
 #define SHOW_CAP 22    /* a keycap's height */
 #define SHOW_PRESS 8   /* how far a key goes down */
+#define SHOW_DIAL_R 28 /* a dial's knob at most this round (14 mm across), whatever its footprint */
 #define SHOW_NEAR 6.0f /* the nearest anything is drawn to the camera */
 #define SHOW_BAR 9     /* the letterbox's bars, rows each */
 #define SHOW_SHOT 240  /* a shot's length, 30ths of a second */
@@ -2604,7 +2612,7 @@ static void part_point(float *out, const struct fx_part *p, float u, float v, fl
     show_point(out, p->x + u * c - v * s, p->y + u * s + v * c, z, p->kind & FX_PART_RIGHT ? -1 : 1);
 }
 
-enum { FILL_SOLID, FILL_GLINT, FILL_FLOOR_SHADOW, FILL_TOP_SHADOW, FILL_PICTURE, FILL_GRADED, FILL_STATIC };
+enum { FILL_SOLID, FILL_GLINT, FILL_FLOOR_SHADOW, FILL_TOP_SHADOW, FILL_PICTURE, FILL_GRADED, FILL_STATIC, FILL_GLASS };
 
 /* Showroom's photographic shading: on, and the face being filled graded
  * across the picture, in 4096ths of a tone (photo_tone(x, y) = c + a x + b y),
@@ -2627,6 +2635,13 @@ static int static_lines;
 static float static_level, static_target, static_hold, static_stutter;
 static uint8_t static_id;
 static uint32_t static_seed = 0x9e3779b9u;
+/* The covers over the controllers as clear glass (Showroom): what is under
+ * one shows PHOTO_GLASS_DIM tones darker; over the backdrop it shows only
+ * its reflection above PHOTO_GLASS_SHOWS. */
+static bool show_glass;
+#define PHOTO_GLASS_DIM 2
+#define PHOTO_GLASS_SHOWS 8
+#define PHOTO_GLASS_ALBEDO 0.06f /* how much light it gives back but its reflection of the lamp */
 static int32_t photo_a, photo_b, photo_c;
 static uint8_t photo_base, photo_lo, photo_hi;
 /* a 4x4 Bayer pattern in 4096ths of a tone, for the dithering between tones:
@@ -2855,14 +2870,32 @@ __attribute__((always_inline)) static inline void show_span(uint8_t *fb, int y, 
         memset(ids + x0, show_id, x1 - x0 + 1);
         break;
     }
+    case FILL_GLASS: {
+        /* clear: what is under it a little darker, in its own run, unless the
+         * glass's own reflection (graded, on the body's run) is lighter */
+        int32_t t = photo_c + photo_b * y + photo_a * x0;
+        const int16_t *const d = photo_dither + (y & 3) * 4;
+        for (int x = x0; x <= x1; x++, t += photo_a) {
+            const int g = clamp_int((t + d[x & 3]) >> 12, photo_lo, photo_hi);
+            const unsigned c = row[x] - SHOW_PHOTO;
+            if (c < PHOTO_END - SHOW_PHOTO) {
+                const unsigned from = photo_run_from(c), under = c - from;
+                const unsigned dim = under > PHOTO_GLASS_DIM ? under - PHOTO_GLASS_DIM : 0;
+                row[x] = (uint8_t)(g > (int)dim ? (unsigned)(PHOTO_BODY + g) : SHOW_PHOTO + from + dim);
+            } else if (g > PHOTO_GLASS_SHOWS) {
+                row[x] = (uint8_t)(PHOTO_BODY + g);
+            }
+        }
+        memset(ids + x0, show_id, x1 - x0 + 1);
+        break;
+    }
     case FILL_TOP_SHADOW:
         if (show_photo) {
             /* graded: a stop and a half darker, within its run */
             for (int x = x0; x <= x1; x++) {
                 const unsigned c = row[x] - SHOW_PHOTO;
                 if (ids[x] >= from_id && c < PHOTO_END - SHOW_PHOTO) {
-                    const unsigned from = c < PHOTO_GREY_N ? 0 : c < PHOTO_GREY_N + PHOTO_HUE_N ? PHOTO_GREY_N
-                                                                                                 : PHOTO_GREY_N + PHOTO_HUE_N;
+                    const unsigned from = photo_run_from(c);
                     row[x] = (uint8_t)(SHOW_PHOTO + (c >= from + 6 ? c - 6 : from));
                 }
             }
@@ -2900,7 +2933,7 @@ __attribute__((always_inline)) static inline void show_span(uint8_t *fb, int y, 
             }
             const int t = level - (static_lines && (down >> 16 & 1) ? 4 : 0) -
                           (int)(((r >> (((x - x0) & 3) * 8)) & 0xff) * PHOTO_STATIC_SPREAD >> 8);
-            row[x] = (uint8_t)(SHOW_PHOTO + clamp_int(t, 0, PHOTO_GREY_N - 1));
+            row[x] = (uint8_t)(PHOTO_BODY + clamp_int(t, 0, PHOTO_GREY_N - 1));
         }
         static_seed = r;
         memset(ids + x0, show_id, x1 - x0 + 1);
@@ -3192,9 +3225,11 @@ static int show_band(const float *n, const float *view) {
 #define PHOTO_EXPOSURE 1.2f /* how much the picture is exposed for the light */
 static float photo_lamp[3], photo_lamp_r2;
 static float photo_off[MAT_HOT];
+static uint8_t photo_run[MAT_HOT]; /* each material's run's first entry (photo_palette) */
 static const struct { uint8_t squarings; float strength; } photo_gloss[MAT_HOT] = {
-    [MAT_CASE] = {5, 0.5f},   [MAT_COVER] = {5, 0.5f},  [MAT_CAP] = {3, 0.3f},   [MAT_EXTRA] = {4, 0.4f},
+    [MAT_CASE] = {5, 0.5f},   [MAT_COVER] = {6, 12.0f}, /* glass: its own light is dim (PHOTO_GLASS_ALBEDO) */  [MAT_CAP] = {3, 0.3f},   [MAT_EXTRA] = {4, 0.4f},
     [MAT_SCREEN] = {6, 0.9f}, [MAT_RUBBER] = {3, 0.1f}, [MAT_GLASS] = {6, 0.9f}, [MAT_DONGLE] = {5, 0.5f},
+    [MAT_METAL] = {5, 1.2f},
 };
 
 /* log2, near enough (to ~0.005) and with no library call */
@@ -3245,8 +3280,8 @@ static float photo_light(const float *p, const float *n, int mat) {
  * (n of them), turned to `normal`: graded across the picture from how lit
  * three of its corners are. */
 static void photo_face(uint8_t *fb, const float (*pts)[3], float (*c)[3], int n, const float *normal, int mat) {
-    const int run = mat == MAT_EXTRA ? PHOTO_AMBER : mat == MAT_SCREEN ? PHOTO_SCREEN : SHOW_PHOTO;
-    const int top = (run == SHOW_PHOTO ? PHOTO_GREY_N : PHOTO_HUE_N) - 1;
+    const int run = photo_run[mat];
+    const int top = (run < PHOTO_AMBER ? PHOTO_GREY_N : PHOTO_HUE_N) - 1;
     const int at[3] = {0, n / 3, 2 * n / 3};
     float x[3], y[3], t[3];
     bool flat = false;
@@ -3280,7 +3315,7 @@ static void photo_face(uint8_t *fb, const float (*pts)[3], float (*c)[3], int n,
     t_hi = t[2] > t_hi ? t[2] : t_hi;
     photo_lo = (uint8_t)clamp_int(floor_int(t_lo), 0, top);
     photo_hi = (uint8_t)clamp_int(ceil_int(t_hi), photo_lo, top);
-    show_fill(fb, c, n, (uint8_t)run, FILL_GRADED, 0);
+    show_fill(fb, c, n, (uint8_t)run, show_glass && mat == MAT_COVER ? FILL_GLASS : FILL_GRADED, 0);
 }
 
 /* A flat face (world points), if it faces the camera: `n` is its outward
@@ -3484,7 +3519,7 @@ static void show_dial(uint8_t *fb, const struct fx_part *p, float r, float z0, f
         const float u = mark_uv[i][0], v = mark_uv[i][1] * r;
         part_point(mark[i], p, u * c - v * sn, u * sn + v * c, z1);
     }
-    show_face(fb, (const float(*)[3])mark, 4, up, MAT_CASE, FILL_SOLID);
+    show_face(fb, (const float(*)[3])mark, 4, up, show_photo ? MAT_RUBBER : MAT_CASE, FILL_SOLID);
 }
 
 #define ROLLER_RIBS 8 /* ribs round the part of it that shows */
@@ -3529,7 +3564,7 @@ static void show_roller(uint8_t *fb, const struct fx_part *p, float half_len, fl
             nrm[c] = tip[c] - axis[c];
         }
         norm3(nrm);
-        show_face(fb, (const float(*)[3])cap, 17, nrm, MAT_RUBBER, FILL_SOLID);
+        show_face(fb, (const float(*)[3])cap, 17, nrm, mat == MAT_METAL ? MAT_METAL : MAT_RUBBER, FILL_SOLID);
     }
     for (int k = 0; k + 1 < n; k++) {
         float strip[4][3], nrm[3];
@@ -3538,9 +3573,9 @@ static void show_roller(uint8_t *fb, const struct fx_part *p, float half_len, fl
         part_point(strip[2], p, r * cosf(at[k + 1]), half_len, z + r * sinf(at[k + 1]));
         part_point(strip[3], p, r * cosf(at[k + 1]), -half_len, z + r * sinf(at[k + 1]));
         show_normal((const float(*)[3])strip, axis, nrm);
-        /* every other rib dark: which rib this strip's middle is in */
+        /* every other rib dark (but metal, all of it, its ribs in the light): which rib this strip's middle is in */
         const int which = (int)floorf(((at[k] + at[k + 1]) / 2 - roll) / rib);
-        show_face(fb, (const float(*)[3])strip, 4, nrm, which & 1 ? MAT_RUBBER : mat, FILL_SOLID);
+        show_face(fb, (const float(*)[3])strip, 4, nrm, which & 1 && mat != MAT_METAL ? MAT_RUBBER : mat, FILL_SOLID);
     }
 }
 
@@ -3570,6 +3605,43 @@ static int show_away(const struct fx_input *in, const struct fx_part *p, int mat
 static bool show_stems;
 #define SHOW_STEM_PX 1.5f
 
+/* A half's screen, part `p`, at height `z`: its edge, then the screen. */
+static void show_screen(uint8_t *fb, const struct fx_part *p, float z) {
+    static const int8_t corner[4][2] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
+    static const float up[3] = {0, 0, 1};
+    const float hw = p->w / 2.0f, hh = p->h / 2.0f;
+    float quad[4][3];
+    for (int i = 0; i < 4; i++) {
+        part_point(quad[i], p, corner[i][0] * (hw - 2), corner[i][1] * (hh - 2), z);
+    }
+    show_next();
+    show_face(fb, (const float(*)[3])quad, 4, up, MAT_GLASS, FILL_SOLID);
+    for (int i = 0; i < 4; i++) {
+        part_point(quad[i], p, corner[i][0] * (hw - 8), corner[i][1] * (hh - 8), z);
+    }
+    show_face(fb, (const float(*)[3])quad, 4, up, MAT_SCREEN, FILL_GLINT);
+}
+
+/* Under a glass cover (show_glass), on half `side`: the controller, a
+ * board where the screen is (on a half with none, where the other half's
+ * is), and the screen on it. */
+#define SHOW_CONTROLLER 4 /* the controller's height on the case */
+static void show_under_glass(uint8_t *fb, int side) {
+    for (int i = 0; i < shape->n_extras; i++) {
+        struct fx_part p = shape->extras[i];
+        if ((p.kind & FX_PART_KIND) != FX_PART_SCREEN) {
+            continue;
+        }
+        const bool here = (p.kind & FX_PART_BOTH) || ((p.kind & FX_PART_RIGHT) != 0) == (side < 0);
+        p.kind = (uint8_t)((p.kind & ~FX_PART_RIGHT) | (side < 0 ? FX_PART_RIGHT : 0));
+        show_box(fb, &p, p.w / 2.0f + 10, p.h / 2.0f + 12, 1, SHOW_PCB, SHOW_PCB + SHOW_CONTROLLER, MAT_RUBBER, true);
+        if (here) {
+            show_screen(fb, &p, SHOW_PCB + SHOW_CONTROLLER + 0.5f);
+        }
+        return;
+    }
+}
+
 /* Part `p` (key position `key`, or -1 for an extra). */
 static void show_part(uint8_t *fb, const struct fx_input *in, const struct fx_part *p, int key) {
     const float hw = p->w / 2.0f, hh = p->h / 2.0f;
@@ -3596,35 +3668,25 @@ static void show_part(uint8_t *fb, const struct fx_input *in, const struct fx_pa
     case FX_PART_ROLLER: {
         /* glowing when turned (a turn comes as a press) or pressed, a little
          * down while pressed, turned as its encoder is */
-        int mat = MAT_EXTRA;
+        /* silver rollers where the board's colours are known (the Waterfowl's) */
+        int mat = show_photo && shape == &fx_boards[FX_BOARD_WATERFOWL] && (p->kind & FX_PART_KIND) == FX_PART_ROLLER
+                      ? MAT_METAL
+                      : MAT_EXTRA;
         show_key_state(in, key, &mat);
         mat = show_away(in, p, mat);
         const bool held = key >= 0 && key < 64 && (in->held >> key & 1);
         const int encoder = key >= 0 ? key_encoder(key) : -1;
         const float turn = encoder >= 0 ? knob_shown[encoder] : 0;
         if ((p->kind & FX_PART_KIND) == FX_PART_DIAL) {
-            show_dial(fb, p, hw - 4, SHOW_PCB, SHOW_PCB + 44 - (held ? SHOW_PRESS / 2 : 0), mat, turn);
+            show_dial(fb, p, hw - 4 < SHOW_DIAL_R ? hw - 4 : SHOW_DIAL_R, SHOW_PCB, SHOW_PCB + 44 - (held ? SHOW_PRESS / 2 : 0), mat, turn);
         } else {
             show_roller(fb, p, hh - 3, hw - 1, mat, turn, held ? SHOW_PRESS / 2 : 0);
         }
         break;
     }
-    case FX_PART_SCREEN: {
-        static const int8_t corner[4][2] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
-        static const float up[3] = {0, 0, 1};
-        float quad[4][3];
-        const float z = SHOW_PCB + (shape->cover ? SHOW_COVER : 0) + 0.5f;
-        for (int i = 0; i < 4; i++) {
-            part_point(quad[i], p, corner[i][0] * (hw - 2), corner[i][1] * (hh - 2), z);
-        }
-        show_next();
-        show_face(fb, (const float(*)[3])quad, 4, up, MAT_GLASS, FILL_SOLID);
-        for (int i = 0; i < 4; i++) {
-            part_point(quad[i], p, corner[i][0] * (hw - 8), corner[i][1] * (hh - 8), z);
-        }
-        show_face(fb, (const float(*)[3])quad, 4, up, MAT_SCREEN, FILL_GLINT);
+    case FX_PART_SCREEN:
+        show_screen(fb, p, SHOW_PCB + (shape->cover ? SHOW_COVER : 0) + 0.5f);
         break;
-    }
     default:
         show_box(fb, p, hw, hh, 2, SHOW_PCB, SHOW_PCB + 12, MAT_RUBBER, true);
     }
@@ -3669,6 +3731,9 @@ static void show_half(uint8_t *fb, const struct fx_input *in, int side) {
     show_extrude(fb, shape->outline, shape->n_outline, 0, SHOW_PCB, side, MAT_CASE);
     const uint8_t top_id = show_id;
     if (shape->cover) {
+        if (show_glass) {
+            show_under_glass(fb, side);
+        }
         show_extrude(fb, shape->cover, shape->n_cover, SHOW_PCB, SHOW_PCB + SHOW_COVER, side, MAT_COVER);
     }
     stage("CAS");
@@ -3723,6 +3788,9 @@ static void show_half(uint8_t *fb, const struct fx_input *in, int side) {
     }
     stage("SHD");
     for (int i = 0; i < n; i++) {
+        if (show_glass && shape->cover && (parts[i].kind & FX_PART_KIND) == FX_PART_SCREEN) {
+            continue; /* under the glass (show_under_glass) */
+        }
         if (show_part_off(&parts[i])) {
             for (int k = show_part_ids(&parts[i]); k > 0; k--) {
                 show_next();
@@ -4194,7 +4262,7 @@ static inline uint8_t photo_darker(uint8_t color, unsigned by) {
     if (c >= PHOTO_END - SHOW_PHOTO) {
         return color;
     }
-    const unsigned from = c < PHOTO_GREY_N ? 0 : c < PHOTO_GREY_N + PHOTO_HUE_N ? PHOTO_GREY_N : PHOTO_GREY_N + PHOTO_HUE_N;
+    const unsigned from = photo_run_from(c);
     return (uint8_t)(SHOW_PHOTO + (c >= from + by ? c - by : from));
 }
 
@@ -4263,8 +4331,8 @@ static void photo_edges(uint8_t *fb) {
                     f[k] = photo_darker(was, PHOTO_STEPS);
                     continue;
                 }
-                const unsigned t = (unsigned)(was - SHOW_PHOTO);
-                if (t < PHOTO_CREASE || t >= PHOTO_GREY_N) {
+                const unsigned t = (unsigned)(was - SHOW_PHOTO), from = t < PHOTO_GREY_N ? 0 : PHOTO_GREY_N;
+                if (t < from + PHOTO_CREASE || t >= 2 * PHOTO_GREY_N) {
                     continue;
                 }
                 /* the darkest neighbour of this solid in the grey run, beside or below
@@ -4272,13 +4340,14 @@ static void photo_edges(uint8_t *fb) {
                 unsigned least = t, o;
 #define CREASE_NEAR(tone, nid)                                                                                   \
     o = (unsigned)((tone) - SHOW_PHOTO);                                                                         \
-    least = (nid) == id && o < least ? o : least
+    least = (nid) == id && o < least && o >= from ? o : least
                 CREASE_NEAR(before_left, l);
                 CREASE_NEAR(right, r);
                 CREASE_NEAR(below[k], c[k + down]);
 #undef CREASE_NEAR
                 if (t - least >= PHOTO_CREASE) {
-                    f[k] = (uint8_t)(SHOW_PHOTO + (t + PHOTO_STEPS < PHOTO_GREY_N - 1 ? t + PHOTO_STEPS : PHOTO_GREY_N - 1));
+                    const unsigned top = from + PHOTO_GREY_N - 1;
+                    f[k] = (uint8_t)(SHOW_PHOTO + (t + PHOTO_STEPS < top ? t + PHOTO_STEPS : top));
                 }
             }
         }
@@ -4336,9 +4405,16 @@ static void shot_camera(int shot, float u, float *target, float *view) {
     view[2] = k[5] * half;
 }
 
+/* Whether Showroom has the Waterfowl's own colours (showroom_waterfowl). */
+static bool photo_waterfowl(void) { return shape == &fx_boards[FX_BOARD_WATERFOWL]; }
+
 /* A material's colour as light, 0..1 a channel (sRGB taken as gamma 2). */
 static void photo_linear(int mat, float *out) {
-    const struct color c = showroom_materials[mat][BAND_LIT];
+    struct color c = showroom_materials[mat][BAND_LIT];
+    if (photo_waterfowl() && mat < (int)(sizeof(showroom_waterfowl) / sizeof(showroom_waterfowl[0]))) {
+        const struct color own = showroom_waterfowl[mat];
+        c = own.r || own.g || own.b ? own : c;
+    }
     out[0] = (c.r / 255.0f) * (c.r / 255.0f);
     out[1] = (c.g / 255.0f) * (c.g / 255.0f);
     out[2] = (c.b / 255.0f) * (c.b / 255.0f);
@@ -4346,18 +4422,24 @@ static void photo_linear(int mat, float *out) {
 
 /* The graded runs: tone k of a run is its colour in light lowest *
  * 2^(k / PHOTO_STEPS), exposed as film is (rolling off into white); and each
- * material's place on its run (photo_off). The grey run is the keycaps'
- * colour, the others darker greys on it. */
+ * material's run (photo_run) and place on it (photo_off). The keycaps' run
+ * is their colour; the body's is the case's on a board with its own colours
+ * (the Waterfowl's white), else the keycaps' too, the others darker greys
+ * on it. The extra keys and dials are amber on their own run, or on the
+ * keycaps' with the Waterfowl's. */
 static void photo_palette(uint16_t *palette) {
-    static const struct { int at, n, mat; float top; } runs[] = {
+    const bool own = photo_waterfowl();
+    const struct { int at, n, mat; float top; } runs[] = {
         {SHOW_PHOTO, PHOTO_GREY_N, MAT_CAP, 2.2f},
+        {PHOTO_BODY, PHOTO_GREY_N, own ? MAT_CASE : MAT_CAP, 2.2f},
         {PHOTO_AMBER, PHOTO_HUE_N, MAT_EXTRA, 2.0f},
         {PHOTO_SCREEN, PHOTO_HUE_N, MAT_SCREEN, 2.0f},
     };
-    float lowest[3];
-    for (int r = 0; r < 3; r++) {
+    float lowest[4], run_y[4];
+    for (int r = 0; r < 4; r++) {
         float hue[3];
         photo_linear(runs[r].mat, hue);
+        run_y[r] = 0.2f * hue[0] + 0.7f * hue[1] + 0.1f * hue[2];
         lowest[r] = runs[r].top / exp2f((runs[r].n - 1) / (float)PHOTO_STEPS);
         for (int k = 0; k < runs[r].n; k++) {
             const float light = lowest[r] * exp2f(k / (float)PHOTO_STEPS);
@@ -4368,15 +4450,15 @@ static void photo_palette(uint16_t *palette) {
             palette[runs[r].at + k] = color565((struct color){rgb[0], rgb[1], rgb[2]});
         }
     }
-    float cap[3];
-    photo_linear(MAT_CAP, cap);
-    const float cap_y = 0.2f * cap[0] + 0.7f * cap[1] + 0.1f * cap[2];
     for (int m = 0; m < MAT_HOT; m++) {
-        const int r = m == MAT_EXTRA ? 1 : m == MAT_SCREEN ? 2 : 0;
+        const int r = m == MAT_CAP || (own && m == MAT_EXTRA) ? 0 : m == MAT_EXTRA ? 2 : m == MAT_SCREEN ? 3 : 1;
         float c[3];
         photo_linear(m, c);
-        const float albedo = r ? 1 : (0.2f * c[0] + 0.7f * c[1] + 0.1f * c[2]) / cap_y;
-        photo_off[m] = PHOTO_STEPS * log2f(PHOTO_EXPOSURE * albedo / lowest[r]);
+        /* on its own hue's run, the run's colour; on a shared one, its own lightness on it */
+        const float albedo = r >= 2 ? 1 : (0.2f * c[0] + 0.7f * c[1] + 0.1f * c[2]) / run_y[r];
+        photo_run[m] = (uint8_t)runs[r].at;
+        photo_off[m] = PHOTO_STEPS * log2f(PHOTO_EXPOSURE * (m == MAT_COVER && show_glass ? PHOTO_GLASS_ALBEDO : albedo) /
+                                           lowest[r]);
     }
 }
 
@@ -4384,6 +4466,7 @@ static void showroom_start(uint16_t *palette) {
     show_halves = false;
     show_toned = false;
     show_photo = true;
+    show_glass = true;
     static_level = static_target = 14;
     static_hold = static_stutter = 0;
     show_close = true;
@@ -4799,6 +4882,7 @@ static void board_start(uint16_t *palette) {
     show_stems = false;      /* the caps hide them all but a few pixels, and they cost ~1 fps */
     show_toned = true;       /* its faces in tones of their colour */
     show_photo = false;
+    show_glass = false;
     board_time = (float)(rnd() % 600);
     board_looks();
     show_glint = -10000; /* no glint sweeping over it */

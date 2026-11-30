@@ -29,6 +29,8 @@ After 15 minutes without a key, or when the lock key is let go, a
 screensaver takes over: **Warp** (stars to light speed), **Code** (an alien
 script written down the page), **Life** (Conway's Game of Life) or
 **Showroom** (the keyboard in 3D, in the colours of the README's pictures,
+the Waterfowl in its own: a white case, cream keys and dials, silver
+rollers; the controllers under clear glass covers;
 lit like a studio photograph and filmed like a car advert: the screen
 breaks into tiles that tumble away with the board behind, then it cuts
 between shots of the board on a desk, the dongle's screen showing static

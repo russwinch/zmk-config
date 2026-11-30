@@ -205,6 +205,17 @@ static const struct color showroom_materials[][5] = {
     {{14, 15, 18}, {28, 30, 35}, {44, 47, 54}, {80, 100, 130}, {140, 150, 170}},      /* switches, rollers' ribs */
     {{12, 14, 17}, {24, 27, 31}, {36, 40, 46}, {70, 90, 120}, {130, 150, 180}},       /* screen edges: #1d2126 */
     {{20, 19, 23}, {40, 38, 44}, {64, 61, 70}, {110, 140, 190}, {180, 188, 205}},      /* the dongle, and the tiles' backs */
+    {{118, 76, 22}, {190, 130, 44}, {232, 170, 70}, {255, 214, 150}, {255, 245, 222}}, /* rollers: as the extra keys */
+};
+/* Showroom's photographic look (show_photo) takes each material's lit
+ * colour above, but on a board whose own colours are known, these instead
+ * (the Waterfowl here: a white case, cream keys and dials, silver rollers).
+ * {0} keeps the one above. */
+static const struct color showroom_waterfowl[] = {
+    [0] = {236, 236, 232}, /* the case */
+    [2] = {226, 214, 184}, /* keycaps */
+    [3] = {226, 214, 184}, /* the extra keys and dials */
+    [8] = {200, 204, 210}, /* rollers */
 };
 static const struct color showroom_glow = {110, 230, 255};
 static const struct color showroom_ink = {2, 3, 6};
