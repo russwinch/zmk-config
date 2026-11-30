@@ -360,6 +360,15 @@ async SPI.
   (What helped).
 - **The quarter-size screen map with keys as quads**: the keys vanished,
   each being ~1 px with a 0.6 px inset. They are now drawn as dots.
+- **Each key's corners turned to the camera once** (after 506), not once
+  for each face they are on: idle wide shot (emulator, 120 frames from 60)
+  Waterfowl 25.6 to 25.9 ms, Urchin 27.7 to 28.1, all in KEY. From afar
+  only a side or two of a key faces the camera, so turning all eight up
+  front costs more than it saves.
+- **Showroom's spare memory for Board** (after 506): nothing found to keep
+  there. Board's backdrop changes every frame (time, the camera's turn and
+  roll), and the edges a fill crosses are already sorted by top in every
+  fill, shadows included (the desk shadows' own work is ~0.1 ms).
 - **Running out of RAM silently** (376-382: black screen, the heap down to
   36 B). `CONFIG_INIT_STACKS` was blamed first but wasn't the cause. The
   sending thread didn't fit the Waterfowl until the display thread's stack
@@ -375,9 +384,10 @@ Speed, wide shot (drawing-bound; aim for DRAW ~33 ms):
      times (case, shadows, keys). Drawing front to back with a per-row list
      of covered spans would fill only the gaps. It is the most work, and
      there is no RAM for a depth buffer.
-2. **CAS (6-7) + SHD (3-4)**. The desk and key shadows find each row's
-   crossings over every edge of the outlines, twice. Caching the outline's
-   edges sorted by top, as the face fills do, should help.
+2. **CAS (6-7) + SHD (3-4)**. The fills already sort their edges by top
+   (see Didn't help: the spare memory). What is left is each face's
+   set-up and each row's spans (`show_span`'s rounding, the crossings'
+   insertion sort); profile the wide shot by lines before trying.
 3. **FLR (8-9)**: a cheaper backdrop, such as tones worked out once per row
    or sparse points. This changes the look, so ask first.
 4. **EDG (4 wide, 6-14 close)**: a wider fast path (groups inside one solid
