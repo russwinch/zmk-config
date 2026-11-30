@@ -2601,7 +2601,7 @@ enum { FILL_SOLID, FILL_GLINT, FILL_FLOOR_SHADOW, FILL_TOP_SHADOW, FILL_PICTURE,
 
 /* Showroom's photographic shading: on, and the face being filled graded
  * across the picture, in 4096ths of a tone (photo_tone(x, y) = c + a x + b y),
- * from palette entry photo_base up to photo_top tones above it. */
+ * from palette entry photo_base, kept photo_lo to photo_hi tones above it. */
 static bool show_photo;
 /* Showroom's dongle screen shows static, dark as an old television's, in
  * scanlines: each pixel a random grey up to
@@ -2612,7 +2612,7 @@ static float static_level, static_target, static_hold, static_stutter;
 static uint8_t static_id;
 static uint32_t static_seed = 0x9e3779b9u;
 static int32_t photo_a, photo_b, photo_c;
-static uint8_t photo_base, photo_top;
+static uint8_t photo_base, photo_lo, photo_hi;
 /* a 4x4 Bayer pattern in 4096ths of a tone, for the dithering between tones:
  * over half a tone, so a pixel takes the nearest tone flat but across the
  * middle of a step. Over a whole tone (to build 466) every face was a
@@ -2801,9 +2801,9 @@ __attribute__((always_inline)) static inline void show_span(uint8_t *fb, int y, 
         /* each pixel its tone, dithered between the two nearest */
         int32_t t = photo_c + photo_b * y + photo_a * x0;
         const int16_t *const d = photo_dither + (y & 3) * 4;
-        const int top = photo_top;
+        const int lo = photo_lo, hi = photo_hi;
         const uint8_t base = photo_base;
-#define GRADED(x) (base + clamp_int((t + d[(x) & 3]) >> 12, 0, top))
+#define GRADED(x) (base + clamp_int((t + d[(x) & 3]) >> 12, lo, hi))
         int x = x0;
         for (; x <= x1 && (x & 3); x++, t += photo_a) {
             row[x] = (uint8_t)GRADED(x);
@@ -3231,7 +3231,15 @@ static void photo_face(uint8_t *fb, const float (*pts)[3], float (*c)[3], int n,
     photo_b = (int32_t)(b * 4096);
     photo_c = (int32_t)(clampf(c0, -1000, 1000) * 4096);
     photo_base = (uint8_t)run;
-    photo_top = (uint8_t)top;
+    /* no lighter or darker than its corners, but for the dither: a face seen
+     * nearly edge on is a sliver whose corners nearly line up on the
+     * picture, so the grade through them runs wild, and the pixels it
+     * catches came out white along the covers' and cases' edges */
+    float t_lo = t[0] < t[1] ? t[0] : t[1], t_hi = t[0] < t[1] ? t[1] : t[0];
+    t_lo = t[2] < t_lo ? t[2] : t_lo;
+    t_hi = t[2] > t_hi ? t[2] : t_hi;
+    photo_lo = (uint8_t)clamp_int(floor_int(t_lo), 0, top);
+    photo_hi = (uint8_t)clamp_int(ceil_int(t_hi), photo_lo, top);
     show_fill(fb, c, n, (uint8_t)run, FILL_GRADED, 0);
 }
 
