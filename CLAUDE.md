@@ -190,7 +190,9 @@ user's own computer: a cloud session can't see USB drives.
   `fx_transition` from the first key (`stage_transition`), so
   `fx_transition_step` gives it `show_out`, and it flies up to an overview
   and down into the dongle's screen (`SHOW_OUT_*`) before the rows break
-  up from `FX_SAVER_DETUNE_FROM_MS`.
+  up from `FX_SAVER_DETUNE_FROM_MS`. The screen's scanlines are its own
+  (`STATIC_LINES`, `static_line_at`), so they widen as it closes in; too
+  small to show, it falls back to every other row.
 - Board reuses Showroom's solids, camera and palette layout (coloured
   from the theme in `board_colors`, its own entries after Showroom's), and
   swaps the backdrop, ink and glint for its own (`BOARD_INK` and after).
