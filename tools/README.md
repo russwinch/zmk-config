@@ -46,7 +46,13 @@ Prints the average frame in ms, and Board's stages. The dongle takes about
 tools/fx_m4.py                          # Board on the Urchin, 100 frames
 tools/fx_m4.py --fx 7 --board waterfowl # Showroom on another board
 tools/fx_m4.py --compare origin/main    # main's code first, then yours
+tools/fx_m4.py --fx 7 --transition collapse --from 0  # the way into Showroom, over Typist
 ```
+
+With `--transition` it times a screensaver's way in (from `--base`, Typist
+by default, into `--fx`), its way out (`glitch`, `cut`) or the panel going
+off and on (`crt_off`, `static`) over the whole run, and prints the
+transition's own rows apart from the animation's frame.
 
 ## half_status_preview.py
 
