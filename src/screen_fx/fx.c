@@ -3281,11 +3281,14 @@ static void show_roller(uint8_t *fb, const struct fx_part *p, float half_len, fl
     }
 }
 
-/* How far key `key` is down (quarter mm), and the colour it glows. */
+/* How far key `key` is down (quarter mm), and the colour it glows (not in
+ * Showroom's photographic look: a pressed key just goes down). */
 static float show_key_state(const struct fx_input *in, int key, int *mat) {
     const uint8_t heat = key < 64 ? show_heat[key] : 0;
     const bool held = key < 64 && (in->held >> key & 1);
-    *mat = heat > 170 || held ? MAT_HOT + 2 : heat > 100 ? MAT_HOT + 1 : heat > 30 ? MAT_HOT : *mat;
+    if (!show_photo) {
+        *mat = heat > 170 || held ? MAT_HOT + 2 : heat > 100 ? MAT_HOT + 1 : heat > 30 ? MAT_HOT : *mat;
+    }
     return held || heat > 200 ? SHOW_PRESS : 0;
 }
 
