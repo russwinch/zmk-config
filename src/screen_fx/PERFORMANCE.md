@@ -91,6 +91,12 @@ Waterfowl: 30.3, 26.5, 32.7 (before the speed-ups below).
     (`photo_jump`, a byte at a time in a word). Remembering each word's
     jumps for the next word and row was slower (36.9).
   - The sparkles are gone (the user's call; they cost nothing measurable).
+- Close-ups were then fine but the wide shot still read blurry: a key
+  there is ~6-8 px, and darkening each solid's own edge a stop gave it a
+  ring of the case's grey. Now a solid's pixels next to one in front are
+  two stops darker (the gap's shadow, outside each key) and its own edge
+  is left clean, but for a stop against the backdrop. No cost. Pressed
+  keys no longer glow blue in Showroom (the user: out of place).
 - On the dongle the screensaver is always Showroom for now
   (`FX_ODDS_ONLY`); put its odds back when its look is settled.
 
