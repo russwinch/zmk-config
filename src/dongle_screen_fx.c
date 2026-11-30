@@ -238,10 +238,10 @@ static uint32_t notice_until;
  *
  *   SAVER_IN   its way in (fx_saver_way_in), over the still of what was showing
  *   SAVER_ON   just the animation
- *   SAVER_OUT  a key was pressed: it reacts to the typing, and loses its
- *              signal into snow
- *   SAVER_CUT  the wanted screen is running again and tunes in through
- *              the snow
+ *   SAVER_OUT  a key was pressed: it reacts to the typing, then breaks up
+ *              into snow
+ *   SAVER_CUT  the wanted screen is running again and rolls in over the
+ *              screensaver's still
  *
  * Only one animation can run (they share their memory), so the other
  * picture in a transition is always a still: the last frame sent, which
