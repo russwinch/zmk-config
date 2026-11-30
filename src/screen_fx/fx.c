@@ -5578,6 +5578,14 @@ static uint16_t dimmed(uint16_t c, int k) {
     return (uint16_t)((((c >> 11) & 31) * k >> 8) << 11 | (((c >> 5) & 63) * k >> 8) << 5 | ((c & 31) * k >> 8));
 }
 
+/* The same, `k` 32nds of itself (0..32): coarser, but a few instructions
+ * for a pixel (the three channels spread over a word, one multiply). */
+static inline uint16_t dim32(uint16_t c, unsigned k) {
+    uint32_t w = (c | (uint32_t)c << 16) & 0x07e0f81fu;
+    w = (w * k >> 5) & 0x07e0f81fu;
+    return (uint16_t)(w | w >> 16);
+}
+
 /* The same number every time for the same (x, y): what makes a block or a
  * row glitch together. */
 static uint32_t hash(int x, int y) {
@@ -5687,11 +5695,17 @@ void fx_transition_step(const struct fx_transition *tr) {
  */
 static void melt_row(const struct fx_transition *tr, int y, uint16_t *out) {
     const float sway = sinf(y * 0.2f + tr->t * 10) * 2.5f, stretch = 0.58f + 0.42f * y / FX_H;
+    /* multiplied out, as a division by a constant is still a division */
+    const float run = tr->t * (1 / (1 - MELT_LAST)), from = MELT_LAST / 255 / (1 - MELT_LAST), fall = 230 * stretch;
     for (int x = 0; x < FX_W; x++) {
-        const float u = clampf((tr->t - melt_from[x] * (MELT_LAST / 255)) / (1 - MELT_LAST), 0, 1);
-        const float sy = y - u * u * 230 * stretch;
+        const float u = clampf(run - melt_from[x] * from, 0, 1);
+        const float sy = y - u * u * fall;
         if (sy < 0) {
             out[x] = 0;
+            continue;
+        }
+        if (u <= 0) {
+            out[x] = tr->old_palette[tr->old[y * FX_W + x]]; /* not running yet */
             continue;
         }
         const uint16_t c = tr->old_palette[pixel_at(tr->old, x + (int)(sway * u), (int)sy)];
@@ -5764,22 +5778,64 @@ static int direction(float dx, float dy) {
  * of it and grows until nothing is left; and it dims. The stars are over it
  * from the start.
  */
+/* hashf(direction, 5) for each of hyperspace_row's directions, in 65536ths */
+static const uint16_t warp_rates[141] = {
+    53154, 8546, 34186, 50155, 1766, 46286, 30347, 22080, 53090, 47811, 31085, 10891,
+    18176, 28963, 7082, 51312, 2890, 59113, 26195, 1744, 7685, 57749, 986, 17336,
+    58244, 44920, 4072, 18031, 10509, 61357, 43042, 15962, 11976, 60863, 35491, 37575,
+    16240, 34609, 23901, 24958, 42282, 61103, 42037, 54724, 36752, 23659, 53693, 11547,
+    45512, 28117, 25125, 32463, 64552, 14466, 30807, 43698, 43125, 29106, 65245, 22006,
+    13982, 3836, 38833, 60064, 52966, 36212, 44299, 54071, 29659, 29603, 11379, 7927,
+    10621, 32549, 34958, 26024, 2251, 33751, 48312, 38836, 61535, 28144, 53009, 31898,
+    54669, 46556, 21025, 18415, 48532, 8724, 41889, 21694, 39762, 55463, 18444, 17519,
+    5504, 29874, 50065, 60151, 64666, 30916, 40792, 55552, 35456, 11989, 62881, 65137,
+    4088, 64813, 11999, 1874, 32758, 47105, 38029, 31405, 36242, 21026, 25793, 26280,
+    401, 19564, 50915, 43273, 25844, 32412, 11098, 38629, 19715, 40762, 49639, 51193,
+    1132, 44663, 19997, 3377, 43603, 57703, 48730, 28792, 60604,
+};
+
 static void hyperspace_row(const struct fx_transition *tr, int y, uint16_t *out) {
-    const float t = tr->t, zoom = 8.5f * t * t * sqrtf(t), hole = 60 * t * t * t;
-    const int dim = (int)(256 * (1 - 0.5f * t));
+    const float t = tr->t, zoom = 8.5f * t * t * sqrtf(t), hole = 60 * t * t * t, hole2 = hole * hole;
+    const unsigned dim = (unsigned)(32 * (1 - 0.5f * t) + 0.5f);
     const uint8_t *fb = &tr->fb[y * FX_W];
+    const float cx = warp_cx, cy = warp_cy, dy = y - cy, step = TWO_PI / 140;
+    /* Each of 140 directions from the vanishing point is blown up at its own
+     * rate. Along the row the direction only turns one way, so rather than
+     * an arctan a pixel, the row is walked from one direction's edge to the
+     * next (where it meets the row: one division each), and each
+     * direction's rate (and the division by it) is worked out once. */
+    const bool falls = dy > 0; /* the angle falls as x grows (dy > 0), or rises */
+    int bin = clamp_int((int)((atan2f(dy, -cx) + 3.14159265f) * (140 / TWO_PI)), 0, 140);
+    float edge = (falls ? bin : bin + 1) * step - 3.14159265f, ec = cosf(edge), es = sinf(edge);
+    const float turn_c = cosf(step), turn_s = falls ? -sinf(step) : sinf(step);
+    float next = es * dy > 1e-6f ? cx + dy * ec / es : 1e9f; /* where the row meets that edge */
+    float k = 0, lim = 0;
+    bool fresh = true;
     for (int x = 0; x < FX_W; x++) {
+        while (x >= next) {
+            bin += falls ? -1 : 1;
+            const float c = ec * turn_c - es * turn_s;
+            es = es * turn_c + ec * turn_s;
+            ec = c;
+            next = es * dy > 1e-6f ? cx + dy * ec / es : 1e9f;
+            fresh = true;
+        }
         if (fb[x]) {
             out[x] = tr->palette[fb[x]];
             continue;
         }
-        const float dx = x - warp_cx, dy = y - warp_cy;
-        const float s = 1 + zoom * (0.25f + 1.75f * hashf(direction(dx, dy), 5));
-        const int sx = (int)(warp_cx + dx / s), sy = (int)(warp_cy + dy / s);
-        if (sqrtf(dx * dx + dy * dy) < hole * s || (unsigned)sx >= FX_W || (unsigned)sy >= FX_H) {
+        if (fresh) {
+            const float s = 1 + zoom * (0.25f + 1.75f / 65536 * warp_rates[bin]);
+            k = 1 / s;
+            lim = hole2 * s * s;
+            fresh = false;
+        }
+        const float dx = x - cx;
+        const int sx = (int)(cx + dx * k), sy = (int)(cy + dy * k);
+        if (dx * dx + dy * dy < lim || (unsigned)sx >= FX_W || (unsigned)sy >= FX_H) {
             out[x] = 0;
         } else {
-            out[x] = dimmed(tr->old_palette[tr->old[sy * FX_W + sx]], dim);
+            out[x] = dim32(tr->old_palette[tr->old[sy * FX_W + sx]], dim);
         }
     }
 }
@@ -5793,9 +5849,10 @@ static void hyperspace_row(const struct fx_transition *tr, int y, uint16_t *out)
 static void glitch_row(const struct fx_transition *tr, int y, uint16_t *out) {
     const float secs = tr->t * (FX_SAVER_OUT_MS / 1000.0f), from = FX_SAVER_GLITCH_FROM_MS / 1000.0f;
     const uint8_t *fb = tr->fb;
+    const uint16_t *const palette = tr->palette;
     if (secs <= from) {
         for (int x = 0; x < FX_W; x++) {
-            out[x] = tr->palette[fb[y * FX_W + x]];
+            out[x] = palette[fb[y * FX_W + x]];
         }
         return;
     }
@@ -5806,19 +5863,31 @@ static void glitch_row(const struct fx_transition *tr, int y, uint16_t *out) {
     const int split = (int)((burst ? 1.5f : 0) + 8 * gb * hashf(frame, 3));
     const bool rolls = g > 0.75f && hashf(frame / 3, 9) < (g - 0.75f) * 2;
     const int yy = rolls ? (y + (int)(hashf(frame / 3, 10) * FX_H)) % FX_H : y;
-    const int band = y / 6;
+    const int band = y / 6, by = y / 10;
     const int shift =
         hashf(band, frame / 2) < 0.7f * gb ? (int)((hashf(band, frame / 2 + 50) - 0.5f) * (24 + 96 * g)) : 0;
-    for (int x = 0; x < FX_W; x++) {
-        const int bx = (x + shift + 200) / 14, by = y / 10;
+    const unsigned dim = burst && (y & 1) ? (unsigned)((256 - (int)(120 * g)) >> 3) : 32;
+    const uint8_t *const row = fb + yy * FX_W;
+    /* block by block (14 wide, as shifted): the block's own dice once */
+    for (int x = 0; x < FX_W;) {
+        const int bx = (x + shift + 200) / 14, end0 = bx * 14 + 14 - 200 - shift, end = end0 < FX_W ? end0 : FX_W;
         if (hashf(bx + by * 31, frame / 3) < 0.4f * gb * g) {
-            out[x] = tr->old_palette[pixel_at(fb, x + shift, yy)] | (uint16_t)(hash(bx, by) & 0x1863);
+            const uint16_t tint = (uint16_t)(hash(bx, by) & 0x1863);
+            for (; x < end; x++) {
+                out[x] = tr->old_palette[row[clamp_int(x + shift, 0, FX_W - 1)]] | tint;
+            }
             continue;
         }
-        out[x] = split_colors(tr->palette[pixel_at(fb, x + shift + split, yy)], tr->palette[pixel_at(fb, x + shift, yy)],
-                              tr->palette[pixel_at(fb, x + shift - split, yy)]);
-        if (burst && (y & 1)) {
-            out[x] = dimmed(out[x], 256 - (int)(120 * g));
+        for (; x < end; x++) {
+            const int at = x + shift;
+            uint16_t c;
+            if (at - split >= 0 && at + split < FX_W) {
+                c = split_colors(palette[row[at + split]], palette[row[at]], palette[row[at - split]]);
+            } else {
+                c = split_colors(palette[row[clamp_int(at + split, 0, FX_W - 1)]], palette[row[clamp_int(at, 0, FX_W - 1)]],
+                                 palette[row[clamp_int(at - split, 0, FX_W - 1)]]);
+            }
+            out[x] = dim < 32 ? dim32(c, dim) : c;
         }
     }
 }
@@ -5829,25 +5898,34 @@ static void cut_row(const struct fx_transition *tr, int y, uint16_t *out) {
     const float t = tr->t, g = t < 0.7f ? 1 : (1 - t) / 0.3f;
     const int frame = (int)tr->frame + 1000;
     const int split = (int)(8 * g * hashf(frame, 3));
-    const int band = y / 6;
+    const int band = y / 6, by = y / 10;
     const int shift = hashf(band, frame) < 0.7f * g ? (int)((hashf(band, frame + 50) - 0.5f) * 120 * g) : 0;
-    for (int x = 0; x < FX_W; x++) {
-        const int bx = (x + shift + 200) / 14, by = y / 10;
+    const unsigned dim = y & 1 ? (unsigned)((256 - (int)(120 * g)) >> 3) : 32;
+    const uint8_t *const now = tr->fb + y * FX_W, *const old = tr->old + y * FX_W;
+    /* block by block (14 wide, as shifted): which way each goes, once */
+    for (int x = 0; x < FX_W;) {
+        const int bx = (x + shift + 200) / 14, end0 = bx * 14 + 14 - 200 - shift, end = end0 < FX_W ? end0 : FX_W;
         const float at = 0.05f + 0.75f * hashf(bx + 300, by);
         bool back = t > at;
         if (fabsf(t - at) < 0.1f) {
             back = hash(bx + by * 40, frame) & 1; /* flickers as it goes over */
         }
         if (back) {
-            out[x] = tr->palette[pixel_at(tr->fb, x + shift / 2, y)];
+            for (; x < end; x++) {
+                out[x] = tr->palette[now[clamp_int(x + shift / 2, 0, FX_W - 1)]];
+            }
         } else if (hashf(bx + by * 31, frame) < 0.4f * g) {
-            out[x] = tr->palette[pixel_at(tr->old, x + shift, y)];
+            for (; x < end; x++) {
+                out[x] = tr->palette[old[clamp_int(x + shift, 0, FX_W - 1)]];
+            }
         } else {
-            out[x] = split_colors(tr->old_palette[pixel_at(tr->old, x + shift + split, y)],
-                                  tr->old_palette[pixel_at(tr->old, x + shift, y)],
-                                  tr->old_palette[pixel_at(tr->old, x + shift - split, y)]);
-            if (y & 1) {
-                out[x] = dimmed(out[x], 256 - (int)(120 * g));
+            const uint16_t *const palette = tr->old_palette;
+            for (; x < end; x++) {
+                const int a = x + shift;
+                const uint16_t c = split_colors(palette[old[clamp_int(a + split, 0, FX_W - 1)]],
+                                                palette[old[clamp_int(a, 0, FX_W - 1)]],
+                                                palette[old[clamp_int(a - split, 0, FX_W - 1)]]);
+                out[x] = dim < 32 ? dim32(c, dim) : c;
             }
         }
     }
