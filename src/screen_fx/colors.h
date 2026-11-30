@@ -213,8 +213,7 @@ static const struct color showroom_materials[][5] = {
  * {0} keeps the one above. */
 static const struct color showroom_waterfowl[] = {
     [0] = {236, 236, 232}, /* the case */
-    [2] = {226, 214, 184}, /* keycaps */
-    [3] = {226, 214, 184}, /* the extra keys and dials */
+    [2] = {226, 214, 184}, /* keycaps, and the extra keys and dials as they */
     [8] = {200, 204, 210}, /* rollers */
 };
 static const struct color showroom_glow = {110, 230, 255};

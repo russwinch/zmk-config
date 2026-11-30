@@ -2406,22 +2406,21 @@ enum { MAT_CASE, MAT_COVER, MAT_CAP, MAT_EXTRA, MAT_SCREEN, MAT_RUBBER, MAT_GLAS
  * and graded smoothly across, in runs of tones PHOTO_STEPS to a stop of
  * light, darkest first: the keycaps' run, and the body's that the case,
  * cover, switches, screens' edges, rollers and the dongle share (each its
- * own number of stops down it; on most boards the keycaps' colour too), one
- * for the amber parts and one for the halves' screens (photo_run). After
+ * own number of stops down it; on most boards the keycaps' colour too), and
+ * one for the halves' screens (photo_run). After
  * the captions, where Board keeps its own colours. */
 #define SHOW_PHOTO (SHOW_CAPTION + SHOW_CAPTION_N)
 #define PHOTO_STEPS 4
 #define PHOTO_GREY_N 32 /* the keycaps' run and the body's, each */
 #define PHOTO_HUE_N 20
 #define PHOTO_BODY (SHOW_PHOTO + PHOTO_GREY_N)
-#define PHOTO_AMBER (PHOTO_BODY + PHOTO_GREY_N)
-#define PHOTO_SCREEN (PHOTO_AMBER + PHOTO_HUE_N)
+#define PHOTO_SCREEN (PHOTO_BODY + PHOTO_GREY_N)
 #define PHOTO_END (PHOTO_SCREEN + PHOTO_HUE_N)
 _Static_assert(PHOTO_END <= 256, "Showroom's palette runs past 256 colours");
 /* Where the run that tone `c` (from SHOW_PHOTO) is in starts, from SHOW_PHOTO. */
 static inline unsigned photo_run_from(unsigned c) {
-    const unsigned g = PHOTO_GREY_N, h = PHOTO_HUE_N;
-    return c < g ? 0 : c < 2 * g ? g : c < 2 * g + h ? 2 * g : 2 * g + h;
+    const unsigned g = PHOTO_GREY_N;
+    return c < g ? 0 : c < 2 * g ? g : 2 * g;
 }
 
 #define SHOW_PCB 28    /* the case's height */
@@ -3281,7 +3280,7 @@ static float photo_light(const float *p, const float *n, int mat) {
  * three of its corners are. */
 static void photo_face(uint8_t *fb, const float (*pts)[3], float (*c)[3], int n, const float *normal, int mat) {
     const int run = photo_run[mat];
-    const int top = (run < PHOTO_AMBER ? PHOTO_GREY_N : PHOTO_HUE_N) - 1;
+    const int top = (run < PHOTO_SCREEN ? PHOTO_GREY_N : PHOTO_HUE_N) - 1;
     const int at[3] = {0, n / 3, 2 * n / 3};
     float x[3], y[3], t[3];
     bool flat = false;
@@ -4274,8 +4273,7 @@ static inline uint8_t photo_darker(uint8_t color, unsigned by) {
  * faces meet (its tone jumps PHOTO_CREASE or more from a neighbour's in
  * the same solid), the lighter side a stop lighter: the lamp catching the
  * rounded edge, as on a keycap's top. Compared on the tones as drawn, in
- * the grey run only (keycaps, case, cover: the amber parts and screens are
- * small). */
+ * the keycaps' and body's runs only (the screens are small). */
 #define PHOTO_CREASE 3
 /* Whether any of four bytes in a and b differ by PHOTO_CREASE or more
  * (now and then by less: then the pixels are looked at one by one). */
@@ -4425,18 +4423,17 @@ static void photo_linear(int mat, float *out) {
  * material's run (photo_run) and place on it (photo_off). The keycaps' run
  * is their colour; the body's is the case's on a board with its own colours
  * (the Waterfowl's white), else the keycaps' too, the others darker greys
- * on it. The extra keys and dials are amber on their own run, or on the
- * keycaps' with the Waterfowl's. */
+ * on it. The extra keys, dials and rollers are the keycaps' colour, as
+ * they are (amber, as the README's pictures mark them, was out of place). */
 static void photo_palette(uint16_t *palette) {
     const bool own = photo_waterfowl();
     const struct { int at, n, mat; float top; } runs[] = {
         {SHOW_PHOTO, PHOTO_GREY_N, MAT_CAP, 2.2f},
         {PHOTO_BODY, PHOTO_GREY_N, own ? MAT_CASE : MAT_CAP, 2.2f},
-        {PHOTO_AMBER, PHOTO_HUE_N, MAT_EXTRA, 2.0f},
         {PHOTO_SCREEN, PHOTO_HUE_N, MAT_SCREEN, 2.0f},
     };
-    float lowest[4], run_y[4];
-    for (int r = 0; r < 4; r++) {
+    float lowest[3], run_y[3];
+    for (int r = 0; r < 3; r++) {
         float hue[3];
         photo_linear(runs[r].mat, hue);
         run_y[r] = 0.2f * hue[0] + 0.7f * hue[1] + 0.1f * hue[2];
@@ -4451,11 +4448,11 @@ static void photo_palette(uint16_t *palette) {
         }
     }
     for (int m = 0; m < MAT_HOT; m++) {
-        const int r = m == MAT_CAP || (own && m == MAT_EXTRA) ? 0 : m == MAT_EXTRA ? 2 : m == MAT_SCREEN ? 3 : 1;
+        const int r = m == MAT_CAP || m == MAT_EXTRA ? 0 : m == MAT_SCREEN ? 2 : 1;
         float c[3];
-        photo_linear(m, c);
+        photo_linear(m == MAT_EXTRA ? MAT_CAP : m, c);
         /* on its own hue's run, the run's colour; on a shared one, its own lightness on it */
-        const float albedo = r >= 2 ? 1 : (0.2f * c[0] + 0.7f * c[1] + 0.1f * c[2]) / run_y[r];
+        const float albedo = r == 2 ? 1 : (0.2f * c[0] + 0.7f * c[1] + 0.1f * c[2]) / run_y[r];
         photo_run[m] = (uint8_t)runs[r].at;
         photo_off[m] = PHOTO_STEPS * log2f(PHOTO_EXPOSURE * (m == MAT_COVER && show_glass ? PHOTO_GLASS_ALBEDO : albedo) /
                                            lowest[r]);
