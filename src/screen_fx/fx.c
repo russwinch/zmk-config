@@ -2686,10 +2686,95 @@ static inline int floor_int(float v) {
 /* Whether a word of four canvas or frame bytes has a 0 in it. */
 #define HAS_ZERO_BYTE(w) (((w) - 0x01010101u) & ~(w) & 0x80808080u)
 
-/* One row's span of a face, from crossing `from` to `to`, as show_fill's `mode` says. */
+/*
+ * Board's fringe, so its edges move smoothly rather than a whole pixel at a
+ * time: a pixel just outside a solid, which the solid covers a quarter of or
+ * more (its middle within a quarter of a pixel of the solid's edge), is
+ * drawn half way to ink (board_edges_draw). It is marked while the solid is
+ * filled, in the canvas's top bit (FX_FRINGE: Board's solids are numbered
+ * well under 128), on the solid or backdrop already there, and a solid
+ * drawn over it later takes the mark away with its own number.
+ * show_fringe_y0 to show_fringe_y1: the rows with marks (y0 > y1: none).
+ */
+/* show_fill's face on the picture, its points and a copy of the first after
+ * the last (static: one display thread, and its stack is small). */
+static float show_xy[SHOW_PTS + 5][2];
+
+#define FX_FRINGE 0x80
+#define FRINGE_REACH 0.25f /* how far out, in pixels, from the edge */
+#define FRINGE_MOST 8.0f   /* along a row, at most (an edge nearly level reaches far) */
+static bool show_fringing;
+static int show_fringe_y0, show_fringe_y1;
+
+/* Rows y0 to y1 may have marks. */
+static inline void show_fringe_rows(int y0, int y1) {
+    show_fringe_y0 = y0 < show_fringe_y0 ? (y0 < 0 ? 0 : y0) : show_fringe_y0;
+    show_fringe_y1 = y1 > show_fringe_y1 ? (y1 >= FX_H ? FX_H - 1 : y1) : show_fringe_y1;
+}
+
+/* Mark row y's pixels x0 to x1 (any of them off the picture left out);
+ * show_fringe_rows says which rows. */
+static inline void show_fringe_run(uint8_t *ids, int x0, int x1) {
+    x0 = x0 < 0 ? 0 : x0;
+    x1 = x1 >= FX_W ? FX_W - 1 : x1;
+    if (x1 < x0) {
+        return;
+    }
+    const uint8_t own = show_id;
+    for (int x = x0; x <= x1; x++) {
+        const uint8_t id = ids[x];
+        if ((uint8_t)(id & ~FX_FRINGE) < own) { /* not this solid's own */
+            ids[x] = id | FX_FRINGE;
+        }
+    }
+}
+
+/* How far along a row an edge going `slope` (x a row) stays within
+ * FRINGE_REACH of a pixel's middle. */
+static inline float fringe_reach(float slope) {
+    const float r = FRINGE_REACH * sqrtf(1 + slope * slope);
+    return r < FRINGE_MOST ? r : FRINGE_MOST;
+}
+
+/* How far an edge's fringe goes along a row from where the row crosses it:
+ * `reach` (fringe_reach), but not past `lo` or `hi`, the edge's own ends
+ * (past them the face is further away; a face seen side on is a sliver, and
+ * its edges nearly level would otherwise reach out across other parts). */
+struct fringe_edge {
+    float reach, lo, hi;
+};
+
+/* Edge `e` of show_xy, going `slope`. */
+static inline struct fringe_edge fringe_edge(int e, float slope) {
+    const float a = show_xy[e][0], b = show_xy[e + 1][0];
+    return (struct fringe_edge){fringe_reach(slope), (a < b ? a : b) - FRINGE_REACH, (a > b ? a : b) + FRINGE_REACH};
+}
+
+/* Where the fringe ends crossing edge `f` at `x`, out to the left (`way` < 0) or right. */
+static inline float fringe_out(const struct fringe_edge *f, float x, int way) {
+    if (way < 0) {
+        return x - f->reach > f->lo ? x - f->reach : f->lo;
+    }
+    return x + f->reach < f->hi ? x + f->reach : f->hi;
+}
+
+/* Whether faces filled in `mode` have a fringe (show_fringing: the shadows don't). */
+static inline bool fringe_mode(uint8_t mode) {
+    return show_fringing && mode != FILL_FLOOR_SHADOW && mode != FILL_TOP_SHADOW && show_id < FX_FRINGE;
+}
+
+/* One row's span of a face, from crossing `from` to `to`, as show_fill's `mode` says; with
+ * `fringe`, the fringe beside it, out to `out_from` and `out_to` (fringe_out). */
 __attribute__((always_inline)) static inline void show_span(uint8_t *fb, int y, float from_x, float to_x, uint8_t color,
-                                                             uint8_t mode, uint8_t from_id, uint8_t glint) {
+                                                             uint8_t mode, uint8_t from_id, uint8_t glint, bool fringe,
+                                                             float out_from, float out_to) {
     int x0 = ceil_int(from_x - 0.5f), x1 = floor_int(to_x - 0.5f);
+    if (fringe) {
+        /* the pixels whose middles are out to there */
+        uint8_t *const ids = canvas + y * FX_W;
+        show_fringe_run(ids, ceil_int(out_from - 0.5f), x0 - 1);
+        show_fringe_run(ids, (x1 > x0 - 1 ? x1 : x0 - 1) + 1, floor_int(out_to - 0.5f));
+    }
     x0 = x0 < 0 ? 0 : x0;
     x1 = x1 >= FX_W ? FX_W - 1 : x1;
     if (x1 < x0) {
@@ -2748,7 +2833,7 @@ __attribute__((always_inline)) static inline void show_span(uint8_t *fb, int y, 
             break;
         }
         for (int x = x0; x <= x1; x++) {
-            if (ids[x] >= from_id && row[x] >= SHOW_MAT && row[x] < SHOW_MAT + 2 * SHOW_BANDS) {
+            if ((ids[x] & ~FX_FRINGE) >= from_id && row[x] >= SHOW_MAT && row[x] < SHOW_MAT + 2 * SHOW_BANDS) {
                 /* the case or the cover, in shadow: Board's two tones darker */
                 const int band = row[x] - SHOW_MAT - (row[x] >= SHOW_MAT + SHOW_BANDS ? SHOW_BANDS : 0);
                 row[x] -= show_toned ? (band < 2 ? band : 2) : band;
@@ -2782,9 +2867,53 @@ __attribute__((always_inline)) static inline void show_span(uint8_t *fb, int y, 
     }
 }
 
-/* show_fill's face on the picture, its points and a copy of the first after
- * the last (static: one display thread, and its stack is small). */
-static float show_xy[SHOW_PTS + 5][2];
+
+/* The fringe on the row just past show_xy's point `v` (`way` -1: above it,
+ * its top; 1: below, its bottom), if that row's middle is within
+ * FRINGE_REACH of it: from the point along each side leaving it, as far as
+ * that side stays within FRINGE_REACH of the row's middles. A level side
+ * there is followed to its end, and the side after it on from there. */
+static void show_fringe_cap(int m, int v, int way) {
+    const float(*xy)[2] = (const float(*)[2])show_xy;
+    const float vy = xy[v][1];
+    const int y = way < 0 ? ceil_int(vy - 0.5f) - 1 : floor_int(vy - 0.5f) + 1;
+    const float h = way < 0 ? vy - (y + 0.5f) : (y + 0.5f) - vy;
+    if (y < 0 || y >= FX_H || h > FRINGE_REACH) {
+        return;
+    }
+    /* round the point itself */
+    const float disc = sqrtf(FRINGE_REACH * FRINGE_REACH - h * h);
+    float lo = xy[v][0] - disc, hi = xy[v][0] + disc;
+    for (int dir = 1; dir >= -1; dir -= 2) {
+        int at = v;
+        for (int k = 0; k < m; k++) { /* a level side: all of it */
+            const int next = at + dir == m ? 0 : at + dir < 0 ? m - 1 : at + dir;
+            if (xy[next][1] != vy) {
+                break;
+            }
+            lo = xy[next][0] < lo ? xy[next][0] : lo;
+            hi = xy[next][0] > hi ? xy[next][0] : hi;
+            at = next;
+        }
+        const int next = at + dir == m ? 0 : at + dir < 0 ? m - 1 : at + dir;
+        const float dy = xy[next][1] - vy, run = dy < 0 ? -dy : dy;
+        if (run <= 0) {
+            continue;
+        }
+        /* x along the side a row away from the point, and how far from it (in
+         * rows) the side stays within reach of the row's middle */
+        const float per = (xy[next][0] - xy[at][0]) / run, x = xy[at][0];
+        const float len = FRINGE_REACH * sqrtf(1 + per * per) / (per < 0 ? -per : per > 0 ? per : 1) - h;
+        if (len > 0) {
+            const float to = x + clampf(per * (len < run ? len : run), -FRINGE_MOST, FRINGE_MOST);
+            lo = to < lo ? to : lo;
+            hi = to > hi ? to : hi;
+        }
+    }
+    uint8_t *const ids = canvas + y * FX_W;
+    show_fringe_rows(y, y);
+    show_fringe_run(ids, ceil_int(lo - 0.5f), floor_int(hi - 0.5f));
+}
 
 /* A face no row crosses more than twice (going round it, down only once
  * and up only once: every convex one, so keys and sides) is filled by
@@ -2792,11 +2921,10 @@ static float show_xy[SHOW_PTS + 5][2];
  * as the general way does (the same pixels). Whether it was. */
 static bool show_fill_monotone(uint8_t *fb, int m, uint8_t color, uint8_t mode, uint8_t from_id, uint8_t glint) {
     const float(*xy)[2] = (const float(*)[2])show_xy;
-    int top = 0, turns = 0, first = 0, last = 0;
-    float bottom = xy[0][1];
+    int top = 0, low = 0, turns = 0, first = 0, last = 0;
     for (int i = 0; i < m; i++) {
         top = xy[i][1] < xy[top][1] ? i : top;
-        bottom = xy[i][1] > bottom ? xy[i][1] : bottom;
+        low = xy[i][1] > xy[low][1] ? i : low;
         const float dy = xy[i + 1][1] - xy[i][1];
         const int dir = dy > 0 ? 1 : dy < 0 ? -1 : 0;
         if (dir) {
@@ -2806,6 +2934,7 @@ static bool show_fill_monotone(uint8_t *fb, int m, uint8_t color, uint8_t mode, 
         }
     }
     turns += first != last; /* round from the last edge to the first */
+    const float bottom = xy[low][1];
     if (turns != 2) {
         return false;
     }
@@ -2814,6 +2943,14 @@ static bool show_fill_monotone(uint8_t *fb, int m, uint8_t color, uint8_t mode, 
     int a = top, b = (top + m - 1) % m;
 #define EDGE_SLOPE(e) ((xy[(e) + 1][0] - xy[e][0]) / (xy[(e) + 1][1] - xy[e][1]))
     float a_slope = EDGE_SLOPE(a), b_slope = EDGE_SLOPE(b); /* level ones are passed before they are used */
+    const bool fringe = fringe_mode(mode);
+    struct fringe_edge a_fringe = {0}, b_fringe = {0};
+    if (fringe) {
+        a_fringe = fringe_edge(a, a_slope);
+        b_fringe = fringe_edge(b, b_slope);
+        show_fringe_rows((int)xy[top][1], (int)bottom);
+        show_fringe_cap(m, top, -1);
+    }
     const int y_end = (int)bottom;
     for (int y = xy[top][1] < 0 ? 0 : (int)xy[top][1]; y < FX_H && y <= y_end; y++) {
         const float yc = y + 0.5f;
@@ -2827,17 +2964,28 @@ static bool show_fill_monotone(uint8_t *fb, int m, uint8_t color, uint8_t mode, 
         while (xy[a + 1][1] <= yc) {
             a = (a + 1) % m;
             a_slope = EDGE_SLOPE(a);
+            if (fringe) {
+                a_fringe = fringe_edge(a, a_slope);
+            }
         }
         while (xy[b][1] <= yc) {
             b = (b + m - 1) % m;
             b_slope = EDGE_SLOPE(b);
+            if (fringe) {
+                b_fringe = fringe_edge(b, b_slope);
+            }
         }
         const float xa = xy[a][0] + (yc - xy[a][1]) * a_slope, xb = xy[b][0] + (yc - xy[b][1]) * b_slope;
         if (xa < xb) {
-            show_span(fb, y, xa, xb, color, mode, from_id, glint);
+            show_span(fb, y, xa, xb, color, mode, from_id, glint, fringe, fringe ? fringe_out(&a_fringe, xa, -1) : 0,
+                      fringe ? fringe_out(&b_fringe, xb, 1) : 0);
         } else {
-            show_span(fb, y, xb, xa, color, mode, from_id, glint);
+            show_span(fb, y, xb, xa, color, mode, from_id, glint, fringe, fringe ? fringe_out(&b_fringe, xb, -1) : 0,
+                      fringe ? fringe_out(&a_fringe, xa, 1) : 0);
         }
+    }
+    if (fringe) {
+        show_fringe_cap(m, low, 1);
     }
 #undef EDGE_SLOPE
     return true;
@@ -2898,11 +3046,19 @@ static void show_fill(uint8_t *fb, float (*pts)[3], int n, uint8_t color, uint8_
         return;
     }
     int edges = 0;
+    const bool fringe = fringe_mode(mode);
+    struct fringe_edge fringes[SHOW_PTS + 4];
+    if (fringe) {
+        show_fringe_rows((int)top, (int)bottom);
+    }
     for (int i = 0; i < m; i++) {
         const float y0 = xy[i][1], y1 = xy[i + 1][1], dy = y1 - y0;
         slope[i] = dy != 0 ? (xy[i + 1][0] - xy[i][0]) / dy : 0;
         if (dy == 0) {
             continue; /* level: never crossed */
+        }
+        if (fringe) {
+            fringes[i] = fringe_edge(i, slope[i]);
         }
         low[i] = y0 < y1 ? y0 : y1;
         high[i] = y0 < y1 ? y1 : y0;
@@ -2920,6 +3076,7 @@ static void show_fill(uint8_t *fb, float (*pts)[3], int n, uint8_t color, uint8_
             live[n_live++] = by_top[next];
         }
         float xs[32];
+        uint8_t edge[32]; /* each crossing's, for its fringe */
         int k = 0;
         for (int l = 0; l < n_live; l++) {
             const int i = live[l];
@@ -2933,12 +3090,16 @@ static void show_fill(uint8_t *fb, float (*pts)[3], int n, uint8_t color, uint8_
                 int j = k++;
                 for (; j > 0 && xs[j - 1] > x; j--) {
                     xs[j] = xs[j - 1];
+                    edge[j] = edge[j - 1];
                 }
                 xs[j] = x;
+                edge[j] = (uint8_t)i;
             }
         }
         for (int c = 0; c + 1 < k; c += 2) {
-            show_span(fb, y, xs[c], xs[c + 1], color, mode, from_id, glint);
+            show_span(fb, y, xs[c], xs[c + 1], color, mode, from_id, glint, fringe,
+                      fringe ? fringe_out(&fringes[edge[c]], xs[c], -1) : 0,
+                      fringe ? fringe_out(&fringes[edge[c + 1]], xs[c + 1], 1) : 0);
         }
     }
 }
@@ -4287,6 +4448,8 @@ static char board_label[12];
 
 /* the backdrop (board_floor) */
 #define BOARD_SWIRL_N 6 /* its tones, at SHOW_BG, darkest first */
+#define BOARD_FRINGE 8  /* and after them, each half way to ink (in shadow too, after SHOW_SHADOWED's) */
+_Static_assert(BOARD_FRINGE >= BOARD_SWIRL_N && BOARD_FRINGE + BOARD_SWIRL_N <= SHOW_BG_N, "the fringe's tones");
 #define BOARD_CELL 8
 #define BOARD_SWIRL_SIZE 46.0f /* the swirl's features, about, in pixels */
 #define BOARD_TOP ((BOARD_SWIRL_N - 1) * 256 - 8) /* a tone in 256ths, at most (room for rounding) */
@@ -4386,8 +4549,11 @@ static void board_colors(uint16_t *palette) {
     static const uint8_t swirl[2][BOARD_SWIRL_N] = {{10, 24, 40, 58, 80, 106}, {12, 24, 36, 50, 64, 80}};
     for (int i = 0; i < BOARD_SWIRL_N; i++) {
         const struct color tone = mix(base, t->layer, swirl[light][i]);
+        const struct color shadowed = light ? mix(tone, t->text, 50) : mix(base, tone, 110);
         palette[SHOW_BG + i] = color565(tone);
-        palette[SHOW_SHADOWED + i] = color565(light ? mix(tone, t->text, 50) : mix(base, tone, 110));
+        palette[SHOW_SHADOWED + i] = color565(shadowed);
+        palette[SHOW_BG + BOARD_FRINGE + i] = color565(mix(tone, ink, 128));
+        palette[SHOW_SHADOWED + BOARD_FRINGE + i] = color565(mix(shadowed, ink, 128));
     }
     /* each material lit; a pressed key's own colour; a half not connected: red, grey or green */
     const struct color own[MAT_HOT] = {
@@ -4523,7 +4689,7 @@ static void board_floor(uint8_t *fb) {
             const uint32_t *const id_words = (const uint32_t *)(canvas + y * FX_W);
             for (int g = 0; g < FX_W / 4; g++) {
                 const uint32_t id = id_words[g];
-                if (!HAS_ZERO_BYTE(id)) {
+                if (!HAS_ZERO_BYTE(id & 0x7f7f7f7fu)) {
                     continue; /* all four under solids */
                 }
                 const int i = g >> 1, dv = (here[i + 1] - here[i]) >> 3, v = here[i] + ((g & 1) ? 4 * dv : 0);
@@ -4534,8 +4700,13 @@ static void board_floor(uint8_t *fb) {
                     words[g] = w;
                 } else {
                     for (int k = 0; k < 4; k++) {
-                        if (!((id >> (k * 8)) & 0xff)) {
+                        const uint8_t one = (uint8_t)(id >> (k * 8));
+                        if (!one) {
                             row[g * 4 + k] = (uint8_t)(w >> (k * 8));
+                        } else if (one == FX_FRINGE) {
+                            /* the backdrop just outside a solid's edge: half way to ink */
+                            row[g * 4 + k] = (uint8_t)((w >> (k * 8)) + BOARD_FRINGE);
+                            canvas[y * FX_W + g * 4 + k] = 0;
                         }
                     }
                 }
@@ -4600,22 +4771,65 @@ static inline __attribute__((always_inline)) void board_edge_at(uint8_t *f, cons
  * as show_ink), and dimmer where two of its faces meet. And where the
  * glowing keys are, for board_glow. Off the picture's sides a pixel's
  * neighbour is itself, which is never an edge or a crease. */
+/* Row y's fringe marks (show_fringe_at) taken off the canvas into `marks`:
+ * whether it had any. (Only on solids: board_floor took the backdrop's.) */
+static bool board_take_fringe(int y, uint32_t *marks) {
+    if (y < show_fringe_y0 || y > show_fringe_y1) {
+        return false;
+    }
+    uint32_t *const ids = (uint32_t *)(canvas + y * FX_W);
+    for (int g = 0; g < FX_W / 4; g++) {
+        marks[g] = ids[g] & 0x80808080u;
+        ids[g] &= 0x7f7f7f7fu;
+    }
+    return true;
+}
+
+/* Colour `c` half way to ink, for the fringe: a material's tone two or one
+ * nearer the ink (its tones run from near the ink up: half of each is
+ * nearest band / 2). Anything else as it is. */
+static inline uint8_t board_fringe_of(uint8_t c) {
+    if (c < SHOW_MAT || c >= SHOW_INK) {
+        return c;
+    }
+    const int band = c - SHOW_MAT - board_mat_of[c] * SHOW_BANDS;
+    return (uint8_t)(c - band + (band >> 1));
+}
+
 static void board_edges_draw(uint8_t *fb) {
     struct board_own *const own = OWN(board_own);
     hot_y0 = FX_H;
     hot_y1 = -1;
     const uint8_t screen_id = show_screen_id;
     const bool look_hot = show_hot; /* nothing glows: no need to look */
+    /* the fringe's marks, a row ahead (the rows next to one are read with it) */
+    uint32_t marks[2][FX_W / 4];
+    bool marked[2] = {board_take_fringe(0, marks[0]), false};
     for (int y = 0; y < FX_H; y++) {
         uint8_t *const f = fb + y * FX_W;
         const uint8_t *const c = canvas + y * FX_W;
         const int up = y > 0 ? -FX_W : 0, down = y < FX_H - 1 ? FX_W : 0;
         int first = FX_W, last = -1; /* the row's glowing pixels */
+        marked[(y + 1) & 1] = y + 1 < FX_H && board_take_fringe(y + 1, marks[(y + 1) & 1]);
+        const uint32_t *const mark = marked[y & 1] ? marks[y & 1] : NULL;
         /* four at a time (rows start 4-byte aligned); the row's ends with
          * their neighbours clamped, the rest without */
         for (int x = 0; x < FX_W; x += 4) {
             const uint32_t ids = *(const uint32_t *)(c + x);
             if (!ids) { /* empty floor */
+                continue;
+            }
+            if (mark && mark[x >> 2]) {
+                /* the fringe on it: each pixel as below, then half way to ink if not an edge */
+                const uint32_t m = mark[x >> 2];
+                for (int k = x; k < x + 4; k++) {
+                    const uint8_t was = f[k];
+                    board_edge_at(f, c, k, k > 0 ? -1 : 0, k < FX_W - 1 ? 1 : 0, up, down, screen_id, look_hot,
+                                  &first, &last);
+                    if ((m >> ((k - x) * 8) & 0x80) && f[k] == was && c[k] != screen_id) {
+                        f[k] = board_fringe_of(was);
+                    }
+                }
                 continue;
             }
             if (x + 4 < FX_W) {
@@ -5027,11 +5241,17 @@ static void board_frame(uint8_t *fb, const struct fx_input *in) {
     board_turn_step();
     show_hot = false;
     show_id = 0;
+    show_fringe_y0 = FX_H;
+    show_fringe_y1 = -1;
+    /* pulled back only: close up the picture is smoothed instead (fx_smooths),
+     * and the impact frame draws its own edges */
+    show_fringing = !impact && !show_close;
     show_dongle(fb);
     stage("DGL");
     /* each half: its case and cover (CAS), the keys' shadows (SHD), its keys and knobs (KEY) */
     show_half(fb, in, cam.pos[0] > 0 ? 1 : -1);
     show_half(fb, in, cam.pos[0] > 0 ? -1 : 1);
+    show_fringing = false;
     /* then the backdrop where no solid is, and the shadows on it (only where no solid is either) */
     if (!impact) {
         board_floor(fb);

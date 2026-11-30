@@ -203,6 +203,11 @@ user's own computer: a cloud session can't see USB drives.
   While the screen is small on the picture the map is drawn at half or a
   quarter size (`board_thumb_level`, at most about two of its pixels to one
   of the picture's): any finer and it flickered as the camera moved.
+- Board's wide shots soften the ink line's steps with a fringe: a pixel
+  just outside a solid that the solid's edge comes within a quarter pixel
+  of is half way to ink, found from the geometry while filling and marked
+  in the canvas's top bit (ids stay under 128; `FX_FRINGE`). See
+  `src/screen_fx/PERFORMANCE.md`, Board's fringe.
 - Board and Showroom are smoothed (Scale2x) only while the camera is close
   (`SHOW_SMOOTH_ZOOM` in `fx.c`, set by `show_camera`, read through
   `fx_smooths`); pulled back they are doubled in plain blocks, as on a slow
