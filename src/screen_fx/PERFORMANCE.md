@@ -223,7 +223,7 @@ async SPI.
   - Board's stages in ms (`stage()` in `fx.c`): `SCR` the dongle's screen
     in the scene, `DGL` the dongle, `CAS` the cases, `SHD` the key shadows,
     `KEY` the keys and knobs, `FLR` the backdrop and desk shadows, `EDG` the
-    outlines, glow and streaks.
+    outlines, glow and streaks, `PWR` the power-up (only while it plays).
   - `SEND CPU SPI`: sending the last frame in all, its CPU part, and its
     wait on SPI.
   - The user films the screen. Read the numbers from the video.

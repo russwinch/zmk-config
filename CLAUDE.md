@@ -198,10 +198,14 @@ user's own computer: a cloud session can't see USB drives.
   round each solid and where its faces meet. It draws the
   solids, then the backdrop where none is, then the shadows on it
   (`show_desk_shadows`, moving `SHOW_BG` tones to `SHOW_SHADOWED`). Dithering the faces
-  between tones (build 407) looked like glitches on the panel. A shortcut's
-  impact is ink on paper and screentone (`board_impact_draw`); a torn,
-  broken-signal impact was dropped, as the screensaver's way out then
-  glitched too, and it read as tearing with the camera moving. The key glow and streaks stay plain. The dongle's screen in the scene shows the board flat
+  between tones (build 407) looked like glitches on the panel. A single
+  shortcut does nothing of its own; from the third in a row
+  (`BOARD_POWER_FROM`) the picture powers up (`board_power_draw`): a flash a
+  tone up, a ring from the key pushing the picture aside and rows swaying,
+  timed by `in->step`; "a tone up" is board_own's `lighter` table (~4 ms a
+  frame while it plays). It replaced an ink-and-screentone impact frame on
+  every shortcut (up to build 494); a torn, broken-signal one was dropped before that, as it read as
+  tearing with the camera moving. The key glow and streaks stay plain. The dongle's screen in the scene shows the board flat
   from above at 56x48 (`board_thumb`, `show_thumb`; the cases redrawn only
   when a half's look changes, the keys each frame), only while it covers
   `BOARD_THUMB_SEEN` pixels, and is mapped on ray by ray (`FILL_PICTURE`).

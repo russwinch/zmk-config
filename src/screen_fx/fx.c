@@ -2494,6 +2494,7 @@ struct __attribute__((__may_alias__)) board_own {
     /* each row's glowing pixels, from the first to the last (board_edges_draw;
      * first > last: none), for board_glow */
     uint8_t hot_first[FX_H], hot_last[FX_H];
+    uint8_t lighter[256]; /* each colour a tone lighter, for the power-up (board_lighter) */
 };
 OWN_FITS(board_own);
 #define show_thumb (OWN(board_own)->show_thumb)
@@ -4493,15 +4494,12 @@ static void showroom_frame(uint8_t *fb, const struct fx_input *in) {
  * and where its faces meet, over a dead channel (board_floor). While you type, the camera
  * cuts from key to key, closer and quicker the faster you go, drifting and
  * tilting within each shot, the pressed keys glowing and the edges
- * streaking on a fast move. A shortcut (a key with Ctrl, Alt or
- * Cmd) gets an impact frame on its key; then its keys over the picture, with a count if they come one
- * after another. When you stop, it slows at once and pulls back to the
- * whole board, panning slowly.
- *
- * A shortcut gets an impact frame: for a third of a second the picture
- * turns, a fifteenth of a second each, from an ink drawing on paper with
- * speed lines to screentone (dots, bigger nearer the key, and lines
- * across) and back.
+ * streaking on a fast move. Shortcuts (a key with Ctrl, Alt or Cmd)
+ * one after another power it up from the third on (board_power_draw):
+ * the camera cuts to the key and the picture surges, then the shortcut
+ * shows over it with its count. A single one does nothing of its own.
+ * When you stop, it slows at once and pulls back to the whole board,
+ * panning slowly.
  *
  * It is in the theme's colours (board_colors). The palette is Showroom's
  * (so its fills draw as they are), coloured differently, and these after it.
@@ -4511,15 +4509,13 @@ static void showroom_frame(uint8_t *fb, const struct fx_input *in) {
 #define BOARD_GLOW (BOARD_CREASE + SHOW_MATS)       /* round a glowing key: 2, nearest first */
 #define BOARD_TRAIL (BOARD_GLOW + 2)                /* streaking behind the edges: BOARD_TRAILS, brightest first */
 #define BOARD_TRAILS 4
-#define BOARD_DARK (BOARD_TRAIL + BOARD_TRAILS) /* the impact frames': ink, */
-#define BOARD_LIGHT (BOARD_DARK + 1)   /* paper, */
-#define BOARD_BRIGHT (BOARD_LIGHT + 1) /* lines on the screentone, */
-#define BOARD_TONE (BOARD_BRIGHT + 1)  /* its dots and the keys pressed, */
-#define BOARD_SHADE (BOARD_TONE + 1)   /* and its shading */
-#define BOARD_INK (BOARD_SHADE + 1)    /* the lines */
+#define BOARD_DARK (BOARD_TRAIL + BOARD_TRAILS) /* the shortcut's plate, */
+#define BOARD_LIGHT (BOARD_DARK + 1)            /* its letters, */
+#define BOARD_INK (BOARD_LIGHT + 1)             /* the lines */
 
 #define BOARD_CALM 24.0f    /* 30ths of a second without a key before it pulls back */
-#define BOARD_IMPACT 10.0f  /* the impact frame's length, 30ths of a second */
+#define BOARD_POWER 20.0f   /* the power-up's length, 30ths of a second */
+#define BOARD_POWER_FROM 3  /* shortcuts one after another before it powers up */
 #define BOARD_SHOWN 45.0f   /* and how long the shortcut shows */
 #define BOARD_STREAK 60.0f  /* a shortcut within this of the last adds to the count */
 
@@ -4533,12 +4529,11 @@ static float board_pace;   /* 0..1: how hard the cuts come */
 static float board_quiet;  /* 30ths of a second since a key */
 static float board_shot;   /* left of this shot */
 static float board_pan;    /* the pulled-back view's pan, radians */
-static float board_impact; /* into the impact frame, or < 0 */
+static float board_power;  /* into the power-up, or < 0 */
 static float board_shown;  /* left of the shortcut showing */
 static float board_since;  /* since the last shortcut */
 static uint8_t board_count; /* shortcuts one after another */
 static uint8_t board_aim;   /* the key the camera is on */
-static uint8_t board_flicker;
 #define BOARD_THUMB_SEEN 100 /* pixels: the dongle's screen less than this on the picture isn't drawn again */
 static struct view thumb_view; /* where the board is on the dongle's screen (board_thumb) */
 static int8_t thumb_looks[2];  /* each half's look (show_away) its case is drawn in there, -2 not yet */
@@ -4636,9 +4631,9 @@ static int brightness_of(struct color c) { return c.r * 3 + c.g * 6 + c.b; }
  * text, the extra keys its warning colour, the case between its dim and
  * label), from near the ink in shadow to a highlight; an ink line round
  * every solid; the pressed keys in its layer colour. The backdrop
- * in dark tones of its layer colour, the static greyer; the impact frames
- * in its darkest and lightest. On a
- * light theme the ink is its text colour and the paper its background. */
+ * in dark tones of its layer colour, the static greyer; the shortcut's
+ * plate in its darkest and lightest. On a light theme the ink is its text
+ * colour. */
 static void board_colors(uint16_t *palette) {
     const struct scheme *t = scheme;
     const bool light = brightness_of(t->bg) > brightness_of(t->text);
@@ -4685,15 +4680,12 @@ static void board_colors(uint16_t *palette) {
     for (int i = 0; i < BOARD_TRAILS; i++) {
         palette[BOARD_TRAIL + i] = color565(mix(base, t->label, 170 - i * 40));
     }
-    const struct color paper = light ? t->bg : mix(t->text, t->bright, 128);
     palette[BOARD_DARK] = color565(light ? t->text : black);
-    palette[BOARD_LIGHT] = color565(paper);
-    palette[BOARD_BRIGHT] = color565(light ? t->bg : t->bright);
-    palette[BOARD_TONE] = color565(t->layer);
-    palette[BOARD_SHADE] = color565(mix(light ? paper : black, t->layer, 70));
+    palette[BOARD_LIGHT] = color565(light ? t->bg : mix(t->text, t->bright, 128));
 }
 
 static void board_looks(void);
+static void board_lighter(void);
 
 static void board_start(uint16_t *palette) {
     showroom_start(palette); /* the board's size, the lights, the keys' glow; board_colors colours it */
@@ -4703,13 +4695,14 @@ static void board_start(uint16_t *palette) {
     show_photo = false;
     board_time = (float)(rnd() % 600);
     board_looks();
+    board_lighter();
     show_glint = -10000; /* no glint sweeping over it */
     show_live = true;    /* the dongle's screen shows the last frame */
     board_pace = 0;
     board_quiet = 1000;
     board_shot = 0;
     board_pan = 0;
-    board_impact = -1;
+    board_power = -1;
     thumb_looks[0] = thumb_looks[1] = -2;
     thumb_level = 0;
     OWN(board_own)->thumb_hot = true; /* not drawn yet: whatever is there */
@@ -5071,57 +5064,78 @@ static inline bool board_rim(int x, int y, int i) {
            (y > 0 && canvas[i - FX_W] < id) || (y < FX_H - 1 && canvas[i + FX_W] < id);
 }
 
-/* An impact frame on (cx, cy), `t` 30ths of a second into it: `ink`, the
- * board drawn in ink on paper, shaded with dots where it is dark, with
- * speed lines slanting across; or else screentone, the board dark with
- * bright edges on dots that grow nearer the key, lines straight across. */
-static void board_impact_draw(uint8_t *fb, float cx, float cy, bool ink) {
-    const int seed = board_flicker;
+/* Each colour a tone lighter, into board_own's `lighter`: a face's, or the
+ * backdrop's (lit or in shadow); anything else as it is. */
+static void board_lighter(void) {
+    uint8_t *const lighter = OWN(board_own)->lighter;
+    for (int c = 0; c < 256; c++) {
+        const int bg = c >= SHOW_SHADOWED ? c - SHOW_SHADOWED : c - SHOW_BG;
+        const bool up = c >= SHOW_MAT && c < SHOW_INK ? c - SHOW_MAT - board_mat_of[c] * SHOW_BANDS < BAND_GLINT
+                                                       : c < SHOW_MAT && bg >= 0 && bg < BOARD_SWIRL_N - 1;
+        lighter[c] = (uint8_t)(up ? c + 1 : c);
+    }
+}
+
+/*
+ * Powering up, `t` 30ths of a second in, from (cx, cy): like a 90s game's
+ * charge on an old set. For a moment the whole picture comes up a tone; a
+ * ring of light swells out from the key, pushing the picture aside as it
+ * passes; and every row sways, as a set's picture did on a surge, settling
+ * as the ring fades. Timed by `t`, so it goes at the same pace however
+ * quickly frames come.
+ */
+static void board_power_draw(uint8_t *fb, float cx, float cy, float t) {
+    const float k = t / BOARD_POWER, fade = (1 - k) * (1 - k);
+    const float ring = 6 + t * 7, width = 7, push = 4 * fade, sway = 2.5f * fade;
+    const float outer = (ring + width) * (ring + width), inner = ring > width ? (ring - width) * (ring - width) : 0;
+    const bool flash = t < 3;
+    const uint8_t *const lighter = OWN(board_own)->lighter;
+    uint8_t row[FX_W];
     for (int y = 0; y < FX_H; y++) {
-        for (int x = 0; x < FX_W; x++) {
-            const int i = y * FX_W + x;
-            const uint8_t c = fb[i];
-            if (canvas[i]) {
-                const bool dark = c < SHOW_MAT + 2 * SHOW_BANDS ||
-                                  (c >= SHOW_MAT && c < SHOW_INK && (c - SHOW_MAT) % SHOW_BANDS == BAND_DARK);
-                if (board_hot_at(c)) {
-                    fb[i] = BOARD_TONE;
-                } else if (board_rim(x, y, i)) {
-                    fb[i] = ink ? BOARD_DARK : BOARD_BRIGHT;
-                } else if (ink) {
-                    fb[i] = dark && !(x & 1) && !(y & 1) ? BOARD_DARK : BOARD_LIGHT;
-                } else {
-                    fb[i] = (x + y) & 1 && c < SHOW_MAT + 2 * SHOW_BANDS ? BOARD_SHADE : BOARD_DARK;
+        uint8_t *const out = fb + y * FX_W;
+        memcpy(row, out, FX_W);
+        /* the row swayed */
+        const int shift = clamp_int((int)lroundf(sway * sinf(y * 0.3f - t * 0.9f)), -8, 8);
+        if (shift > 0) {
+            memcpy(out + shift, row, FX_W - shift);
+            memset(out, row[0], shift);
+        } else if (shift < 0) {
+            memcpy(out, row - shift, FX_W + shift);
+            memset(out + FX_W + shift, row[FX_W - 1], -shift);
+        }
+        /* the ring where it crosses the row, either side of the key */
+        const float dy = y + 0.5f - cy, dy2 = dy * dy;
+        if (dy2 < outer) {
+            const float reach = sqrtf(outer - dy2), hole = dy2 < inner ? sqrtf(inner - dy2) : 0;
+            for (int side = -1; side <= 1; side += 2) {
+                const int a = (int)(cx + side * hole), b = (int)(cx + side * reach);
+                const int x0 = clamp_int(a < b ? a : b, 0, FX_W - 1), x1 = clamp_int(a < b ? b : a, 0, FX_W - 1);
+                for (int x = x0; x <= x1; x++) {
+                    const float dx = x + 0.5f - cx, off = fabsf(sqrtf(dx * dx + dy2) - ring);
+                    if (off < width) {
+                        const float p = 1 - off / width;
+                        const uint8_t c = row[clamp_int(x - shift - (int)((dx < 0 ? -push : push) * p), 0, FX_W - 1)];
+                        out[x] = !flash && p > 0.35f ? lighter[c] : c;
+                    }
                 }
-                continue;
             }
-            const float dx = x + 0.5f - cx, dy = y + 0.5f - cy;
-            if (ink) {
-                const uint32_t h = hash((x + y * 2) / 3, seed);
-                const bool line = h % 4 == 0 && dx * dx + dy * dy > 18 * 18 &&
-                                  (x - y + 200 + (int)((h >> 8) % 100)) % 90 < 50;
-                fb[i] = line ? BOARD_DARK : BOARD_LIGHT;
-            } else {
-                /* a dot in each 4 by 4, bigger nearer the key */
-                const float mx = (x & ~3) + 2 - cx, my = (y & ~3) + 2 - cy;
-                const float r = 2.9f - sqrtf(mx * mx + my * my) / 26, ox = (x & 3) - 1.5f, oy = (y & 3) - 1.5f;
-                const uint32_t h = hash(y, seed);
-                const bool line = h % 5 == 0 && (x + (int)((h >> 8) % 200)) % 140 < 50 + (int)((h >> 16) % 60);
-                fb[i] = line ? BOARD_BRIGHT : r > 0 && ox * ox + oy * oy < r * r ? BOARD_TONE : BOARD_DARK;
-            }
+        }
+        /* and for a moment, all of it a tone up */
+        for (int x = 0; flash && x < FX_W; x++) {
+            out[x] = lighter[out[x]];
         }
     }
 }
 
 /* The shortcut, big, on a plate at the top, and the count beside it. */
-static void board_label_draw(uint8_t *fb, bool impact) {
+static void board_label_draw(uint8_t *fb) {
     char count[5] = "";
     if (board_count > 1) {
         snprintf(count, sizeof(count), "x%u", board_count > 99 ? 99 : board_count);
     }
     const int len = (int)strlen(board_label), n = (int)strlen(count);
     const int w = len * 10 - 2 + (n ? 4 + n * 6 - 1 : 0), x = (FX_W - w) / 2, y = 16; /* under the frame rate, if that shows */
-    const uint8_t rim = impact ? BOARD_LIGHT : BOARD_EDGE + MAT_HOT + 2;
+    const uint8_t rim = BOARD_EDGE + MAT_HOT + 2;
     for (int py = y - 4; py <= y + 17; py++) {
         for (int px = x - 5; px <= x + w + 4; px++) {
             const bool edge = py == y - 4 || py == y + 17 || px == x - 5 || px == x + w + 4;
@@ -5130,7 +5144,7 @@ static void board_label_draw(uint8_t *fb, bool impact) {
     }
     big_text(fb, x, y, board_label, BOARD_LIGHT);
     for (int k = 0; k < n; k++) {
-        glyph(fb, x + len * 10 + 2 + k * 6, y + 7, count[k], BOARD_EDGE + MAT_CAP);
+        glyph(fb, x + len * 10 + 2 + k * 6, y + 7, count[k], rim);
     }
 }
 
@@ -5272,11 +5286,13 @@ static void board_frame(uint8_t *fb, const struct fx_input *in) {
         board_pace = clampf(board_pace - 0.06f * in->step, 0, 1);
     }
 
-    /* a shortcut: the impact frame, on its key */
+    /* shortcuts one after another: from the third, a power-up on its key */
+    const bool powers = in->combo_mods && (board_count = board_since < BOARD_STREAK ? board_count + 1 : 1) >= BOARD_POWER_FROM;
     if (in->combo_mods) {
-        board_count = board_since < BOARD_STREAK ? board_count + 1 : 1;
         board_since = 0;
-        board_impact = 0;
+    }
+    if (powers) {
+        board_power = 0;
         board_shown = BOARD_SHOWN;
         static const char mod_glyph[4] = {FX_GLYPH_CTRL, FX_GLYPH_ALT, FX_GLYPH_SHIFT, FX_GLYPH_GUI};
         static const uint8_t mod_bit[4] = {0x11, 0x44, 0x22, 0x88}; /* HID bits, left and right */
@@ -5288,7 +5304,7 @@ static void board_frame(uint8_t *fb, const struct fx_input *in) {
         }
         snprintf(board_label + n, sizeof(board_label) - n, "%s", in->combo_key);
         board_cut(in->n_keys ? in->keys[in->n_keys - 1] : board_aim, true);
-        board_shot += BOARD_IMPACT;
+        board_shot += BOARD_POWER;
     } else if (in->n_keys && (was_calm || board_shot <= 0)) {
         board_cut(in->keys[in->n_keys - 1], false);
     }
@@ -5334,7 +5350,6 @@ static void board_frame(uint8_t *fb, const struct fx_input *in) {
     }
     stage("SCR");
 
-    const bool impact = board_impact >= 0 && board_impact < BOARD_IMPACT;
     memset(canvas, 0, PIXELS);
     board_time += in->step * (1 / 30.0f);
     board_turn_step();
@@ -5342,9 +5357,8 @@ static void board_frame(uint8_t *fb, const struct fx_input *in) {
     show_id = 0;
     show_fringe_y0 = FX_H;
     show_fringe_y1 = -1;
-    /* pulled back only: close up the picture is smoothed instead (fx_smooths),
-     * and the impact frame draws its own edges */
-    show_fringing = !impact && !show_close;
+    /* pulled back only: close up the picture is smoothed instead (fx_smooths) */
+    show_fringing = !show_close;
     show_dongle(fb);
     stage("DGL");
     /* each half: its case and cover (CAS), the keys' shadows (SHD), its keys and knobs (KEY) */
@@ -5352,35 +5366,31 @@ static void board_frame(uint8_t *fb, const struct fx_input *in) {
     show_half(fb, in, cam.pos[0] > 0 ? -1 : 1);
     show_fringing = false;
     /* then the backdrop where no solid is, and the shadows on it (only where no solid is either) */
-    if (!impact) {
-        board_floor(fb);
-        show_desk_shadows(fb);
-    }
+    board_floor(fb);
+    show_desk_shadows(fb);
     stage("FLR");
 
-    if (impact) {
+    board_edges_draw(fb);
+    board_glow(fb);
+    const float swing = fabsf(board_drift.yaw);
+    if (board_quiet <= BOARD_CALM && swing > 0.8f) {
+        board_trails(fb, (int)clampf(swing * 3, 2, 8), board_drift.yaw > 0 ? 1 : -1);
+    }
+    stage("EDG"); /* the edges and glow */
+    if (board_power >= 0 && board_power < BOARD_POWER) {
         float at[3], c[3];
         board_key_at(board_aim, at);
         to_cam(at, c);
         const float cx = c[2] > 1 ? FX_W / 2 + cam.focal * c[0] / c[2] : FX_W / 2;
         const float cy = c[2] > 1 ? FX_H / 2 - cam.focal * c[1] / c[2] : FX_H / 2;
-        board_flicker++;
-        board_impact_draw(fb, cx, cy, (int)(board_impact / 2) % 2 == 0);
-        board_impact += s;
-    } else {
-        board_edges_draw(fb);
-        board_glow(fb);
-        board_impact = -1;
-        const float swing = fabsf(board_drift.yaw);
-        if (board_quiet <= BOARD_CALM && swing > 0.8f) {
-            board_trails(fb, (int)clampf(swing * 3, 2, 8), board_drift.yaw > 0 ? 1 : -1);
-        }
+        board_power_draw(fb, cx, cy, board_power);
+        board_power += s;
+        stage("PWR");
     }
     if (board_shown > 0) {
-        board_label_draw(fb, impact);
+        board_label_draw(fb);
         board_shown -= s;
     }
-    stage("EDG"); /* the edges and glow, or the impact frame */
 }
 
 
