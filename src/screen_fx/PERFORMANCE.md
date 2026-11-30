@@ -126,6 +126,40 @@ in the emulator against main and checked on the dongle):
 5. A cheaper backdrop to pay for the above: it is ~5.8 ms (emulator) and
    the same picture every frame (see above).
 
+## Board's fringe (after 466)
+
+The user saw the wide shot's edges wobble on the dongle, the dongle's case
+and the keys most: at 140x120, doubled in plain blocks, an edge nearly
+level or upright moves a whole pixel (two on the panel) at a time, and the
+step slides along it as the camera pans. Now a pixel just outside a solid
+whose middle is within a quarter pixel of its edge is drawn half way to
+ink: three steps instead of two, so the steps lead in.
+
+- Found from the geometry, not the picture: `show_span` marks the pixels
+  out to where each edge passes a quarter pixel away (`fringe_reach`, no
+  further than the edge's own ends), `show_fringe_cap` the row past a
+  face's top and bottom points. The mark is the canvas's top bit
+  (`FX_FRINGE`: Board has at most ~55 solids); a solid drawn over it later
+  takes it away with its own number. `board_floor` draws marked backdrop
+  in the swirl's tone half way to ink (`BOARD_FRINGE`, palette entries
+  Board never used), `board_edges_draw` a marked solid's pixel two or one
+  tones nearer the ink (`board_fringe_of`) unless it is an edge or crease
+  itself (the marks are taken off a row ahead, so the ids compare as
+  before).
+- Only pulled back (`!show_close`): close up the picture is smoothed.
+- Cost (emulator, Waterfowl): the idle wide shot 22.6 to 26.3 ms (CAS +0.6,
+  KEY +1.6, FLR +0.4, EDG +1.0); the typing script 24.9 to 26.2. On the
+  dongle expect DRAW ~40 to ~45 ms in the wide shot, ~21 to ~19 fps. To
+  time the idle wide shot, set `wpm = 0` in `tools/fx_m4/m4.c` for the run
+  and use `--frames 120 --from 60`.
+- Flicker (`--steady`'s measure, idle wide shot, 19 fps, plain): Waterfowl
+  28 to 30 px a frame, Urchin 25 to 29, Forager 28 to 31, Corne 26 to 30;
+  pixels changing a frame ~2500 to ~2750 (the edges now move in smaller
+  steps). A first try had 50: a face seen side on is a sliver whose edges
+  are nearly level, and their fringe reached across other keys for a
+  frame. It is now limited to each edge's own ends.
+- Showroom is unchanged, pixel for pixel.
+
 ## Measure
 
 - **On the dongle** (the only real answer): set
@@ -300,7 +334,8 @@ Steadiness (ask the user what they still see before starting):
 10. **Showroom**: pulled back it is now unsmoothed too (its shots run 0.10
     to 0.41 zoom). Check how that looks, and extend `--steady` to it
     (`steady()` in `tools/fx_preview.py` only runs Board).
-11. What is left of the wide shot's 25-28 px of flicker is mostly the
-    dithered backdrop and plain aliasing on edges. Anti-aliased edges would
-    need in-between tones in the palette and more drawing time, so leave
-    them unless the user asks.
+11. What is left of the wide shot's flicker is mostly the dithered
+    backdrop. The edges' steps are softened by the fringe (below); if they
+    still wobble, the next step is the inner side of the ink line (a
+    boundary pixel the edge only just covers, half ink), which needs a
+    second mark bit (ids are under 64).
