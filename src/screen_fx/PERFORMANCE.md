@@ -106,6 +106,28 @@ Waterfowl: 30.3, 26.5, 32.7 (before the speed-ups below).
   later.
 - On the dongle the screensaver is always Showroom for now
   (`FX_ODDS_ONLY`); put its odds back when its look is settled.
+- White dots along the covers' and cases' edges, looking down (fixed
+  after 487): a wall seen nearly edge on is a sliver whose three sampled
+  corners nearly line up on the picture, so the grade through them ran
+  to ±2 tones a pixel and offsets in the hundreds, and the pixels the
+  sliver caught came out white. A face's tones are now kept between its
+  corners' (`photo_lo`, `photo_hi`; the dither stays within them). 0.1-0.3%
+  of pixels change; no cost.
+- Speed after 487 (emulator, Waterfowl, 100 frames from 10: the hero
+  shot), 32.5 to 22.9 ms, expected ~15 to ~20+ fps on the dongle:
+  - The backdrop is worked out once into spare room in LVGL's second
+    buffer, after the transitions' copy (`fx_set_spare`, set in
+    `borrow_memory`; ~30 KB is free there) and copied where no solid is:
+    32.5 to 27.0, pixel for pixel. Building only the words that show,
+    each frame, was slower (most of the wide shot is backdrop).
+  - Switch stems only where they show 1.5 px high or more
+    (`SHOW_STEM_PX`, by the key's depth): 27.0 to 22.9. From afar the
+    cap hides all but a sub-pixel sliver; at most 0.3% of pixels change.
+  - Left, roughly even: the fills (~9 ms), face set-up and lighting
+    (`show_face`, `photo_light`, `to_cam`, ~6), `photo_edges` (~2-3).
+    Small, pixel for pixel: skip `FILL_GRADED`'s clamp on spans whose
+    two ends are within the face's range (~0.7 ms); transform each
+    box's eight corners once rather than per face.
 
 Next for Showroom's look, most wanted first (each one at a time, measured
 in the emulator against main and checked on the dongle):
@@ -123,8 +145,7 @@ in the emulator against main and checked on the dongle):
 4. Rounded keycaps (bevelled corners, 8 sides): takes the low-poly look
    off, but adds faces to KEY, already the biggest stage. Weigh after
    the backdrop is cheaper.
-5. A cheaper backdrop to pay for the above: it is ~5.8 ms (emulator) and
-   the same picture every frame (see above).
+5. Done after 487: the backdrop is worked out once (below).
 
 ## Board's fringe (after 466)
 
