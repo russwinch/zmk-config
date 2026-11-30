@@ -67,10 +67,10 @@ void m4_run(void) {
     fx_set_scheme(m4_args.theme);
     fx_set_clock(m4_clock);
     const int kind = m4_args.kind;
-    if (kind == FX_TR_GLITCH) {
+    if (kind == FX_TR_DETUNE) {
         fx_start(m4_args.base, m4_old_palette); /* only the palette is used */
         fx_start(m4_args.fx, m4_palette);
-    } else if (kind == FX_TR_CUT) {
+    } else if (kind == FX_TR_TUNE) {
         m4_still(m4_args.fx, m4_old, m4_old_palette);
         fx_start(m4_args.base, m4_palette);
     } else if (kind != FX_TR_NONE) {
@@ -82,7 +82,7 @@ void m4_run(void) {
     if (kind != FX_TR_NONE) {
         fx_transition_begin(kind);
     }
-    const int shown_fx = kind == FX_TR_CUT ? m4_args.base : m4_args.fx;
+    const int shown_fx = kind == FX_TR_TUNE ? m4_args.base : m4_args.fx;
     float energy = 0, key_debt = 0;
     unsigned seed = 7;
     const int frames = m4_args.frames < M4_FRAMES ? m4_args.frames : M4_FRAMES;

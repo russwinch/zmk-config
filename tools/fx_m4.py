@@ -38,7 +38,7 @@ CFLAGS = ["-g", "-mcpu=cortex-m4", "-mthumb", "-mfloat-abi=hard", "-mfpu=fpv4-sp
           "-fno-strict-aliasing", "-ffunction-sections", "-fdata-sections", "-fno-common"]
 MHZ = 64
 # fx.h's FX_TR_*
-TRANSITIONS = {"hyperspace": 1, "infect": 2, "melt": 3, "collapse": 4, "glitch": 5, "cut": 6, "crt_off": 7,
+TRANSITIONS = {"hyperspace": 1, "infect": 2, "melt": 3, "collapse": 4, "detune": 5, "tune": 6, "crt_off": 7,
                "static": 8}
 CLOCK = 0x50000000
 STACK_TOP = 0x20100000
@@ -263,7 +263,7 @@ def main():
     ap.add_argument("--theme", type=int, default=0)
     ap.add_argument("--transition", choices=TRANSITIONS,
                     help="time a transition over the whole run instead: a way in (from --base into --fx), "
-                         "glitch (--fx breaking up) or cut (--base coming back over --fx); --from 0 to see all of it")
+                         "detune (--fx losing its signal) or tune (--base coming back through the snow); --from 0 to see all of it")
     ap.add_argument("--base", type=int, default=2, help="the screen a transition starts from or goes back to (2 Typist)")
     ap.add_argument("--compare", metavar="REF", nargs="+", default=[],
                     help="also run fx.c as it is at these git refs first, e.g. origin/main")

@@ -238,9 +238,10 @@ static uint32_t notice_until;
  *
  *   SAVER_IN   its way in (fx_saver_way_in), over the still of what was showing
  *   SAVER_ON   just the animation
- *   SAVER_OUT  a key was pressed: it reacts to the typing, and glitches
- *   SAVER_CUT  the wanted screen is running again and cuts in over the
- *              screensaver's still
+ *   SAVER_OUT  a key was pressed: it reacts to the typing, and loses its
+ *              signal into snow
+ *   SAVER_CUT  the wanted screen is running again and tunes in through
+ *              the snow
  *
  * Only one animation can run (they share their memory), so the other
  * picture in a transition is always a still: the last frame sent, which
@@ -1141,15 +1142,15 @@ static bool stage_transition(uint32_t now, struct fx_transition *tr) {
         length = FX_SAVER_IN_MS;
         break;
     case SAVER_OUT:
-        if (into < FX_SAVER_GLITCH_FROM_MS) {
+        if (into < FX_SAVER_DETUNE_FROM_MS) {
             return false; /* nothing yet: the ordinary way is quicker */
         }
-        tr->kind = FX_TR_GLITCH;
+        tr->kind = FX_TR_DETUNE;
         length = FX_SAVER_OUT_MS;
         break;
     case SAVER_CUT:
-        tr->kind = FX_TR_CUT;
-        length = FX_SAVER_CUT_MS;
+        tr->kind = FX_TR_TUNE;
+        length = FX_SAVER_TUNE_MS;
         break;
     default:
         return false;
@@ -1337,7 +1338,7 @@ static void begin_animation(void) {
     if (saver != SAVER_OFF) {
         stage_at = last_frame_at;
         stage_frames = 0;
-        fx_transition_begin(saver == SAVER_IN ? fx_saver_way_in(screen - 1) : FX_TR_CUT);
+        fx_transition_begin(saver == SAVER_IN ? fx_saver_way_in(screen - 1) : FX_TR_TUNE);
     }
 }
 
@@ -1393,12 +1394,12 @@ static bool saver_step(uint32_t now) {
             saver = SAVER_OUT;
             stage_at = now;
             stage_frames = 0;
-            fx_transition_begin(FX_TR_GLITCH);
+            fx_transition_begin(FX_TR_DETUNE);
         }
         break;
     case SAVER_OUT:
         if (into >= FX_SAVER_OUT_MS) {
-            wait_sent(); /* the glitch being sent reads old_palette */
+            wait_sent(); /* nothing being sent may still read them */
             memcpy(shown, frame, PIXELS);
             memcpy(old_palette, native_palette, sizeof(old_palette));
             saver_cut();
@@ -1406,7 +1407,7 @@ static bool saver_step(uint32_t now) {
         }
         break;
     case SAVER_CUT:
-        if (into >= FX_SAVER_CUT_MS) {
+        if (into >= FX_SAVER_TUNE_MS) {
             saver_done();
         }
         break;

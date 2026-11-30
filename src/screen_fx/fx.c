@@ -6107,94 +6107,105 @@ static void hyperspace_row(const struct fx_transition *tr, int y, uint16_t *out)
 }
 
 /*
- * The way out, first part: the running picture breaks up. Lightly at first
- * and in bursts, then harder and nearly all the time: rows torn sideways,
- * the colours apart, every other row dimmed, blocks in the colours of the
- * screen that is coming back, and near the end the picture rolling.
+ * The way out is an old television losing its channel and finding the
+ * next. Everything that moves is timed by the clock, not the frame count,
+ * so it goes at the same pace however quickly frames come; only the snow
+ * is new each frame, as a tube's was each field.
  */
-static void glitch_row(const struct fx_transition *tr, int y, uint16_t *out) {
-    const float secs = tr->t * (FX_SAVER_OUT_MS / 1000.0f), from = FX_SAVER_GLITCH_FROM_MS / 1000.0f;
-    const uint8_t *fb = tr->fb;
-    const uint16_t *const palette = tr->palette;
-    if (secs <= from) {
-        for (int x = 0; x < FX_W; x++) {
-            out[x] = palette[fb[y * FX_W + x]];
+
+/* Half way between two colours, a channel at a time. */
+static inline uint16_t half_way(uint16_t a, uint16_t b) { return (uint16_t)(((a & 0xf7de) >> 1) + ((b & 0xf7de) >> 1)); }
+
+/* A row of `source` (RGB565, FX_W) as a weak signal shows it: shifted
+ * `shift` sideways, smeared `smear` either side, the colours `split` apart,
+ * a faint ghost `ghost` to the right, and snow `snow` 32nds of it. */
+static void analog_row(const uint16_t *source, int y, int shift, int smear, int split, int ghost, unsigned snow,
+                       uint32_t seed, uint16_t *out) {
+    uint32_t r = hash(y, (int)seed) | 1;
+    /* each row's snow a little brighter or darker, as it came */
+    const unsigned gain = 24 + (r >> 29);
+    for (int x = 0; x < FX_W; x++) {
+        const int at = x - shift;
+        uint16_t c = source[clamp_int(at, 0, FX_W - 1)];
+        if (smear) {
+            c = half_way(c, half_way(source[clamp_int(at - smear, 0, FX_W - 1)], source[clamp_int(at + smear, 0, FX_W - 1)]));
         }
-        return;
-    }
-    const float ramp = (secs - from) / (FX_SAVER_OUT_MS / 1000.0f - from), g = 0.1f + 0.9f * ramp * sqrtf(ramp);
-    const int frame = (int)tr->frame;
-    const bool burst = hashf(frame / 2, 77) < 0.22f + 0.78f * g;
-    const float gb = burst ? g : g * 0.25f;
-    const int split = (int)((burst ? 1.5f : 0) + 8 * gb * hashf(frame, 3));
-    const bool rolls = g > 0.75f && hashf(frame / 3, 9) < (g - 0.75f) * 2;
-    const int yy = rolls ? (y + (int)(hashf(frame / 3, 10) * FX_H)) % FX_H : y;
-    const int band = y / 6, by = y / 10;
-    const int shift =
-        hashf(band, frame / 2) < 0.7f * gb ? (int)((hashf(band, frame / 2 + 50) - 0.5f) * (24 + 96 * g)) : 0;
-    const unsigned dim = burst && (y & 1) ? (unsigned)((256 - (int)(120 * g)) >> 3) : 32;
-    const uint8_t *const row = fb + yy * FX_W;
-    /* block by block (14 wide, as shifted): the block's own dice once */
-    for (int x = 0; x < FX_W;) {
-        const int bx = (x + shift + 200) / 14, end0 = bx * 14 + 14 - 200 - shift, end = end0 < FX_W ? end0 : FX_W;
-        if (hashf(bx + by * 31, frame / 3) < 0.4f * gb * g) {
-            const uint16_t tint = (uint16_t)(hash(bx, by) & 0x1863);
-            for (; x < end; x++) {
-                out[x] = tr->old_palette[row[clamp_int(x + shift, 0, FX_W - 1)]] | tint;
-            }
-            continue;
+        if (split) {
+            c = split_colors(source[clamp_int(at + split, 0, FX_W - 1)], c, source[clamp_int(at - split, 0, FX_W - 1)]);
         }
-        for (; x < end; x++) {
-            const int at = x + shift;
-            uint16_t c;
-            if (at - split >= 0 && at + split < FX_W) {
-                c = split_colors(palette[row[at + split]], palette[row[at]], palette[row[at - split]]);
-            } else {
-                c = split_colors(palette[row[clamp_int(at + split, 0, FX_W - 1)]], palette[row[clamp_int(at, 0, FX_W - 1)]],
-                                 palette[row[clamp_int(at - split, 0, FX_W - 1)]]);
-            }
-            out[x] = dim < 32 ? dim32(c, dim) : c;
+        if (ghost) {
+            c = (uint16_t)(dim32(c, 27) + dim32(source[clamp_int(at - ghost, 0, FX_W - 1)], 5));
         }
+        if (snow) {
+            r ^= r << 13;
+            r ^= r >> 17;
+            r ^= r << 5;
+            const unsigned g = ((r & 31) * gain >> 5) * snow >> 5;
+            c = (uint16_t)(dim32(c, 32 - snow) + (g << 11 | g << 6 | g));
+        }
+        out[x] = c;
     }
 }
 
-/* The way out, last part: flat out, the screensaver's still giving way
- * block by block to the screen that is back, and settling at the end. */
-static void cut_row(const struct fx_transition *tr, int y, uint16_t *out) {
-    const float t = tr->t, g = t < 0.7f ? 1 : (1 - t) / 0.3f;
-    const int frame = (int)tr->frame + 1000;
-    const int split = (int)(8 * g * hashf(frame, 3));
-    const int band = y / 6, by = y / 10;
-    const int shift = hashf(band, frame) < 0.7f * g ? (int)((hashf(band, frame + 50) - 0.5f) * 120 * g) : 0;
-    const unsigned dim = y & 1 ? (unsigned)((256 - (int)(120 * g)) >> 3) : 32;
-    const uint8_t *const now = tr->fb + y * FX_W, *const old = tr->old + y * FX_W;
-    /* block by block (14 wide, as shifted): which way each goes, once */
-    for (int x = 0; x < FX_W;) {
-        const int bx = (x + shift + 200) / 14, end0 = bx * 14 + 14 - 200 - shift, end = end0 < FX_W ? end0 : FX_W;
-        const float at = 0.05f + 0.75f * hashf(bx + 300, by);
-        bool back = t > at;
-        if (fabsf(t - at) < 0.1f) {
-            back = hash(bx + by * 40, frame) & 1; /* flickers as it goes over */
-        }
-        if (back) {
-            for (; x < end; x++) {
-                out[x] = tr->palette[now[clamp_int(x + shift / 2, 0, FX_W - 1)]];
-            }
-        } else if (hashf(bx + by * 31, frame) < 0.4f * g) {
-            for (; x < end; x++) {
-                out[x] = tr->palette[old[clamp_int(x + shift, 0, FX_W - 1)]];
-            }
-        } else {
-            const uint16_t *const palette = tr->old_palette;
-            for (; x < end; x++) {
-                const int a = x + shift;
-                const uint16_t c = split_colors(palette[old[clamp_int(a + split, 0, FX_W - 1)]],
-                                                palette[old[clamp_int(a, 0, FX_W - 1)]],
-                                                palette[old[clamp_int(a - split, 0, FX_W - 1)]]);
-                out[x] = dim < 32 ? dim32(c, dim) : c;
-            }
-        }
+/* A row of a picture in palette indexes, as colours. */
+static void palette_row(const uint8_t *picture, const uint16_t *palette, int y, uint16_t *out) {
+    const uint8_t *const row = picture + y * FX_W;
+    for (int x = 0; x < FX_W; x++) {
+        out[x] = palette[row[x]];
     }
+}
+
+/* Rows the picture is `roll` down by (wrapping), with the black bar between
+ * one picture and the next showing as it goes round. -1: in the bar. */
+#define ROLL_BAR 6
+static int rolled_row(int y, float roll) {
+    const int at = ((y - (int)roll) % (FX_H + ROLL_BAR) + FX_H + ROLL_BAR) % (FX_H + ROLL_BAR);
+    return at < FX_H ? at : -1;
+}
+
+/*
+ * The way out, first part: the screensaver's signal fading. Nothing at
+ * first; then the rows sway gently, the picture smears and takes a faint
+ * ghost, snow comes up through it, and at the last the picture loses its
+ * hold and rolls, until there is only snow.
+ */
+static void detune_row(const struct fx_transition *tr, int y, uint16_t *out) {
+    const float secs = tr->t * (FX_SAVER_OUT_MS / 1000.0f), from = FX_SAVER_DETUNE_FROM_MS / 1000.0f;
+    if (secs <= from) {
+        palette_row(tr->fb, tr->palette, y, out);
+        return;
+    }
+    const float e = (secs - from) / (FX_SAVER_OUT_MS / 1000.0f - from);
+    const float hold = e < 0.6f ? 0 : (e - 0.6f) / 0.4f;
+    const int at = rolled_row(y, FX_H * 1.4f * hold * hold);
+    uint16_t source[FX_W] = {0}; /* the bar: black, under the snow */
+    if (at >= 0) {
+        palette_row(tr->fb, tr->palette, at, source);
+    }
+    const int shift = (int)lroundf(e * (2.5f * sinf(y * 0.11f + secs * 1.7f) + e * 2 * sinf(y * 0.43f - secs * 5)));
+    const unsigned snow = (unsigned)clamp_int((int)(34 * e * e * e), 0, 32);
+    analog_row(source, y, shift, e > 0.25f ? 1 + (int)(e * 1.5f) : 0, 0, e > 0.15f ? 7 : 0, snow, tr->frame, out);
+}
+
+/*
+ * The way out, last part: the next channel found. Snow, then the screen
+ * that was showing comes through it rolling down into place and catching,
+ * its colours apart and its rows wobbling for a moment, as after a degauss,
+ * then settling.
+ */
+static void tune_row(const struct fx_transition *tr, int y, uint16_t *out) {
+    const float t = tr->t;
+    float k = clampf((t - 0.12f) / 0.88f, 0, 1);
+    const float left = 1 - k;
+    k = k * k * (3 - 2 * k);
+    const int at = rolled_row(y, (FX_H + ROLL_BAR) * 0.8f * left * left * left);
+    uint16_t source[FX_W] = {0};
+    if (at >= 0) {
+        palette_row(tr->fb, tr->palette, at, source);
+    }
+    const int shift = (int)lroundf(5 * left * left * sinf(y * 0.21f + t * 26));
+    analog_row(source, y, shift, left > 0.5f ? 1 : 0, (int)lroundf(3 * left), 0, (unsigned)(32 * (1 - k)),
+               tr->frame + 7919, out);
 }
 
 /* A colour k/256 of the way from `a` to `b`. */
@@ -6293,11 +6304,11 @@ void fx_transition_row(const struct fx_transition *tr, int y, uint16_t *out) {
     case FX_TR_COLLAPSE:
         collapse_row(tr, y, out);
         break;
-    case FX_TR_GLITCH:
-        glitch_row(tr, y, out);
+    case FX_TR_DETUNE:
+        detune_row(tr, y, out);
         break;
-    case FX_TR_CUT:
-        cut_row(tr, y, out);
+    case FX_TR_TUNE:
+        tune_row(tr, y, out);
         break;
     case FX_TR_CRT_OFF:
         crt_off_row(tr, y, out);
