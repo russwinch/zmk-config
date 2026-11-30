@@ -1105,7 +1105,10 @@ static void show_frame(void) {
 }
 
 /* The transition the frame is shown through, if it is: the panel going off
- * or coming on, or else a screensaver stage's. */
+ * or coming on, or else a screensaver stage's. On the way out `tr` is filled
+ * in from the first key, for the screensaver to film its own way there
+ * (fx_transition_step), though the frame only goes through it from
+ * FX_SAVER_DETUNE_FROM_MS. */
 static bool stage_transition(uint32_t now, struct fx_transition *tr) {
     uint32_t into = now - stage_at;
     uint32_t length;
@@ -1129,9 +1132,6 @@ static bool stage_transition(uint32_t now, struct fx_transition *tr) {
         length = FX_SAVER_IN_MS;
         break;
     case SAVER_OUT:
-        if (into < FX_SAVER_DETUNE_FROM_MS) {
-            return false; /* nothing yet: the ordinary way is quicker */
-        }
         tr->kind = FX_TR_DETUNE;
         length = FX_SAVER_OUT_MS;
         break;
@@ -1148,7 +1148,8 @@ static bool stage_transition(uint32_t now, struct fx_transition *tr) {
     tr->old = shown;
     tr->palette = native_palette;
     tr->old_palette = old_palette;
-    return true;
+    /* before the breakup nothing shows: the ordinary way is quicker */
+    return saver != SAVER_OUT || into >= FX_SAVER_DETUNE_FROM_MS;
 }
 
 /* Send the whole frame to the panel as a transition has it: from the
@@ -1453,8 +1454,8 @@ static void frame_cb(struct k_work *work) {
     energy += (target - energy) * MIN(rate, 1.0f) + in.n_keys * 0.03f;
     energy = CLAMP(energy, 0.0f, 1.0f);
     struct fx_transition tr;
-    const bool in_transition = stage_transition(now, &tr);
-    if (in_transition) {
+    stage_transition(now, &tr);
+    if (tr.kind != FX_TR_NONE) {
         /* a way in may drive the animation itself, and feed it */
         const float driven = fx_transition_energy(tr.kind, tr.t);
         energy = driven >= 0 ? driven : energy;

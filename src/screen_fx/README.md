@@ -33,10 +33,13 @@ lit like a studio photograph and filmed like a car advert: the screen
 breaks into tiles that tumble away with the board behind, then it cuts
 between shots of the board on a desk, the dongle's screen showing static
 that swells and sinks, its name and parts captioned in the letterbox). Typing reacts in each (in Showroom the keys go down);
-the first key switches back to your screen like an old television changing
-channel: the picture tears and jumps under static, then your screen rolls
-down over it, overshoots, snaps back into place, and takes its colour a
-moment later. For now Showroom is the only
+the first key starts the way back to your screen. You see the typing in
+the screensaver for a few seconds (in Showroom the camera rises to look
+over the whole board, then drops down into the dongle's screen until it
+fills the picture), then it switches like an old television changing
+channel: the picture tears and jumps under static, your screen rolls down
+over it, overshoots, snaps back into place, and takes its colour a moment
+later. For now Showroom is the only
 one that comes up.
 
 After an hour idle the panel goes off like an old television, and a key
