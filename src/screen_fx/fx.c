@@ -2471,6 +2471,15 @@ static struct {
 
 static float show_time; /* into the shots, 30ths of a second */
 static float show_intro; /* 0..1 through the way in, while it is on */
+/* The way out (FX_TR_DETUNE): seconds since the first key, and whether
+ * fx_transition_step said so this frame. Showroom flies into the dongle's
+ * screen meanwhile (showroom_frame). */
+static float show_out;
+static bool show_out_now;
+#define SHOW_OUT_FLY_FROM 1.0f /* seconds after the key: typing on the board first, */
+#define SHOW_OUT_OVER 2.1f     /* up to an overview of the whole board by here, */
+#define SHOW_OUT_FLY_TO 3.4f   /* then dropping down into the screen, straight on, filling the picture */
+#define SHOW_OUT_FOCAL 120.0f
 static bool show_intro_now; /* fx_transition_step said so this frame */
 static float show_bw, show_bd, show_gap; /* a half's width and depth; half the gap between them */
 static float show_light[3], show_back[3]; /* to the key light, to the one behind */
@@ -4671,6 +4680,44 @@ static void showroom_frame(uint8_t *fb, const struct fx_input *in) {
         shot_camera(shot, 0.5f * u + 0.5f * show_ease(u), target, view);
         focal = show_shots[shot].focal;
     }
+    if (show_out_now) {
+        /* the way out: from the shot up to an overview of the board, then
+         * dropping down towards it and into the dongle's screen, straight
+         * on, until it fills the picture */
+        const float up_k = show_ease((show_out - SHOW_OUT_FLY_FROM) / (SHOW_OUT_OVER - SHOW_OUT_FLY_FROM));
+        const float drop = clampf((show_out - SHOW_OUT_OVER) / (SHOW_OUT_FLY_TO - SHOW_OUT_OVER), 0, 1);
+        float over_t[3], over_v[3], end_t[3], end_v[3], up[3];
+        shot_camera(2, 0.5f, over_t, over_v); /* from above */
+        over_v[0] = 0;
+        over_v[2] *= 1.1f;
+        dongle_screen(end_t, up);
+        end_v[0] = 0;
+        end_v[1] = atan2f(up[1], up[2]) * (360 / TWO_PI);
+        end_v[2] = SHOW_OUT_FOCAL * DONGLE_SCREEN_W / (FX_W * 0.94f);
+        /* up and over */
+        for (int i = 0; i < 3; i++) {
+            target[i] += (over_t[i] - target[i]) * up_k;
+        }
+        view[0] += (over_v[0] - view[0]) * up_k;
+        view[1] += (over_v[1] - view[1]) * up_k;
+        view[2] = expf(logf(view[2]) + (logf(over_v[2]) - logf(view[2])) * up_k);
+        focal += (show_shots[2].focal - focal) * up_k;
+        /* and down: tipping forward first, then falling in faster and faster */
+        const float tip = show_ease(drop * 1.4f), fall = drop * drop * (3 - 2 * drop) * 0.4f + drop * drop * 0.6f;
+        for (int i = 0; i < 3; i++) {
+            target[i] += (end_t[i] - target[i]) * show_ease(drop * 1.2f);
+        }
+        view[1] += (end_v[1] - view[1]) * tip;
+        view[2] = expf(logf(view[2]) + (logf(end_v[2]) - logf(view[2])) * fall);
+        focal += (SHOW_OUT_FOCAL - focal) * fall;
+        bar = (int)(SHOW_BAR * (1 - up_k) + 0.5f);
+        if (drop > 0.6f) {
+            static_target = 21; /* the static coming up as it closes in */
+            static_hold = 30;
+            static_stutter = 0;
+        }
+    }
+    show_out_now = false;
     show_camera(target, view[0], view[1], view[2], focal);
     show_glint += in->step * 1.8f; /* across every 7 s */
     if (show_glint > 300) {
@@ -5936,6 +5983,9 @@ void fx_transition_step(const struct fx_transition *tr) {
     } else if (tr->kind == FX_TR_COLLAPSE) {
         show_intro = tr->t; /* Showroom films its way in itself */
         show_intro_now = true;
+    } else if (tr->kind == FX_TR_DETUNE) {
+        show_out = tr->t * (FX_SAVER_OUT_MS / 1000.0f); /* and its way out */
+        show_out_now = true;
     }
 }
 

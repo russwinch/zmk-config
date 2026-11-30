@@ -507,18 +507,19 @@ void fx_frame(int fx, uint8_t *fb, const struct fx_input *in);
 /*
  * Some animations can be the screensaver: each has its own way in, which
  * distorts the picture that was showing into it. The way out is the same
- * for all, an old television switched to another channel: a moment after
- * the first key the screensaver's picture loses its sync and breaks up
- * under static (FX_TR_DETUNE), then the screen that was showing rolls down
- * over its last picture, past the lock and back (FX_TR_TUNE).
+ * for all, an old television switched to another channel: a while after
+ * the first key (typing showing in it meanwhile; Showroom's camera flies
+ * into the dongle's screen) the screensaver's picture loses its sync and
+ * breaks up under static (FX_TR_DETUNE), then the screen that was showing
+ * rolls down over its last picture, past the lock and back (FX_TR_TUNE).
  *
  * Only one animation runs at a time. The other picture is a still: the last
  * frame of the animation that stopped (`old`, palette indexes) and the
  * palette it had. A way in may write to that still.
  */
 #define FX_SAVER_IN_MS 18000         /* the way in */
-#define FX_SAVER_OUT_MS 700         /* from the first key: the screensaver, breaking up... */
-#define FX_SAVER_DETUNE_FROM_MS 300 /* ...from here on */
+#define FX_SAVER_OUT_MS 4100         /* from the first key: the screensaver, breaking up... */
+#define FX_SAVER_DETUNE_FROM_MS 3700 /* ...from here on */
 #define FX_SAVER_TUNE_MS 750        /* then the screen coming back */
 
 enum {
@@ -568,7 +569,7 @@ void fx_transition_begin(int kind);
  * negative number to leave that to the typing. */
 float fx_transition_energy(int kind, float t);
 
-/* Each frame, before fx_frame: what a way in does to the animation itself. */
+/* Each frame, before fx_frame: what a way in or out does to the animation itself. */
 void fx_transition_step(const struct fx_transition *tr);
 
 /* Each frame, after fx_frame: row `y` of the picture to show, FX_W pixels

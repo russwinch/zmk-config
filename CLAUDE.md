@@ -193,6 +193,11 @@ user's own computer: a cloud session can't see USB drives.
   dithered (`photo_face`, `FILL_GRADED`), in runs of tones a quarter stop
   apart (`photo_palette`, after the captions, where Board keeps its own),
   and edges a few tones darker in place of ink (`photo_edges`).
+- Showroom films the screensaver's way out itself too: the dongle fills in
+  `fx_transition` from the first key (`stage_transition`), so
+  `fx_transition_step` gives it `show_out`, and it flies up to an overview
+  and down into the dongle's screen (`SHOW_OUT_*`) before the rows break
+  up from `FX_SAVER_DETUNE_FROM_MS`.
 - Board reuses Showroom's solids, camera and palette layout (coloured
   in `board_colors`: keys and dials from the theme, the cases, covers,
   screens and dongle the board's own as in Showroom, alike in every
