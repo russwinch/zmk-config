@@ -1564,7 +1564,8 @@ static void debug_frame(uint8_t *fb, const struct fx_input *in) {
     /* LVGL's memory used; then, only if there are any, the USB reports the
      * computer didn't take (UE, as on Status); then the quickest a key has
      * come back down (a switch that bounces shows here as a few ms, amber
-     * under 30), if there is room before the key map */
+     * under 30), if there is room before the key map, in turn with the
+     * stacks (below) */
     x = 6;
     if (d->heap_known) {
         x = put(fb, x, out_y + 8, "MEM", DBG_LABEL) + 3;
@@ -1575,12 +1576,23 @@ static void debug_frame(uint8_t *fb, const struct fx_input *in) {
         snprintf(buf, sizeof(buf), "UE%u", d->usb_errors > 99 ? 99 : d->usb_errors);
         x = put(fb, x, out_y + 8, buf, DBG_WARN) + 3;
     }
-    if (d->bounce_ms) {
+    /* in turn with that, 2 s each: how much of each of the dongle's own
+     * threads' stacks has been used at the most */
+    static const char *const stack_name[FX_STACKS] = {"DSP", "SND", "WIR", "RDG", "MV", "TMP"};
+    const int turn = (int)(d->uptime_s / 2 % (FX_STACKS + 1));
+    if (turn < FX_STACKS && d->stack_used[turn]) {
+        const uint8_t used = d->stack_used[turn];
+        snprintf(buf, sizeof(buf), "%u%%", used);
+        if (x + 5 * (int)strlen(stack_name[turn]) + 3 + 5 * (int)strlen(buf) <= board_left - 2) {
+            x = put(fb, x, out_y + 8, stack_name[turn], DBG_LABEL) + 3;
+            put(fb, x, out_y + 8, buf, used >= 90 ? DBG_BAD : used >= 75 ? DBG_WARN : DBG_TEXT);
+        }
+    } else if (d->bounce_ms) {
         snprintf(buf, sizeof(buf), "%ums", d->bounce_ms);
     } else {
         strcpy(buf, "--");
     }
-    if (x + 18 + 5 * (int)strlen(buf) <= board_left - 2) {
+    if (!(turn < FX_STACKS && d->stack_used[turn]) && x + 18 + 5 * (int)strlen(buf) <= board_left - 2) {
         x = put(fb, x, out_y + 8, "BNC", DBG_LABEL) + 3;
         put(fb, x, out_y + 8, buf, d->bounce_ms && d->bounce_ms < 30 ? DBG_WARN : d->bounce_ms ? DBG_TEXT : DBG_LABEL); /* a hint, not proof: see the README */
     }

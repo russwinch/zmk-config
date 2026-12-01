@@ -200,6 +200,8 @@ struct fx_event {
     uint16_t gap_ms; /* since the event before it, 9999 at most */
 };
 
+enum { FX_STACK_DISPLAY, FX_STACK_SEND, FX_STACK_WIRE, FX_STACK_READ, FX_STACK_MV, FX_STACK_TEMP, FX_STACKS };
+
 struct fx_debug {
     const char *firmware; /* which build this is, short ("B149"), or NULL */
     uint32_t uptime_s;
@@ -208,6 +210,9 @@ struct fx_debug {
     uint8_t fps, frame_ms; /* this screen: frames a second, time to draw and send one */
     bool heap_known;
     uint8_t heap_used, heap_peak; /* LVGL's memory, percent */
+    /* the dongle's own threads' stacks: the most of each used yet, percent
+     * (0 not known), in this order */
+    uint8_t stack_used[FX_STACKS];
     struct fx_link half[2], host;
     /* how the dongle's last run ended, beyond reset_cause: 0, FX_CRASH_HANG
      * (no picture within 15 s of power-up, or of waking, so it restarted

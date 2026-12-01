@@ -828,6 +828,8 @@ static void dongle_why(char why[3], uint8_t err, int which) {
     }
 }
 
+static void read_stacks(struct fx_debug *d);
+
 static void read_debug(void) {
     K_SPINLOCK(&debug_lock) {
         debug_shown = debug;
@@ -855,6 +857,7 @@ static void read_debug(void) {
         d->heap_peak = (uint8_t)MIN(heap.max_allocated_bytes * 100 / total, 100);
     }
 #endif
+    read_stacks(d);
 
     /* the links, signal strengths and the halves' charging reads: from the
      * readings thread, as last read */
@@ -1149,12 +1152,13 @@ static void send_loop(void *a, void *b, void *c) {
  * priority, so that it gets the CPU back as soon as the wire takes a half
  * of `band`, and the wire above that, to start the next half the moment
  * the last is out. */
+static bool sending_started;
+
 static void start_sending(void) {
-    static bool started;
-    if (started) {
+    if (sending_started) {
         return;
     }
-    started = true;
+    sending_started = true;
     struct display_capabilities caps;
     display_get_capabilities(panel, &caps);
     const bool turned = caps.current_orientation == DISPLAY_ORIENTATION_ROTATED_90 ||
@@ -1168,6 +1172,37 @@ static void start_sending(void) {
     k_thread_create(&send_thread, send_stack, K_THREAD_STACK_SIZEOF(send_stack), send_loop, NULL, NULL, NULL,
                     prio, 0, K_NO_WAIT);
     k_thread_name_set(&send_thread, "screen_fx_send");
+}
+
+/* How much of each of our own threads' stacks has been used at its
+ * deepest, for Debug (fx_debug.stack_used, in FX_STACK_* order): the
+ * stacks are filled with a pattern at the start (CONFIG_INIT_STACKS) and
+ * looked through for how far it has been written over, once a second. */
+static void read_stacks(struct fx_debug *d) {
+#if IS_ENABLED(CONFIG_INIT_STACKS) && IS_ENABLED(CONFIG_THREAD_STACK_INFO)
+    static uint32_t read_at;
+    static uint8_t used[FX_STACKS];
+    const uint32_t now = k_uptime_get_32();
+    if (read_at == 0 || now - read_at >= 1000) {
+        read_at = MAX(now, 1);
+        const struct k_thread *const threads[FX_STACKS] = {
+            [FX_STACK_DISPLAY] = &zmk_display_work_q()->thread,
+            [FX_STACK_SEND] = sending_started ? &send_thread : NULL,
+            [FX_STACK_WIRE] = sending_started ? &wire_thread : NULL,
+            [FX_STACK_READ] = &readings_q.thread,
+            [FX_STACK_MV] = &dongle_readings_q[DONGLE_MV].thread,
+            [FX_STACK_TEMP] = &dongle_readings_q[DONGLE_TEMP].thread,
+        };
+        for (int i = 0; i < FX_STACKS; i++) {
+            size_t unused;
+            const size_t size = threads[i] != NULL ? threads[i]->stack_info.size : 0;
+            used[i] = size > 0 && k_thread_stack_space_get(threads[i], &unused) == 0
+                          ? (uint8_t)MAX((size - unused) * 100 / size, 1)
+                          : 0;
+        }
+    }
+    memcpy(d->stack_used, used, sizeof(used));
+#endif
 }
 
 /* Send what changed in the frame (or all of it) to the panel, from the
