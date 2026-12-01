@@ -36,3 +36,11 @@
 &st7789 {
     mipi-max-frequency = <32000000>;
 };
+
+/*
+ * The chip's temperature sensor is read directly (src/dongle_screen_fx.c,
+ * read_temp): Zephyr's driver hung after the restart a flash does.
+ */
+&temp {
+    status = "disabled";
+};

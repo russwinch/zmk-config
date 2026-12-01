@@ -59,6 +59,7 @@
 #include <zephyr/linker/section_tags.h> /* __noinit */
 #include <zephyr/sys/reboot.h>
 #include <hal/nrf_power.h> /* NRF_POWER->GPREGRET2 */
+#include <hal/nrf_temp.h>  /* read_temp */
 #include <zephyr/drivers/usb/usb_dc.h>
 #include <zephyr/sys/mem_stats.h>
 #include <zephyr/drivers/adc.h>
@@ -586,19 +587,28 @@ static uint16_t read_vdd_mv(uint8_t *err) {
 }
 #endif
 
-/* The dongle's own chip temperature, for the Debug screen. */
-#if IS_ENABLED(CONFIG_SENSOR) && DT_NODE_HAS_STATUS(DT_NODELABEL(temp), okay)
+/* The dongle's own chip temperature, for the Debug screen: read from the
+ * chip's sensor here, waiting for it at most a millisecond (a reading takes
+ * ~36 us). Zephyr's driver (switched off in prospector_adapter.overlay)
+ * asked for the crystal clock and waited for an interrupt with no time
+ * limit, and after the restart a flash does that wait never ended, until
+ * the dongle was unplugged. */
+#if DT_NODE_EXISTS(DT_NODELABEL(temp)) && !DT_NODE_HAS_STATUS(DT_NODELABEL(temp), okay)
 static bool read_temp(int8_t *celsius, uint8_t *err) {
-    static const struct device *const temp = DEVICE_DT_GET(DT_NODELABEL(temp));
-    struct sensor_value v;
-    *err = !device_is_ready(temp)                                    ? 1
-           : sensor_sample_fetch(temp) != 0                          ? 2
-           : sensor_channel_get(temp, SENSOR_CHAN_DIE_TEMP, &v) != 0 ? 3
-                                                                     : 0;
-    if (*err) {
+    nrf_temp_event_clear(NRF_TEMP, NRF_TEMP_EVENT_DATARDY);
+    nrf_temp_task_trigger(NRF_TEMP, NRF_TEMP_TASK_START);
+    bool ready = false;
+    for (int us = 0; us < 1000 && !(ready = nrf_temp_event_check(NRF_TEMP, NRF_TEMP_EVENT_DATARDY)); us += 10) {
+        k_busy_wait(10);
+    }
+    nrf_temp_task_trigger(NRF_TEMP, NRF_TEMP_TASK_STOP);
+    nrf_temp_event_clear(NRF_TEMP, NRF_TEMP_EVENT_DATARDY);
+    if (!ready) {
+        *err = 2; /* no reading */
         return false;
     }
-    *celsius = (int8_t)CLAMP(v.val1, INT8_MIN, INT8_MAX);
+    *err = 0;
+    *celsius = (int8_t)CLAMP(nrf_temp_result_get(NRF_TEMP) / 4, INT8_MIN, INT8_MAX); /* quarters of a degree */
     return true;
 }
 #else
@@ -610,10 +620,10 @@ static bool read_temp(int8_t *celsius, uint8_t *err) {
 
 /*
  * The dongle's own supply and temperature, for the Debug screen, each on a
- * thread of its own: the temperature read sometimes never comes back after
- * a flash (until the dongle is unplugged), and one that is stuck must blank
- * only itself, never the other or anything else. Every few seconds while
- * the readings are wanted.
+ * thread of its own: the temperature read through Zephyr's driver sometimes
+ * never came back after a flash (until the dongle was unplugged), and one
+ * that is stuck must blank only itself, never the other or anything else.
+ * Every few seconds while the readings are wanted.
  */
 #define DONGLE_READINGS_EVERY_MS 5000
 #define DONGLE_READINGS_STACK 768 /* an ADC or temperature read: ~256 B used (build 524) */
