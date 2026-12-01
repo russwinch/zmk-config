@@ -5006,7 +5006,7 @@ static void board_colors(uint16_t *palette) {
         /* its tones (show_toned), from its colour in shadow up to a highlight */
         uint16_t *const tones = &palette[SHOW_MAT + m * SHOW_BANDS];
         static const uint8_t dark[2][3] = {{30, 95, 165}, {110, 165, 215}}; /* toward the ink: dark and light themes */
-        static const uint8_t chrome[3] = {85, 140, 195}; /* chrome stays light enough to show against space */
+        static const uint8_t chrome[3] = {115, 165, 210}; /* chrome stays light enough to show against space */
         for (int k = 0; k < 3; k++) {
             tones[k] = color565(mix(ink, lit, m == MAT_METAL ? chrome[k] : dark[light][k]));
         }
@@ -5014,7 +5014,8 @@ static void board_colors(uint16_t *palette) {
         /* the highlight: toward white, but a dropped half's red stays red (mixed with white it read pink) */
         tones[4] = color565(m == MAT_AWAY ? lit : mix(lit, light ? base : t->bright, 110));
         /* the lines: ink, but round a pressed key in its colour */
-        const struct color e = hot ? mix(t->layer, t->bright, 60 + h * 60) : ink;
+        /* (the chrome's in the main accent, dim: a rim that shows it against space) */
+        const struct color e = hot ? mix(t->layer, t->bright, 60 + h * 60) : m == MAT_METAL && !light ? mix(black, t->label, 150) : ink;
         palette[BOARD_EDGE + m] = color565(e);
         palette[BOARD_CREASE + m] = color565(hot ? mix(base, e, 200) : ink);
     }
@@ -6053,6 +6054,13 @@ static void board_bone(uint8_t *fb, const float *a, const float *b, float r, int
         x.t[k] = a[k];
     }
     board_body_enter(&x);
+    if (n <= 1) {
+        /* plain: a limb, a joint at its end */
+        board_block(fb, -r * 0.7f, -r * 0.7f, 0, r * 0.7f, r * 0.7f, len, MAT_METAL);
+        board_block(fb, -r, -r, len - r, r, r, len + r * 0.6f, MAT_METAL);
+        board_body_leave();
+        return;
+    }
     const float step = len / n;
     /* the core first (it is inside), then the vertebrae far to near */
     board_block(fb, -r * 0.35f, -r * 0.35f, 0, r * 0.35f, r * 0.35f, len, MAT_DIAL);
@@ -6072,7 +6080,7 @@ static void board_bone(uint8_t *fb, const float *a, const float *b, float r, int
 #define BOARD_EXPOSED 0.6f /* damage past which the cases are chrome and the dongle shows the face */
 #define BOARD_ROBOT_FROM 5 /* shortcuts in a row before it stands up */
 #define ROBOT_RISE 75.0f   /* 30ths of a second standing up (and folding back), */
-#define ROBOT_STALK 420.0f /* and stalking */
+#define ROBOT_STALK 600.0f /* and fighting */
 
 static struct {
     float t; /* since it was knocked off; more than FLY_BACK + FLY_HOME: none */
@@ -6085,7 +6093,6 @@ static float board_robot_t; /* 30ths of a second into standing up, stalking and 
 static float board_robot_k; /* 0 flat .. 1 standing */
 static float board_walk;    /* the stride's phase, radians */
 static float board_stomp;   /* a foot just came down: the camera shakes */
-static float board_root[4]; /* where it stands: x, y, heading (radians) */
 
 enum { BODY_LEFT, BODY_RIGHT, BODY_DONGLE, BODIES };
 static struct board_xf board_body[BODIES];
@@ -6191,153 +6198,255 @@ static void board_damage_step(float step) {
     show_case_mat = board_damage > BOARD_EXPOSED + 0.25f || board_robot_k > 0.5f ? MAT_METAL : MAT_CASE;
 }
 
-/* --- the machine standing up --- */
-#define ROBOT_HIP 430.0f    /* how high its hips stand */
-#define ROBOT_TORSO 2.2f    /* the dongle, scaled up */
-#define ROBOT_THIGH 330.0f  /* its legs' upper bones, */
-#define ROBOT_SHIN 470.0f   /* and lower */
-#define ROBOT_REACH 360.0f  /* a foot's rest, out from its hip */
-#define ROBOT_STRIDE 150.0f
+/* --- the fight --- */
+/*
+ * Each half stands up as a mech, its keys its chest, a chrome head with a
+ * red visor on top, ribbed arms and legs, and the two fight: typing on a
+ * half throws its mech's punch (a shortcut a heavy one), and each hit
+ * strikes the other's keys with lightning and knocks its caps off. The
+ * dongle looms behind them, huge on four spider legs, its face on its
+ * screen, breathing and turning to whoever was just hit. The camera
+ * sweeps round as a 90s battle scene's, with fixed cuts to the hit, to
+ * low under the dongle's face, and over its shoulder.
+ */
+#define FIGHT_D 520.0f     /* each mech from the middle */
+#define MECH_HIP 300.0f    /* its hips' height */
+#define MECH_THIGH 175.0f
+#define MECH_SHIN 185.0f
+#define MECH_UPPER 165.0f
+#define MECH_FORE 175.0f
+#define MECH_TURN 0.75f    /* each turned this far (radians) toward the camera from facing the other */
+#define ATTACK 16.0f       /* a punch, 30ths of a second: wind up, out, back */
+#define BOSS_SCALE 4.0f
+#define BOSS_Y 1500.0f     /* the dongle's middle, behind the fight */
+#define BOSS_HIGH 640.0f   /* its underside */
+#define BONES 24
 
-/* Each part's place standing, in the robot's own space (facing -y, the ground at 0). */
-static void board_robot_pose(struct board_xf *pose) {
-    const float bob = 14 * fabsf(sinf(board_walk));
-    /* the dongle: chest and head, hunched forward */
-    struct board_xf *d = &pose[BODY_DONGLE];
-    xf_ident(d);
-    d->s = ROBOT_TORSO;
-    xf_turn(d, 0, 0.22f + 0.03f * sinf(board_walk * 2));
-    const float bottom[3] = {0, DONGLE_FRONT + DONGLE_DEEP / 2, 0}, hip[3] = {0, 0, ROBOT_HIP + bob};
-    xf_place(d, bottom, hip);
-    /* the halves: arms, hanging from the shoulders, keys forward, swinging against the stride */
-    for (int side = 0; side < 2; side++) {
-        struct board_xf *a = &pose[side ? BODY_RIGHT : BODY_LEFT];
-        const float sign = side ? -1 : 1; /* the left half's outline is on -x */
-        xf_ident(a);
-        /* local x (across the half) down from the shoulder, z (the keys) forward */
-        const float rx[3] = {0, 0, sign}, rz[3] = {0, -1, 0};
-        float ry[3];
-        cross3(rz, rx, ry);
-        for (int k = 0; k < 3; k++) {
-            a->r[k][0] = rx[k];
-            a->r[k][1] = ry[k];
-            a->r[k][2] = rz[k];
-        }
-        const float swing = 0.35f * sinf(board_walk + (side ? 0 : TWO_PI / 2)) - 0.25f;
-        struct board_xf turn;
-        xf_ident(&turn);
-        xf_turn(&turn, 0, swing);
-        xf_then(&turn, a, a);
-        const float inner[3] = {-sign * show_gap, -show_bd / 2, SHOW_PCB / 2};
-        const float shoulder[3] = {-sign * (DONGLE_WIDE / 2 * ROBOT_TORSO + show_bd / 2 + 20), 40,
-                                   ROBOT_HIP + bob + DONGLE_HIGH * ROBOT_TORSO * 0.85f};
-        xf_place(a, inner, shoulder);
+static struct {
+    float attack; /* into its punch, or < 0 */
+    float hit;    /* 1 just hit, fading */
+    bool heavy;
+    uint8_t arm;  /* which arm punches */
+} board_mech[2];
+static int8_t board_victim = -1; /* the last hit, for the dongle to look at */
+static float board_shot_t;       /* the fight's camera: into this shot, */
+static uint8_t board_shot_kind;  /* and which (FIGHT_SHOT_*) */
+enum { FIGHT_WIDE, FIGHT_HIT, FIGHT_BOSS, FIGHT_OVER, FIGHT_SHOTS };
+/* the bones this frame: ends (world), how thick, ribbed */
+static struct {
+    int16_t a[3], b[3];
+    uint8_t r, ribs;
+} board_bones[BONES];
+static uint8_t board_n_bones;
+
+static void bone_add(const float *a, const float *b, float r, int ribs) {
+    if (board_n_bones >= BONES) {
+        return;
     }
+    for (int k = 0; k < 3; k++) {
+        board_bones[board_n_bones].a[k] = (int16_t)clampf(a[k], -32000, 32000);
+        board_bones[board_n_bones].b[k] = (int16_t)clampf(b[k], -32000, 32000);
+    }
+    board_bones[board_n_bones].r = (uint8_t)r;
+    board_bones[board_n_bones++].ribs = (uint8_t)ribs;
 }
 
-/* Its root: where it stands in the world, turned. */
-static void board_robot_root(struct board_xf *x) {
+/* Two bones from a reaching for `to` (pulled in if too far), the joint
+ * bent toward `hint`; adds both. */
+static void bone_limb(const float *a, const float *to, float l1, float l2, const float *hint, float r, int ribs) {
+    float d[3] = {to[0] - a[0], to[1] - a[1], to[2] - a[2]}, end[3], joint[3];
+    float len = sqrtf(dot3(d, d));
+    if (len < 1) {
+        return;
+    }
+    norm3(d);
+    len = fminf(len, (l1 + l2) * 0.98f);
+    len = fmaxf(len, fabsf(l1 - l2) + 1);
+    for (int k = 0; k < 3; k++) {
+        end[k] = a[k] + d[k] * len;
+    }
+    const float along = (l1 * l1 - l2 * l2 + len * len) / (2 * len), h = sqrtf(fmaxf(l1 * l1 - along * along, 0));
+    float perp[3] = {hint[0], hint[1], hint[2]};
+    const float in = dot3(perp, d);
+    for (int k = 0; k < 3; k++) {
+        perp[k] -= d[k] * in;
+    }
+    norm3(perp);
+    for (int k = 0; k < 3; k++) {
+        joint[k] = a[k] + d[k] * along + perp[k] * h;
+    }
+    bone_add(a, joint, r, ribs);
+    bone_add(joint, end, r * 0.85f, ribs);
+}
+
+/* Mech `i`'s root: where it stands, turned to the other and the camera. */
+static void mech_root(int i, struct board_xf *x) {
+    const float toward = i ? -1 : 1; /* the other is this way along x */
+    const float a = board_mech[i].attack, lunge = a > 0.25f * ATTACK && a < 0.75f * ATTACK ? 1 : 0;
+    const float back = board_mech[i].hit * 70;
     xf_ident(x);
-    xf_turn(x, 2, board_root[2]);
-    const float o[3] = {0, 0, 0}, at[3] = {board_root[0], board_root[1], 0};
+    /* facing (sin h, -cos h): along x to the other, turned toward the camera at -y */
+    xf_turn(x, 2, toward * (TWO_PI / 4 - MECH_TURN) + 0.15f * board_mech[i].hit * toward);
+    const float o[3] = {0, 0, 0}, at[3] = {-toward * (FIGHT_D - 110 * lunge * board_robot_k + back), 0, 0};
     xf_place(x, o, at);
 }
 
-/* Where each part is now: flat, standing, or part way, each in its turn
- * (the legs out first, then the dongle up, then the arms). */
+/* Its chest (the half), standing: keys forward, thumbs down, leaning into a punch or back from a hit. */
+static void mech_chest(int i, const struct board_xf *root, struct board_xf *out) {
+    struct board_xf c;
+    xf_ident(&c);
+    /* local x across, y (the half's depth) up, z (its keys) forward (-y) */
+    c.r[0][0] = 1;
+    c.r[1][0] = 0;
+    c.r[2][0] = 0;
+    c.r[0][1] = 0;
+    c.r[1][1] = 0;
+    c.r[2][1] = 1;
+    c.r[0][2] = 0;
+    c.r[1][2] = -1;
+    c.r[2][2] = 0;
+    const float a = board_mech[i].attack;
+    const float lean = (a >= 0 ? 0.25f * sinf(a / ATTACK * TWO_PI / 2) : 0) - 0.35f * board_mech[i].hit;
+    struct board_xf turn;
+    xf_ident(&turn);
+    xf_turn(&turn, 0, lean);
+    xf_then(&turn, &c, &c);
+    const float sign = i ? 1 : -1, bob = 8 * sinf(board_walk * 2 + i);
+    const float mid[3] = {sign * (show_gap + show_bw / 2), -show_bd / 2, SHOW_PCB / 2};
+    const float at[3] = {0, 0, MECH_HIP + show_bd / 2 + 40 + bob};
+    xf_place(&c, mid, at);
+    xf_then(root, &c, out);
+}
+
+/* A point on mech i's chest: (u across, v up) from its middle, w out in front, in the world. */
+static void mech_on(const struct board_xf *chest, int i, float u, float v, float w, float *out) {
+    const float sign = i ? 1 : -1;
+    const float l[3] = {sign * (show_gap + show_bw / 2) + u, -show_bd / 2 + v, SHOW_PCB / 2 + w};
+    xf_point(chest, l, out);
+}
+
+/* Its head: a chrome block on its chest's top, a red visor across it. */
+static void mech_head(int i, const struct board_xf *chest, struct board_xf *out) {
+    float top[3];
+    mech_on(chest, i, 0, show_bd / 2 + 10, 0, top);
+    *out = *chest;
+    /* in the chest's own space: just its middle moved to the top */
+    const float o[3] = {0, 0, 0};
+    xf_place(out, o, top);
+}
+
+/* The bones of mech i (legs, arms) and of the dongle's legs, into board_bones. */
+static void board_fight_bones(void) {
+    board_n_bones = 0;
+    const float k = show_ease(board_robot_k * 1.6f - 0.4f); /* the limbs out once it is mostly up */
+    if (k <= 0) {
+        return;
+    }
+    for (int i = 0; i < 2; i++) {
+        struct board_xf root, chest;
+        mech_root(i, &root);
+        mech_chest(i, &root, &chest);
+        float fwd[3], up[3] = {0, 0, 1};
+        const float lf[3] = {0, -1, 0};
+        for (int c = 0; c < 3; c++) {
+            fwd[c] = root.r[c][0] * lf[0] + root.r[c][1] * lf[1] + root.r[c][2] * lf[2];
+        }
+        /* legs: from under the chest, feet apart, one forward */
+        for (int s = 0; s < 2; s++) {
+            float hip[3], foot[3], hint[3];
+            mech_on(&chest, i, (s ? 1 : -1) * show_bw * 0.25f, -show_bd / 2 - 10, 0, hip);
+            const float fl[3] = {(s ? 1 : -1) * 120.0f, (s ? -1 : 1) * 70.0f, 0};
+            xf_point(&root, fl, foot);
+            for (int c = 0; c < 3; c++) {
+                foot[c] = hip[c] + (foot[c] - hip[c]) * k;
+                hint[c] = fwd[c] + up[c] * 0.3f;
+            }
+            bone_limb(hip, foot, MECH_THIGH * k + 1, MECH_SHIN * k + 1, hint, 26, 1);
+        }
+        /* arms: from the chest's top corners; guarding, or one punching at the other's chest */
+        for (int s = 0; s < 2; s++) {
+            float shoulder[3], fist[3], hint[3];
+            const float side = s ? 1 : -1;
+            mech_on(&chest, i, side * (show_bw / 2 + 25), show_bd / 2 - 40, 0, shoulder);
+            mech_on(&chest, i, side * show_bw * 0.2f, show_bd * 0.25f, 170, fist);
+            const float a = board_mech[i].attack;
+            if (a >= 0 && s == board_mech[i].arm) {
+                /* wound back, then out at the other's chest, then back */
+                struct board_xf oroot, ochest;
+                mech_root(1 - i, &oroot);
+                mech_chest(1 - i, &oroot, &ochest);
+                float target[3];
+                mech_on(&ochest, 1 - i, 0, show_bd * 0.1f, 0, target);
+                const float p = a / ATTACK, out = p < 0.25f ? -0.3f * p / 0.25f : p < 0.5f ? -0.3f + 1.3f * (p - 0.25f) / 0.25f
+                                                                                    : 1 - (p - 0.5f) / 0.5f;
+                for (int c = 0; c < 3; c++) {
+                    fist[c] += (target[c] - fist[c]) * out;
+                }
+            }
+            for (int c = 0; c < 3; c++) {
+                fist[c] = shoulder[c] + (fist[c] - shoulder[c]) * k;
+                hint[c] = -up[c] + side * root.r[c][0] * 0.6f;
+            }
+            bone_limb(shoulder, fist, MECH_UPPER * k + 1, MECH_FORE * k + 1, hint, 22, 1);
+        }
+    }
+    /* the dongle's legs: spines, knees high, feet wide round it */
+    for (int leg = 0; leg < 4; leg++) {
+        const float sx = leg & 1 ? 1 : -1, sy = leg & 2 ? 1 : -1;
+        float hip[3];
+        const float under[3] = {sx * 70, DONGLE_FRONT + DONGLE_DEEP / 2 + sy * 50, 0};
+        xf_point(&board_body[BODY_DONGLE], under, hip);
+        const float stand[3] = {sx * 1150, BOSS_Y + sy * 620 + 30 * sinf(board_walk * 0.5f + leg), 0};
+        float foot[3];
+        const float hint[3] = {sx * 0.3f, 0, 1};
+        for (int c = 0; c < 3; c++) {
+            foot[c] = hip[c] + (stand[c] - hip[c]) * k;
+        }
+        bone_limb(hip, foot, 900 * k + 1, 1100 * k + 1, hint, 52, 4);
+    }
+}
+
+/* Where each part is now: flat, or standing to fight, or part way, each
+ * in its turn (the dongle rising first, then the halves). */
 static void board_bodies_step(void) {
     for (int b = 0; b < BODIES; b++) {
         xf_ident(&board_body[b]);
     }
     if (board_robot_k <= 0) {
+        board_n_bones = 0;
         return;
     }
-    struct board_xf pose[BODIES], root;
-    board_robot_pose(pose);
-    board_robot_root(&root);
-    static const float from[BODIES] = {0.35f, 0.35f, 0.15f}, span[BODIES] = {0.65f, 0.65f, 0.6f};
+    struct board_xf standing[BODIES];
+    for (int i = 0; i < 2; i++) {
+        struct board_xf root;
+        mech_root(i, &root);
+        mech_chest(i, &root, &standing[i ? BODY_RIGHT : BODY_LEFT]);
+    }
+    /* the dongle: huge, hunched over the fight, breathing, turning to whoever was hit */
+    struct board_xf *d = &standing[BODY_DONGLE];
+    xf_ident(d);
+    d->s = BOSS_SCALE * (1 + 0.025f * sinf(board_walk * 0.6f));
+    xf_turn(d, 2, board_victim < 0 ? 0 : board_victim ? -0.3f : 0.3f);
+    xf_turn(d, 0, 0.3f + 0.04f * sinf(board_walk * 0.6f));
+    const float bottom[3] = {0, DONGLE_FRONT + DONGLE_DEEP / 2, 0}, at[3] = {0, BOSS_Y, BOSS_HIGH};
+    xf_place(d, bottom, at);
+    static const float from[BODIES] = {0.3f, 0.3f, 0}, span[BODIES] = {0.7f, 0.7f, 0.7f};
     for (int b = 0; b < BODIES; b++) {
-        struct board_xf standing, flat;
-        xf_then(&root, &pose[b], &standing);
+        struct board_xf flat;
         xf_ident(&flat);
-        /* flat where the board was when it stood up (round the root's start) */
-        const float k = show_ease((board_robot_k - from[b]) / span[b]);
-        xf_blend(&flat, &standing, k, &board_body[b]);
+        xf_blend(&flat, &standing[b], show_ease((board_robot_k - from[b]) / span[b]), &board_body[b]);
     }
-}
-
-/* A leg's hip and foot, in the world. Diagonal pairs step together. */
-static void board_leg(int leg, const struct board_xf *root, float *hip, float *knee, float *foot) {
-    const float sx = leg & 1 ? 1 : -1, sy = leg & 2 ? 1 : -1;
-    const float lift = show_ease(board_robot_k * 2.2f - 0.2f); /* unfolding first */
-    /* from under the dongle */
-    const float hip_d[3] = {sx * 70, DONGLE_FRONT + DONGLE_DEEP / 2 + sy * 50, 0};
-    /* the stride: back on the ground, then up and forward */
-    const float ph = board_walk + ((leg == 0 || leg == 3) ? 0 : TWO_PI / 2);
-    const float sw = sinf(ph), along = cosf(ph);
-    const float foot_l[3] = {sx * ROBOT_REACH, sy * 170 + ROBOT_STRIDE * along, sw > 0 ? 90 * sw : 0};
-    float stand[3];
-    xf_point(&board_body[BODY_DONGLE], hip_d, hip);
-    xf_point(root, foot_l, stand);
-    for (int k = 0; k < 3; k++) {
-        foot[k] = hip[k] + (stand[k] - hip[k]) * lift;
-    }
-    /* the knee: high above, as a spider's */
-    float d[3] = {foot[0] - hip[0], foot[1] - hip[1], foot[2] - hip[2]};
-    float len = sqrtf(dot3(d, d));
-    if (len < 1) {
-        memcpy(knee, hip, sizeof(float) * 3);
-        return;
-    }
-    const float most = (ROBOT_THIGH + ROBOT_SHIN) * 0.98f;
-    if (len > most) {
-        for (int k = 0; k < 3; k++) {
-            foot[k] = hip[k] + d[k] * most / len;
-        }
-        len = most;
-    }
-    norm3(d);
-    const float a = (ROBOT_THIGH * ROBOT_THIGH - ROBOT_SHIN * ROBOT_SHIN + len * len) / (2 * len);
-    const float h = sqrtf(fmaxf(ROBOT_THIGH * ROBOT_THIGH - a * a, 0));
-    float perp[3] = {0, 0, 1};
-    const float along_up = dot3(perp, d);
-    for (int k = 0; k < 3; k++) {
-        perp[k] -= d[k] * along_up;
-    }
-    norm3(perp);
-    for (int k = 0; k < 3; k++) {
-        knee[k] = hip[k] + d[k] * a + perp[k] * h;
-    }
-}
-
-/* The legs, while it stands: each bone far to near. */
-static float board_leg_depth(const float *a, const float *b) {
-    const float m[3] = {(a[0] + b[0]) / 2 - cam.pos[0], (a[1] + b[1]) / 2 - cam.pos[1], (a[2] + b[2]) / 2 - cam.pos[2]};
-    return dot3(m, m);
+    board_fight_bones();
 }
 
 /* Everything that moves, far to near: the dongle and the halves (flat:
- * the dongle first, it is behind), the legs while it stands, the fliers. */
+ * the dongle first, it is behind), the heads and bones while they fight,
+ * the fliers. */
 static void board_draw_bodies(uint8_t *fb, const struct fx_input *in) {
-    struct { float depth; int8_t what; } list[BODIES + 8 + BOARD_FLIERS];
-    float bones[8][2][3];
+    struct { float depth; int8_t what; } list[BODIES + 2 + BONES + BOARD_FLIERS];
+    enum { HEAD = BODIES, BONE = BODIES + 2, FLIER = BONE + BONES };
     int n = 0;
-    if (board_robot_k > 0) {
-        struct board_xf root;
-        board_robot_root(&root);
-        for (int leg = 0; leg < 4; leg++) {
-            float hip[3], knee[3], foot[3];
-            board_leg(leg, &root, hip, knee, foot);
-            memcpy(bones[leg * 2][0], hip, sizeof(hip));
-            memcpy(bones[leg * 2][1], knee, sizeof(knee));
-            memcpy(bones[leg * 2 + 1][0], knee, sizeof(knee));
-            memcpy(bones[leg * 2 + 1][1], foot, sizeof(foot));
-        }
-        for (int b = 0; b < 8; b++) {
-            list[n].depth = board_leg_depth(bones[b][0], bones[b][1]);
-            list[n++].what = (int8_t)(BODIES + b);
-        }
-    }
+    struct board_xf heads[2];
     for (int b = 0; b < BODIES; b++) {
         float mid[3];
         const float local[3] = {b == BODY_DONGLE ? 0 : (b == BODY_LEFT ? -1 : 1) * (show_gap + show_bw / 2),
@@ -6348,13 +6457,28 @@ static void board_draw_bodies(uint8_t *fb, const struct fx_input *in) {
         list[n].depth = board_robot_k > 0 ? dot3(d, d) : b == BODY_DONGLE ? 1e12f : 1e10f + d[0] * d[0];
         list[n++].what = (int8_t)b;
     }
+    if (board_robot_k > 0.6f) {
+        for (int i = 0; i < 2; i++) {
+            mech_head(i, &board_body[i ? BODY_RIGHT : BODY_LEFT], &heads[i]);
+            const float d[3] = {heads[i].t[0] - cam.pos[0], heads[i].t[1] - cam.pos[1], heads[i].t[2] - cam.pos[2]};
+            list[n].depth = dot3(d, d);
+            list[n++].what = (int8_t)(HEAD + i);
+        }
+    }
+    for (int b = 0; b < board_n_bones; b++) {
+        const float m[3] = {(board_bones[b].a[0] + board_bones[b].b[0]) * 0.5f - cam.pos[0],
+                            (board_bones[b].a[1] + board_bones[b].b[1]) * 0.5f - cam.pos[1],
+                            (board_bones[b].a[2] + board_bones[b].b[2]) * 0.5f - cam.pos[2]};
+        list[n].depth = dot3(m, m);
+        list[n++].what = (int8_t)(BONE + b);
+    }
     for (int f = 0; f < BOARD_FLIERS; f++) {
         if (board_fliers[f].t <= (board_fliers[f].lost ? 4 * FLY_BACK : FLY_BACK + FLY_HOME)) {
             struct board_xf x;
             board_flier_xf(f, &x);
             const float d[3] = {x.t[0] - cam.pos[0], x.t[1] - cam.pos[1], x.t[2] - cam.pos[2]};
             list[n].depth = board_robot_k > 0 ? dot3(d, d) : 0; /* flat: on top of the board, nearest */
-            list[n++].what = (int8_t)(BODIES + 8 + f);
+            list[n++].what = (int8_t)(FLIER + f);
         }
     }
     /* far to near (an insertion sort: there are few) */
@@ -6376,12 +6500,21 @@ static void board_draw_bodies(uint8_t *fb, const struct fx_input *in) {
                 show_half(fb, in, w == BODY_LEFT ? 1 : -1);
             }
             board_body_leave();
-        } else if (w < BODIES + 8) {
-            const int b = w - BODIES;
-            board_bone(fb, bones[b][0], bones[b][1], b & 1 ? 30 : 38, b & 1 ? 5 : 4);
+        } else if (w < BONE) {
+            /* the head, in its chest's space: a block, a visor across its front */
+            const int h = w - HEAD;
+            board_body_enter(&heads[h]);
+            board_block(fb, -55, 0, -45, 55, 110, 45, MAT_METAL); /* (its y up, z out in front) */
+            board_block(fb, -48, 58, 38, 48, 78, 54, MAT_DIAL);
+            board_body_leave();
+        } else if (w < FLIER) {
+            const int b = w - BONE;
+            const float a[3] = {board_bones[b].a[0], board_bones[b].a[1], board_bones[b].a[2]};
+            const float e[3] = {board_bones[b].b[0], board_bones[b].b[1], board_bones[b].b[2]};
+            board_bone(fb, a, e, board_bones[b].r, board_bones[b].ribs);
         } else {
             struct board_xf x;
-            const int f = w - BODIES - 8;
+            const int f = w - FLIER;
             board_flier_xf(f, &x);
             board_body_enter(&x);
             show_part(fb, in, &shape->keys[board_fliers[f].key], board_fliers[f].key);
@@ -6482,7 +6615,28 @@ static void board_face(float t) {
     OWN(board_own)->thumb_hot = true;
 }
 
-/* Into standing up, stalking, folding back down; the camera low, looking up. */
+/* A key on half `right` (0 left), at random. */
+static int board_key_on(int right) {
+    for (int tries = 0; tries < 20; tries++) {
+        const int k = (int)(rnd() % shape->n_keys);
+        if (((shape->keys[k].kind & FX_PART_RIGHT) != 0) == (right != 0) && k < 64) {
+            return k;
+        }
+    }
+    return 0;
+}
+
+/* Mech i throws a punch (`heavy`: a shortcut's). */
+static void board_punch(int i, bool heavy) {
+    if (board_mech[i].attack >= 0 || board_robot_k < 1) {
+        return;
+    }
+    board_mech[i].attack = 0;
+    board_mech[i].heavy = heavy;
+    board_mech[i].arm = (uint8_t)(rnd() & 1);
+}
+
+/* Standing up, fighting, folding back down; the camera as a battle scene's. */
 static void board_robot_step(const struct fx_input *in) {
     const float s = in->step;
     board_robot_t += s;
@@ -6490,40 +6644,113 @@ static void board_robot_step(const struct fx_input *in) {
     if (t >= total) {
         board_robot_t = -1;
         board_robot_k = 0;
-        board_root[0] = board_root[1] = board_root[2] = 0;
+        board_victim = -1;
         return;
     }
     board_robot_k = t < ROBOT_RISE ? t / ROBOT_RISE : t < ROBOT_RISE + ROBOT_STALK ? 1 : (total - t) / ROBOT_RISE;
-    board_damage = 1;
-    /* stalking: a stride, forward and turning slowly */
-    if (board_robot_k >= 1) {
-        const float was = sinf(board_walk);
-        board_walk += 0.075f * s;
-        if ((was < 0) != (sinf(board_walk) < 0)) {
-            board_stomp = 1; /* a foot down */
+    board_walk += 0.075f * s;
+    /* the typing throws the punches: each half its own mech's; and now and then on their own */
+    for (int k = 0; k < in->n_keys; k++) {
+        const int key = in->keys[k];
+        board_punch(key < shape->n_keys && (shape->keys[key].kind & FX_PART_RIGHT) ? 1 : 0, in->combo_mods != 0);
+    }
+    if (rnd() % 1000 < (unsigned)(14 * s)) {
+        board_punch((int)(rnd() & 1), false);
+    }
+    for (int i = 0; i < 2; i++) {
+        board_mech[i].hit *= powf(0.88f, s);
+        if (board_mech[i].attack < 0) {
+            continue;
         }
-        board_root[2] += 0.004f * s;
-        const float speed = ROBOT_STRIDE * 2 * 0.075f / TWO_PI * 2;
-        board_root[0] += sinf(board_root[2]) * speed * s;
-        board_root[1] -= cosf(board_root[2]) * speed * s;
+        const float was = board_mech[i].attack;
+        board_mech[i].attack += s;
+        if (was < 0.5f * ATTACK && board_mech[i].attack >= 0.5f * ATTACK) {
+            /* it lands: lightning on the other's keys, caps off */
+            const int other = 1 - i, key = board_key_on(other);
+            const int n = board_strikes[0].t < board_strikes[1].t;
+            board_strikes[n].t = 0;
+            board_strikes[n].key = (uint8_t)key;
+            board_strikes[n].seed = rnd() | 1;
+            board_knock(key);
+            if (board_mech[i].heavy) {
+                board_knock(board_key_on(other));
+                board_power = 0;
+                board_aim = (uint8_t)key;
+            }
+            board_mech[other].hit = board_mech[i].heavy ? 1.6f : 1;
+            board_mech[other].attack = -1; /* knocked out of its own */
+            board_victim = (int8_t)other;
+            board_stomp = board_mech[i].heavy ? 1.5f : 0.8f;
+            if (board_mech[i].heavy || rnd() % 6 == 0) {
+                board_shot_kind = FIGHT_HIT;
+                board_shot_t = 0;
+            }
+        }
+        if (board_mech[i].attack >= ATTACK) {
+            board_mech[i].attack = -1;
+        }
     }
     board_stomp *= powf(0.8f, s);
-    /* the camera: low, in front of it, looking up at the face */
-    float head[3];
-    struct board_xf root;
-    board_robot_root(&root);
-    const float local[3] = {0, 0, ROBOT_HIP * 0.95f};
-    xf_point(&root, local, head);
+
+    /* the camera: a slow sweep round the fight, cut now and then to the
+     * one hit, low under the dongle's face, or over its shoulder */
+    board_shot_t += s;
+    if (board_shot_t > (board_shot_kind == FIGHT_HIT ? 40 : 110)) {
+        static const uint8_t next[] = {FIGHT_WIDE, FIGHT_BOSS, FIGHT_WIDE, FIGHT_OVER};
+        board_shot_kind = next[rnd() % 4];
+        board_shot_t = 0;
+    }
     struct board_view v;
-    v.target[0] = head[0] + rndf() * 14 * board_stomp;
-    v.target[1] = head[1] + rndf() * 14 * board_stomp;
-    v.target[2] = head[2] * (0.4f + 0.6f * board_robot_k) + rndf() * 18 * board_stomp;
-    v.yaw = board_root[2] * (360 / TWO_PI) + 28 * sinf(t * 0.008f);
-    v.pitch = 26 - 34 * board_robot_k;
-    v.dist = 1500 + 300 * board_robot_k;
-    v.focal = 150;
-    v.roll = 5 * sinf(t * 0.013f) * board_robot_k + rndf() * 3 * board_stomp;
-    const float k = 1 - powf(0.9f, s);
+    const float shake = board_stomp;
+    if (board_robot_k < 1 || board_shot_kind == FIGHT_WIDE) {
+        v.target[0] = 0;
+        v.target[1] = 500;
+        v.target[2] = 620;
+        v.yaw = 22 * sinf(t * 0.006f);
+        v.pitch = 9 + 7 * sinf(t * 0.009f);
+        v.dist = 2500;
+        v.focal = 150;
+        v.roll = 4 * sinf(t * 0.011f);
+    } else if (board_shot_kind == FIGHT_HIT && board_victim >= 0) {
+        float at[3];
+        mech_on(&board_body[board_victim ? BODY_RIGHT : BODY_LEFT], board_victim, 0, 0, 0, at);
+        /* between it and the middle, from its side, low */
+        v.target[0] = at[0] * 0.6f;
+        v.target[1] = at[1];
+        v.target[2] = at[2] * 0.8f;
+        v.yaw = (board_victim ? 1 : -1) * 30;
+        v.pitch = 6;
+        v.dist = 1350;
+        v.focal = 150;
+        v.roll = (board_victim ? 1 : -1) * 9;
+    } else if (board_shot_kind == FIGHT_BOSS) {
+        /* low, looking up into its face */
+        v.target[0] = 0;
+        v.target[1] = BOSS_Y - 300;
+        v.target[2] = BOSS_HIGH + 450;
+        v.yaw = 12 * sinf(t * 0.01f);
+        v.pitch = -12;
+        v.dist = 1900;
+        v.focal = 150;
+        v.roll = -6;
+    } else {
+        /* over its shoulder, down onto the fight */
+        v.target[0] = 0;
+        v.target[1] = 0;
+        v.target[2] = 350;
+        v.yaw = 165 + 10 * sinf(t * 0.01f);
+        v.pitch = 30;
+        v.dist = 2600;
+        v.focal = 150;
+        v.roll = 0;
+    }
+    for (int c = 0; c < 3; c++) {
+        v.target[c] += rndf() * 16 * shake;
+    }
+    v.roll += rndf() * 4 * shake;
+    /* a cut is a cut (only while fighting); otherwise eased */
+    const bool cut = board_robot_k >= 1 && board_shot_t <= s;
+    const float k = cut ? 1 : 1 - powf(0.92f, s);
     for (int c = 0; c < 3; c++) {
         board_now.target[c] += (v.target[c] - board_now.target[c]) * k;
     }
@@ -6544,7 +6771,6 @@ static void board_damage_reset(void) {
     board_lost = 0;
     board_robot_t = -1;
     board_robot_k = 0;
-    board_root[0] = board_root[1] = board_root[2] = 0;
     board_clock = 0;
     for (int b = 0; b < BODIES; b++) {
         xf_ident(&board_body[b]);
@@ -6601,6 +6827,10 @@ static void board_frame(uint8_t *fb, const struct fx_input *in) {
         if (board_count >= BOARD_ROBOT_FROM && board_robot_t < 0) {
             board_robot_t = 0;
             board_walk = 0;
+            board_mech[0].attack = board_mech[1].attack = -1;
+            board_mech[0].hit = board_mech[1].hit = 0;
+            board_shot_kind = FIGHT_WIDE;
+            board_shot_t = 0;
         }
     }
     board_damage_step(in->step);

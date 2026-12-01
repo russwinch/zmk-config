@@ -258,9 +258,14 @@ user's own computer: a cloud session can't see USB drives.
   (`show_keys_off`), lost or taken ones a chrome stem and red core
   (`show_keys_taken`); on Board `MAT_METAL` is that chrome and `MAT_DIAL`
   the red (Showroom's rollers and dials otherwise). The face is drawn into
-  `show_thumb` (`board_face`). Legs are spines of blocks (`board_bone`)
-  with two-bone IK, knees up. Emulator (Forager): Board 28 ms, during
-  strikes ~36, the robot ~47 (KEY and CAS double with the halves upright).
+  `show_thumb` (`board_face`). The fight (`board_mech`, `mech_root`,
+  `mech_chest`): each half a mech's chest, its limbs two-bone IK
+  (`bone_limb`) into `board_bones` (int16, rebuilt each frame), the
+  dongle scaled up behind on spines (`board_bone` with ribs). Its camera
+  has shots (`FIGHT_*`): a sweep, a cut to the hit, under the dongle's
+  face, over its shoulder. Emulator (Forager): Board 28 ms, during
+  strikes ~36, the fight ~58 (worst 67; the dongle's fill and the halves
+  upright).
   `tools/fx_m4.py --shortcuts 5 --frames 160 --from 70` measures it.
   Every shortcut strikes its key (`board_strikes`, two at a time):
   lightning from the sky above it, a flash a tone up, and keycap bits
