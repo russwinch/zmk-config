@@ -331,8 +331,9 @@ async SPI.
   use Scale2x (`fx_smooth_rows`) while the camera is close, and plain 2x2
   blocks when pulled back (`SHOW_SMOOTH_ZOOM` in `fx.c`, through
   `fx_smooths`). A frame that switches between the two is sent whole.
-- RAM: the Waterfowl dongle has ~2 KB spare (after the stack trim following 524; 4 B at 521), the Corne ~3.2 KB, and the
-  Urchin and Forager ~5.4 KB. After adding anything static, check `_end` in
+- RAM spare at build 525 (after the readings threads' stacks were
+  trimmed; 4 B on the Waterfowl at 521): Waterfowl 2052 B, Corne ~5.0 KB,
+  Urchin and Forager ~7.0 KB. After adding anything static, check `_end` in
   the release's `dongle-elf.tar.gz` (RAM ends at 0x20040000). Per-animation
   state goes in `fx_own` (`OWN_FITS`). The C heap is a fixed 4 KB, so
   running out fails the link.
