@@ -333,11 +333,11 @@ int main(int argc, char **argv) {
             debug.mods = presses % 7 == 0 ? 0x0a : 0;
             energy += 0.03f;
         }
-        /* a few shortcuts, Cmd and a key: one on its own, then three in a row */
+        /* a few shortcuts, Cmd and a key: one on its own, then five in a row */
         static const struct {
             float at;
             const char *key;
-        } shortcuts[] = {{0.36f, "S"}, {0.55f, "C"}, {0.58f, "V"}, {0.61f, "V"}};
+        } shortcuts[] = {{0.36f, "S"}, {0.55f, "C"}, {0.58f, "V"}, {0.61f, "V"}, {0.64f, "X"}, {0.67f, "Z"}};
         for (unsigned k = 0; !idle && k < sizeof(shortcuts) / sizeof(shortcuts[0]); k++) {
             if (at >= shortcuts[k].at && at - 1.0f / frames < shortcuts[k].at && in.n_keys < FX_MAX_KEYS) {
                 in.combo_mods = 0x08;

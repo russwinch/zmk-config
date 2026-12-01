@@ -37,6 +37,7 @@ BOARDS = {"forager": 0, "urchin": 1, "waterfowl": 2, "corne": 3}
 CFLAGS = ["-g", "-mcpu=cortex-m4", "-mthumb", "-mfloat-abi=hard", "-mfpu=fpv4-sp-d16", "-O2", "-std=gnu11",
           "-fno-strict-aliasing", "-ffunction-sections", "-fdata-sections", "-fno-common"]
 MHZ = 64
+SHORTCUTS = [0]  # --shortcuts
 # fx.h's FX_TR_*
 TRANSITIONS = {"hyperspace": 1, "infect": 2, "melt": 3, "collapse": 4, "detune": 5, "tune": 6, "crt_off": 7,
                "static": 8}
@@ -182,7 +183,7 @@ def run(elf, fx, board, frames, fps, theme, profile=None, kind=0, from_fx=2):
     uc.mem_map(DONE, 0x1000)
     for addr, data, _ in elf_loads(elf):
         uc.mem_write(addr, data)
-    uc.mem_write(syms["m4_args"], struct.pack("<iiiifii", fx, frames, board, theme, fps, kind, from_fx))
+    uc.mem_write(syms["m4_args"], struct.pack("<iiiifiii", fx, frames, board, theme, fps, kind, from_fx, SHORTCUTS[0]))
 
     cycles = [0]
     block_cost = {}
@@ -274,6 +275,8 @@ def main():
     ap.add_argument("--from", dest="skip", type=int, default=20, help="frames to leave out of the average first")
     ap.add_argument("--fps", type=float, default=15, help="the frame rate the script steps at")
     ap.add_argument("--theme", type=int, default=0)
+    ap.add_argument("--shortcuts", type=int, default=0,
+                    help="this many shortcuts in a row from the third frame (Board: 5 and it stands up)")
     ap.add_argument("--transition", choices=TRANSITIONS,
                     help="time a transition over the whole run instead: a way in (from --base into --fx), "
                          "detune (--fx losing its signal) or tune (--base coming back through the snow); --from 0 to see all of it")
@@ -284,6 +287,7 @@ def main():
                     help="also the cycles each function (or line of fx.c) took itself, top 25")
     ap.add_argument("--refs-only", action="store_true", help="only the --compare refs, not the working tree")
     args = ap.parse_args()
+    SHORTCUTS[0] = args.shortcuts
 
     with tempfile.TemporaryDirectory() as tmp:
         runs = []

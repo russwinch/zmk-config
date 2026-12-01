@@ -249,6 +249,19 @@ user's own computer: a cloud session can't see USB drives.
   dithered swirl (a dead channel, up to build 541) that showed banding on
   the panel; static and slipping bands (build 412) looked like a faulty
   screen, and scanlines and a rolling bar (412-413) were dropped too.
+  The damage and the robot (`board_fliers`, `board_damage`,
+  `board_robot_*`, feature branch): each moving part is drawn as it is
+  from a camera moved into its own space (`board_body_enter`: the camera
+  and lights through the inverse of a `board_xf`, scale included), so
+  culling, shading and ink work unchanged; parts are sorted far to near by
+  their middles (no depth buffer). Knocked-off keys leave a bare switch
+  (`show_keys_off`), lost or taken ones a chrome stem and red core
+  (`show_keys_taken`); on Board `MAT_METAL` is that chrome and `MAT_DIAL`
+  the red (Showroom's rollers and dials otherwise). The face is drawn into
+  `show_thumb` (`board_face`). Legs are spines of blocks (`board_bone`)
+  with two-bone IK, knees up. Emulator (Forager): Board 28 ms, during
+  strikes ~36, the robot ~47 (KEY and CAS double with the halves upright).
+  `tools/fx_m4.py --shortcuts 5 --frames 160 --from 70` measures it.
   Every shortcut strikes its key (`board_strikes`, two at a time):
   lightning from the sky above it, a flash a tone up, and keycap bits
   flying off, all in 3D from a seed, so nothing per bit is kept. Shortcuts

@@ -21,7 +21,8 @@ struct {
      * still of `base`; for the way out, `fx` is the screensaver and `base`
      * the screen coming back */
     int32_t kind, base;
-} m4_args = {3, 100, FX_BOARD_URCHIN, 0, 15, FX_TR_NONE, 2};
+    int32_t shortcuts; /* this many, one after another from the third frame (Board: 5 and it stands up) */
+} m4_args = {3, 100, FX_BOARD_URCHIN, 0, 15, FX_TR_NONE, 2, 0};
 
 /* read back by the emulator: each frame's time, and each stage's in it */
 uint32_t m4_frame_us[M4_FRAMES];
@@ -115,6 +116,11 @@ void m4_run(void) {
             seed = seed * 1103515245 + 12345;
             in.keys[in.n_keys++] = (seed >> 16) % 34;
             energy += 0.03f;
+        }
+        if (f >= 2 && f < 2 + 4 * m4_args.shortcuts && (f - 2) % 4 == 0 && in.n_keys < FX_MAX_KEYS) {
+            in.combo_mods = 0x08;
+            in.combo_key[0] = 'Z';
+            in.keys[in.n_keys++] = (uint8_t)(13 + (f - 2) / 4);
         }
         const float target = wpm / 60 > 1 ? 1 : wpm / 60;
         const float rate = (target > energy ? 0.12f : 0.03f) * in.step;

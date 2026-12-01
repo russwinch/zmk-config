@@ -3652,6 +3652,10 @@ static int show_away(const struct fx_input *in, const struct fx_part *p, int mat
  * hides all but a sliver, and the stems were a sixth of the wide shot. */
 static bool show_stems;
 #define SHOW_STEM_PX 1.5f
+/* Board's: keys knocked off (drawn elsewhere, a bare switch left in their
+ * place), keys taken over (in metal), and the cases' material */
+static uint64_t show_keys_off, show_keys_taken;
+static int show_case_mat = MAT_CASE;
 
 /* A half's screen, part `p`, at height `z`: its edge, then the screen. */
 static void show_screen(uint8_t *fb, const struct fx_part *p, float z) {
@@ -3695,6 +3699,12 @@ static void show_part(uint8_t *fb, const struct fx_input *in, const struct fx_pa
     const float hw = p->w / 2.0f, hh = p->h / 2.0f;
     switch (p->kind & FX_PART_KIND) {
     case FX_PART_KEY: {
+        if (key >= 0 && key < 64 && (show_keys_taken >> key & 1)) {
+            /* its cap gone: a chrome stem, a red core glowing in it */
+            show_box(fb, p, hw - 10, hh - 10, 3, SHOW_PCB, SHOW_PCB + show_switch + 8, MAT_METAL, true);
+            show_box(fb, p, hw - 20, hh - 20, 1, SHOW_PCB + show_switch + 8, SHOW_PCB + show_switch + 12, MAT_DIAL, true);
+            break;
+        }
         int mat = p->kind & FX_PART_EXTRA ? MAT_EXTRA : MAT_CAP;
         const float press = show_key_state(in, key, &mat);
         mat = show_away(in, p, mat);
@@ -3765,7 +3775,7 @@ static bool show_part_off(const struct fx_part *p) {
 static int show_part_ids(const struct fx_part *p) {
     switch (p->kind & FX_PART_KIND) {
     case FX_PART_KEY:
-        return show_stems ? 2 : 1;
+        return show_stems ? 2 : 1; /* (a key taken over on Board: 2, but ids after it shifting doesn't matter there) */
     case FX_PART_DIAL:
         return 2;
     default:
@@ -3775,7 +3785,7 @@ static int show_part_ids(const struct fx_part *p) {
 
 /* Half `side` (1 left, -1 right): the case, the cover, then its parts far to near. */
 static void show_half(uint8_t *fb, const struct fx_input *in, int side) {
-    show_extrude(fb, shape->outline, shape->n_outline, 0, SHOW_PCB, side, MAT_CASE);
+    show_extrude(fb, shape->outline, shape->n_outline, 0, SHOW_PCB, side, show_case_mat);
     const uint8_t top_id = show_id;
     if (shape->cover) {
         if (show_glass) {
@@ -3818,7 +3828,7 @@ static void show_half(uint8_t *fb, const struct fx_input *in, int side) {
     for (int i = 0; i < n; i++) {
         const struct fx_part *p = &parts[i];
         const int kind = p->kind & FX_PART_KIND;
-        if (kind != FX_PART_KEY && kind != FX_PART_DIAL) {
+        if ((kind != FX_PART_KEY && kind != FX_PART_DIAL) || (keys[i] >= 0 && keys[i] < 64 && (show_keys_off >> keys[i] & 1))) {
             continue;
         }
         static const int8_t corner[4][2] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
@@ -3842,6 +3852,12 @@ static void show_half(uint8_t *fb, const struct fx_input *in, int side) {
             for (int k = show_part_ids(&parts[i]); k > 0; k--) {
                 show_next();
             }
+            continue;
+        }
+        if (keys[i] >= 0 && keys[i] < 64 && (show_keys_off >> keys[i] & 1)) {
+            /* knocked off: its switch bare */
+            const struct fx_part *p = &parts[i];
+            show_box(fb, p, p->w / 2.0f - 14, p->h / 2.0f - 14, 2, SHOW_PCB, SHOW_PCB + show_switch + 4, MAT_RUBBER, true);
             continue;
         }
         show_part(fb, in, &parts[i], keys[i]);
@@ -4529,6 +4545,8 @@ static void photo_palette(uint16_t *palette) {
 }
 
 static void showroom_start(uint16_t *palette) {
+    show_keys_off = show_keys_taken = 0; /* Board's */
+    show_case_mat = MAT_CASE;
     show_halves = false;
     show_toned = false;
     show_photo = true;
@@ -4845,6 +4863,7 @@ static char board_label[12];
 /* the backdrop (board_floor): space, and stars streaming past */
 #define BOARD_STAR_N 6 /* its tones, at SHOW_BG: space, then the stars, dimmest first */
 #define BOARD_FRINGE 8 /* and after them, each half way to ink */
+#define BOARD_PLANET 16 /* the planet's tones, dark to lit, then its ring's two (their fringes BOARD_FRINGE on) */
 _Static_assert(BOARD_FRINGE >= BOARD_STAR_N && BOARD_FRINGE + BOARD_STAR_N <= SHOW_BG_N, "the fringe's tones");
 #define BOARD_STARS 420      /* in a box round the camera, a tenth or so in view at a time */
 #define BOARD_SPACE 1500.0f  /* the box's half width, mm (the board is ~300 across) */
@@ -4966,13 +4985,19 @@ static void board_colors(uint16_t *palette) {
         palette[SHOW_BG + BOARD_FRINGE + i] = color565(mix(tone, ink, 128));
         palette[SHOW_SHADOWED + BOARD_FRINGE + i] = color565(mix(shadowed, ink, 128));
     }
+    const struct color planet[5] = {mix(base, t->glow, 70), mix(base, t->glow, 150), t->glow, mix(base, t->label, 110),
+                                    mix(base, t->label, 200)};
+    for (int i = 0; i < 5; i++) {
+        palette[SHOW_BG + BOARD_PLANET + i] = color565(planet[i]);
+        palette[SHOW_BG + BOARD_PLANET + BOARD_FRINGE + i] = color565(mix(planet[i], ink, 128));
+    }
     /* each material lit; a pressed key's own colour; a half not connected: red, grey or green */
     const struct color own[MAT_HOT] = {
         t->body,                   mix(black, t->body, 160), /* the case; the controller's cover, darker */
         t->cap,                    t->glow,                  /* keycaps; the extra keys */
         mix(base, t->label, 90),   mix(base, t->dim, 90),    /* the halves' screens; switches */
         mix(base, t->label, 70),   t->body,                  /* screen edges; the dongle */
-        t->glow,                   t->glow};                 /* rollers and dials: Showroom's only */
+        {185, 192, 204},           {255, 36, 16}};           /* (Showroom's rollers and dials) the chrome under the damage; its red core and eyes */
     const struct color away[3] = {t->bad, t->label, t->good};
     for (int m = 0; m < SHOW_MATS; m++) {
         const bool hot = m >= MAT_HOT && m < MAT_AWAY, gone = m >= MAT_AWAY;
@@ -4981,8 +5006,9 @@ static void board_colors(uint16_t *palette) {
         /* its tones (show_toned), from its colour in shadow up to a highlight */
         uint16_t *const tones = &palette[SHOW_MAT + m * SHOW_BANDS];
         static const uint8_t dark[2][3] = {{30, 95, 165}, {110, 165, 215}}; /* toward the ink: dark and light themes */
+        static const uint8_t chrome[3] = {85, 140, 195}; /* chrome stays light enough to show against space */
         for (int k = 0; k < 3; k++) {
-            tones[k] = color565(mix(ink, lit, dark[light][k]));
+            tones[k] = color565(mix(ink, lit, m == MAT_METAL ? chrome[k] : dark[light][k]));
         }
         tones[3] = color565(lit);
         /* the highlight: toward white, but a dropped half's red stays red (mixed with white it read pink) */
@@ -5006,6 +5032,7 @@ static void board_colors(uint16_t *palette) {
 
 static void board_looks(void);
 static void board_lighter(void);
+static void board_damage_reset(void);
 
 static void board_start(uint16_t *palette) {
     showroom_start(palette); /* the board's size, the lights, the keys' glow; board_colors colours it */
@@ -5015,6 +5042,7 @@ static void board_start(uint16_t *palette) {
     show_photo = false;
     show_glass = false;
     board_flown = (float)(rnd() % 3000);
+    board_damage_reset();
     board_speed = BOARD_CRUISE;
     board_strikes[0].t = board_strikes[1].t = 1000;
     board_looks();
@@ -5150,6 +5178,64 @@ static void board_stars(uint8_t *fb) {
     }
 }
 
+/* A planet far off, ringed, in flat tones of the theme's glow (a hard
+ * terminator and two bands, an ink rim), its ring in the main accent:
+ * colour without a gradient. Turns with the camera as the stars do; over
+ * space only (the stars after it, so they pass behind). */
+static inline void board_put(uint8_t *px, int tone) {
+    if (*px == SHOW_BG) {
+        *px = (uint8_t)(SHOW_BG + tone);
+    } else if (*px == SHOW_BG + BOARD_FRINGE) {
+        *px = (uint8_t)(SHOW_BG + BOARD_FRINGE + tone);
+    }
+}
+
+static void board_planet(uint8_t *fb) {
+    static const float dir[3] = {0.42f, 0.86f, 0.29f}; /* behind the board, up and to the right */
+    const float z = dot3(dir, cam.f);
+    if (z < 0.3f) {
+        return;
+    }
+    const float cx = FX_W * 0.5f + cam.focal * dot3(dir, cam.r) / z, cy = FX_H * 0.5f - cam.focal * dot3(dir, cam.u) / z;
+    const float r = cam.focal * 0.17f, ring_in = 1.4f * r, ring_out = 2.05f * r, flat = 0.28f;
+    if (cx + ring_out < 0 || cx - ring_out >= FX_W || cy + r < 0 || cy - r >= FX_H) {
+        return;
+    }
+    static const float light[3] = {-0.62f, -0.45f, 0.64f}; /* from the upper left, toward us */
+    const int y0 = clamp_int((int)(cy - r - 1), 0, FX_H - 1), y1 = clamp_int((int)(cy + r + 1), 0, FX_H - 1);
+    const int x0 = clamp_int((int)(cx - ring_out - 1), 0, FX_W - 1), x1 = clamp_int((int)(cx + ring_out + 1), 0, FX_W - 1);
+    const float r2 = r * r, inv = 1 / r;
+    for (int y = y0; y <= y1; y++) {
+        uint8_t *const row = fb + y * FX_W;
+        const float dy = y + 0.5f - cy, ny = dy * inv;
+        for (int x = x0; x <= x1; x++) {
+            const float dx = x + 0.5f - cx, d2 = dx * dx + dy * dy;
+            /* the ring: an ellipse round it, behind it above its middle, in front below */
+            const float q = sqrtf(dx * dx + (dy / flat) * (dy / flat));
+            const bool ring = q > ring_in && q < ring_out && (q < 1.68f * r || q > 1.76f * r);
+            if (d2 < r2 && !(ring && dy > 0)) {
+                if (d2 > (r - 1.2f) * (r - 1.2f)) {
+                    if (row[x] == SHOW_BG) {
+                        row[x] = BOARD_INK;
+                    }
+                    continue;
+                }
+                const float nx = dx * inv, nz = sqrtf(1 - nx * nx - ny * ny);
+                const float lit = nx * light[0] + ny * light[1] + nz * light[2];
+                int tone = lit > 0.62f ? 2 : lit > 0.08f ? 1 : 0;
+                /* its bands, a tone down */
+                const float band = ny + 0.12f * nx;
+                if (tone && ((band > -0.35f && band < -0.18f) || (band > 0.22f && band < 0.3f))) {
+                    tone--;
+                }
+                board_put(&row[x], BOARD_PLANET + tone);
+            } else if (ring) {
+                board_put(&row[x], BOARD_PLANET + (q > 1.76f * r ? 3 : 4));
+            }
+        }
+    }
+}
+
 /* The backdrop where no solid is (drawn after them): space, four pixels to
  * a word, the pixels just outside a solid's edge half way to ink; then the
  * stars. */
@@ -5179,6 +5265,7 @@ static void board_floor(uint8_t *fb) {
             }
         }
     }
+    board_planet(fb);
     board_stars(fb);
 }
 
@@ -5239,6 +5326,9 @@ static void board_bolt(uint8_t *fb, float x0, float y0, float x1, float y1, uint
     }
 }
 
+static void board_key_world(int key, float *out);
+static float hashf(int x, int y);
+
 /* Each strike: lightning down onto its key from high above it, flickering
  * and striking again a little differently twice, the picture flashing a
  * tone up as it first hits; and bits of keycap flying off it, spinning,
@@ -5252,7 +5342,7 @@ static void board_strike_draw(uint8_t *fb) {
             continue;
         }
         float key[3];
-        board_key_at(board_strikes[n].key, key);
+        board_key_world(board_strikes[n].key, key);
         for (int c = 0; c < 3; c++) {
             key[c] -= cam.pos[c];
         }
@@ -5781,6 +5871,688 @@ static float board_screen_px(void) {
     return fabsf(area) * 0.5f * seen / ((right - left) * (bottom - top));
 }
 
+/* --- Board's damage and the machine inside it ------------------------------ */
+
+/*
+ * The board is a machine in disguise. Every shortcut's lightning knocks
+ * keycaps off (board_fliers): they tumble away, arcs crackling back to
+ * their bare switches, and come back down, unless the damage has gone too
+ * far: then they are lost to space and the switch under them shows chrome
+ * and a red core (show_keys_taken). Damage (board_damage) builds with each
+ * strike and heals slowly when you stop; past BOARD_EXPOSED the cases are
+ * chrome too, and the dongle's screen turns into a face (board_face).
+ * BOARD_ROBOT_FROM shortcuts in a row and it stands up (board_robot): the
+ * dongle rises as a head and chest, the halves hang as arms, four ribbed
+ * legs unfold, and it stalks through space, the camera low, until it
+ * folds back down.
+ *
+ * Each moving part is drawn as it is but from a moved camera
+ * (board_body_enter): the camera and lights taken into the part's own
+ * space, so all of the drawing, culling and shading works unchanged.
+ */
+struct board_xf {
+    float r[3][3]; /* its axes in the world: r[row][axis] */
+    float t[3], s; /* world = s * r * local + t */
+};
+
+static void xf_ident(struct board_xf *x) {
+    memset(x, 0, sizeof(*x));
+    x->r[0][0] = x->r[1][1] = x->r[2][2] = 1;
+    x->s = 1;
+}
+
+/* Turned `a` radians about its own axis `axis`. */
+static void xf_turn(struct board_xf *x, int axis, float a) {
+    const float c = cosf(a), sn = sinf(a);
+    const int i = (axis + 1) % 3, j = (axis + 2) % 3;
+    for (int k = 0; k < 3; k++) {
+        const float ri = x->r[k][i], rj = x->r[k][j];
+        x->r[k][i] = ri * c + rj * sn;
+        x->r[k][j] = rj * c - ri * sn;
+    }
+}
+
+static void xf_point(const struct board_xf *x, const float *l, float *w) {
+    for (int k = 0; k < 3; k++) {
+        w[k] = x->t[k] + x->s * (x->r[k][0] * l[0] + x->r[k][1] * l[1] + x->r[k][2] * l[2]);
+    }
+}
+
+/* Moved so that its point `pivot` is at `at`. */
+static void xf_place(struct board_xf *x, const float *pivot, const float *at) {
+    float w[3];
+    x->t[0] = x->t[1] = x->t[2] = 0;
+    xf_point(x, pivot, w);
+    for (int k = 0; k < 3; k++) {
+        x->t[k] = at[k] - w[k];
+    }
+}
+
+/* a then b: out = a(b(local)) */
+static void xf_then(const struct board_xf *a, const struct board_xf *b, struct board_xf *out) {
+    struct board_xf o;
+    for (int i = 0; i < 3; i++) {
+        for (int j = 0; j < 3; j++) {
+            o.r[i][j] = a->r[i][0] * b->r[0][j] + a->r[i][1] * b->r[1][j] + a->r[i][2] * b->r[2][j];
+        }
+    }
+    xf_point(a, b->t, o.t);
+    o.s = a->s * b->s;
+    *out = o;
+}
+
+/* Part of the way from a to b (the axes straightened again after). */
+static void xf_blend(const struct board_xf *a, const struct board_xf *b, float k, struct board_xf *out) {
+    struct board_xf o;
+    for (int i = 0; i < 3; i++) {
+        for (int j = 0; j < 3; j++) {
+            o.r[i][j] = a->r[i][j] + (b->r[i][j] - a->r[i][j]) * k;
+        }
+        o.t[i] = a->t[i] + (b->t[i] - a->t[i]) * k;
+    }
+    o.s = a->s + (b->s - a->s) * k;
+    /* Gram-Schmidt on the columns */
+    float c0[3] = {o.r[0][0], o.r[1][0], o.r[2][0]}, c1[3] = {o.r[0][1], o.r[1][1], o.r[2][1]}, c2[3];
+    norm3(c0);
+    const float d = dot3(c0, c1);
+    for (int i = 0; i < 3; i++) {
+        c1[i] -= c0[i] * d;
+    }
+    norm3(c1);
+    cross3(c0, c1, c2);
+    for (int i = 0; i < 3; i++) {
+        o.r[i][0] = c0[i];
+        o.r[i][1] = c1[i];
+        o.r[i][2] = c2[i];
+    }
+    *out = o;
+}
+
+static struct {
+    float pos[3], r[3], u[3], f[3], light[3], back[3], eye[3];
+} body_saved;
+
+/* Draw what follows as if moved by x: the camera and lights taken into its space. */
+static void board_body_enter(const struct board_xf *x) {
+    memcpy(body_saved.pos, cam.pos, sizeof(cam.pos));
+    memcpy(body_saved.r, cam.r, sizeof(cam.r));
+    memcpy(body_saved.u, cam.u, sizeof(cam.u));
+    memcpy(body_saved.f, cam.f, sizeof(cam.f));
+    memcpy(body_saved.light, show_light, sizeof(show_light));
+    memcpy(body_saved.back, show_back, sizeof(show_back));
+    memcpy(body_saved.eye, show_half_eye, sizeof(show_half_eye));
+    const float d[3] = {cam.pos[0] - x->t[0], cam.pos[1] - x->t[1], cam.pos[2] - x->t[2]};
+    float *const dirs[7] = {cam.pos, cam.r, cam.u, cam.f, show_light, show_back, show_half_eye};
+    const float *const from[7] = {d, body_saved.r, body_saved.u, body_saved.f, body_saved.light, body_saved.back, body_saved.eye};
+    for (int v = 0; v < 7; v++) {
+        for (int j = 0; j < 3; j++) {
+            dirs[v][j] = x->r[0][j] * from[v][0] + x->r[1][j] * from[v][1] + x->r[2][j] * from[v][2];
+        }
+    }
+    for (int j = 0; j < 3; j++) {
+        cam.pos[j] /= x->s;
+    }
+}
+
+static void board_body_leave(void) {
+    memcpy(cam.pos, body_saved.pos, sizeof(cam.pos));
+    memcpy(cam.r, body_saved.r, sizeof(cam.r));
+    memcpy(cam.u, body_saved.u, sizeof(cam.u));
+    memcpy(cam.f, body_saved.f, sizeof(cam.f));
+    memcpy(show_light, body_saved.light, sizeof(show_light));
+    memcpy(show_back, body_saved.back, sizeof(show_back));
+    memcpy(show_half_eye, body_saved.eye, sizeof(show_half_eye));
+}
+
+/* A block from (x0, y0, z0) to (x1, y1, z1), in the space being drawn. */
+static void board_block(uint8_t *fb, float x0, float y0, float z0, float x1, float y1, float z1, int mat) {
+    const float mid[3] = {(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2};
+    const float xs[2] = {x0, x1}, ys[2] = {y0, y1}, zs[2] = {z0, z1};
+    /* its faces: corners (bits: x, y, z) round each */
+    static const uint8_t faces[6][4] = {{0, 2, 6, 4}, {1, 5, 7, 3}, {0, 4, 5, 1}, {2, 3, 7, 6}, {0, 1, 3, 2}, {4, 6, 7, 5}};
+    show_next();
+    for (int f = 0; f < 6; f++) {
+        float q[4][3], n[3];
+        for (int i = 0; i < 4; i++) {
+            const int c = faces[f][i];
+            q[i][0] = xs[c & 1];
+            q[i][1] = ys[c >> 1 & 1];
+            q[i][2] = zs[c >> 2 & 1];
+        }
+        if (show_turned_away((const float(*)[3])q, mid)) {
+            continue;
+        }
+        show_normal((const float(*)[3])q, mid, n);
+        show_face(fb, (const float(*)[3])q, 4, n, mat, FILL_SOLID);
+    }
+}
+
+/* A bone from a to b (world), ribbed like a spine: `n` vertebrae, thick
+ * and thin, in chrome, a red core showing between. */
+static void board_bone(uint8_t *fb, const float *a, const float *b, float r, int n) {
+    struct board_xf x;
+    float d[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]};
+    const float len = sqrtf(dot3(d, d));
+    if (len < 1) {
+        return;
+    }
+    norm3(d);
+    /* its z along the bone, x level */
+    float side[3] = {d[1], -d[0], 0}, up[3];
+    if (dot3(side, side) < 1e-4f) {
+        side[0] = 1;
+        side[1] = 0;
+    }
+    norm3(side);
+    cross3(d, side, up);
+    xf_ident(&x);
+    for (int k = 0; k < 3; k++) {
+        x.r[k][0] = side[k];
+        x.r[k][1] = up[k];
+        x.r[k][2] = d[k];
+        x.t[k] = a[k];
+    }
+    board_body_enter(&x);
+    const float step = len / n;
+    /* the core first (it is inside), then the vertebrae far to near */
+    board_block(fb, -r * 0.35f, -r * 0.35f, 0, r * 0.35f, r * 0.35f, len, MAT_DIAL);
+    const bool from_far = dot3(cam.pos, (const float[3]){0, 0, 1}) < len / 2;
+    for (int i = 0; i < n; i++) {
+        const int k = from_far ? n - 1 - i : i;
+        const float w = k % 2 ? r : r * 0.75f, z0 = k * step + step * 0.07f, z1 = (k + 1) * step - step * 0.07f;
+        board_block(fb, -w, -w, z0, w, w, z1, MAT_METAL);
+    }
+    board_body_leave();
+}
+
+/* --- the damage --- */
+#define BOARD_FLIERS 8
+#define FLY_BACK 54.0f     /* 30ths of a second up before a key comes back, */
+#define FLY_HOME 22.0f     /* and coming back */
+#define BOARD_EXPOSED 0.6f /* damage past which the cases are chrome and the dongle shows the face */
+#define BOARD_ROBOT_FROM 5 /* shortcuts in a row before it stands up */
+#define ROBOT_RISE 75.0f   /* 30ths of a second standing up (and folding back), */
+#define ROBOT_STALK 420.0f /* and stalking */
+
+static struct {
+    float t; /* since it was knocked off; more than FLY_BACK + FLY_HOME: none */
+    uint8_t key;
+    bool lost; /* not coming back */
+    uint32_t seed;
+} board_fliers[BOARD_FLIERS];
+static float board_damage; /* 0..1 */
+static float board_robot_t; /* 30ths of a second into standing up, stalking and folding down; < 0 not */
+static float board_robot_k; /* 0 flat .. 1 standing */
+static float board_walk;    /* the stride's phase, radians */
+static float board_stomp;   /* a foot just came down: the camera shakes */
+static float board_root[4]; /* where it stands: x, y, heading (radians) */
+
+enum { BODY_LEFT, BODY_RIGHT, BODY_DONGLE, BODIES };
+static struct board_xf board_body[BODIES];
+
+/* Key `key`'s half's body. */
+static const struct board_xf *board_half_xf(int key) {
+    return &board_body[key < shape->n_keys && (shape->keys[key].kind & FX_PART_RIGHT) ? BODY_RIGHT : BODY_LEFT];
+}
+
+/* Where key `key`'s cap is in the world, as its half has moved. */
+static void board_key_world(int key, float *out) {
+    float at[3];
+    board_key_at(key, at);
+    xf_point(board_half_xf(key), at, out);
+}
+
+/* A flier's body: tumbling off its switch and back. */
+static void board_flier_xf(int n, struct board_xf *out) {
+    const int key = board_fliers[n].key;
+    uint32_t s = board_fliers[n].seed;
+    const float vx = strike_rndf(&s) * 1.8f, vy = strike_rndf(&s) * 1.8f, vz = 3.2f + (strike_rndf(&s) + 1);
+    const float wx = strike_rndf(&s) * 0.1f, wy = strike_rndf(&s) * 0.1f, wz = strike_rndf(&s) * 0.06f;
+    const float t = board_fliers[n].t, u = board_fliers[n].lost || t < FLY_BACK ? t : FLY_BACK;
+    const float home = board_fliers[n].lost || t < FLY_BACK ? 0 : show_ease((t - FLY_BACK) / FLY_HOME);
+    float pivot[3], at[3];
+    board_key_at(key, pivot);
+    /* lost: left behind as the board flies on */
+    const float drift = board_fliers[n].lost ? 0.004f * board_speed * u * u : 0;
+    at[0] = pivot[0] + vx * u * (1 - home);
+    at[1] = pivot[1] + (vy * u - drift) * (1 - home);
+    at[2] = pivot[2] + (vz * u - 0.06f * u * u) * (1 - home);
+    struct board_xf k;
+    xf_ident(&k);
+    xf_turn(&k, 0, wx * u * (1 - home));
+    xf_turn(&k, 1, wy * u * (1 - home));
+    xf_turn(&k, 2, wz * u * (1 - home));
+    xf_place(&k, pivot, at);
+    xf_then(board_half_xf(key), &k, out);
+}
+
+/* Knock key `key` and up to two of its neighbours off. */
+static void board_knock(int key) {
+    if (key >= shape->n_keys || key >= 64) {
+        return;
+    }
+    const struct fx_part *p = &shape->keys[key];
+    int picked[3] = {key, -1, -1}, n = 1;
+    for (int tries = 0; tries < 12 && n < 3; tries++) {
+        const int other = (int)(rnd() % shape->n_keys);
+        const struct fx_part *q = &shape->keys[other];
+        const int dx = q->x - p->x, dy = q->y - p->y;
+        if (other != key && other != picked[1] && other < 64 && (q->kind & FX_PART_RIGHT) == (p->kind & FX_PART_RIGHT) &&
+            dx * dx + dy * dy < 2 * 80 * 80 && rnd() % 2) {
+            picked[n++] = other;
+        }
+    }
+    for (int i = 0; i < n; i++) {
+        const int k = picked[i];
+        if (show_keys_off >> k & 1 || show_keys_taken >> k & 1) {
+            continue;
+        }
+        /* the free slot, or the one nearest done */
+        int slot = 0;
+        for (int j = 1; j < BOARD_FLIERS; j++) {
+            slot = board_fliers[j].t > board_fliers[slot].t ? j : slot;
+        }
+        if (board_fliers[slot].t <= FLY_BACK + FLY_HOME) {
+            show_keys_off &= ~(1ull << board_fliers[slot].key);
+        }
+        board_fliers[slot].t = 0;
+        board_fliers[slot].key = (uint8_t)k;
+        board_fliers[slot].seed = rnd() | 1;
+        board_fliers[slot].lost = board_damage > BOARD_EXPOSED && rnd() % 3;
+        show_keys_off |= 1ull << k;
+    }
+}
+
+/* The keys taken over: as the damage grows, more of them (the same ones
+ * each time), lost keys always. */
+static uint64_t board_lost;
+static void board_damage_step(float step) {
+    board_damage = clampf(board_damage - (board_quiet > 90 && board_robot_t < 0 ? 0.0012f * step : 0), 0, 1);
+    if (board_damage < 0.25f) {
+        board_lost = 0; /* healed */
+    }
+    show_keys_off = 0;
+    for (int n = 0; n < BOARD_FLIERS; n++) {
+        board_fliers[n].t += step;
+        const bool flying = board_fliers[n].t <= (board_fliers[n].lost ? 4 * FLY_BACK : FLY_BACK + FLY_HOME);
+        if (board_fliers[n].lost && board_fliers[n].t > 0) {
+            board_lost |= 1ull << board_fliers[n].key;
+        }
+        if (flying && !board_fliers[n].lost) {
+            show_keys_off |= 1ull << board_fliers[n].key;
+        }
+    }
+    show_keys_taken = board_lost;
+    for (int k = 0; k < shape->n_keys && k < 64; k++) {
+        if (hashf(k, 77) < (board_damage - 0.3f) * 0.8f) {
+            show_keys_taken |= 1ull << k;
+        }
+    }
+    show_case_mat = board_damage > BOARD_EXPOSED + 0.25f || board_robot_k > 0.5f ? MAT_METAL : MAT_CASE;
+}
+
+/* --- the machine standing up --- */
+#define ROBOT_HIP 430.0f    /* how high its hips stand */
+#define ROBOT_TORSO 2.2f    /* the dongle, scaled up */
+#define ROBOT_THIGH 330.0f  /* its legs' upper bones, */
+#define ROBOT_SHIN 470.0f   /* and lower */
+#define ROBOT_REACH 360.0f  /* a foot's rest, out from its hip */
+#define ROBOT_STRIDE 150.0f
+
+/* Each part's place standing, in the robot's own space (facing -y, the ground at 0). */
+static void board_robot_pose(struct board_xf *pose) {
+    const float bob = 14 * fabsf(sinf(board_walk));
+    /* the dongle: chest and head, hunched forward */
+    struct board_xf *d = &pose[BODY_DONGLE];
+    xf_ident(d);
+    d->s = ROBOT_TORSO;
+    xf_turn(d, 0, 0.22f + 0.03f * sinf(board_walk * 2));
+    const float bottom[3] = {0, DONGLE_FRONT + DONGLE_DEEP / 2, 0}, hip[3] = {0, 0, ROBOT_HIP + bob};
+    xf_place(d, bottom, hip);
+    /* the halves: arms, hanging from the shoulders, keys forward, swinging against the stride */
+    for (int side = 0; side < 2; side++) {
+        struct board_xf *a = &pose[side ? BODY_RIGHT : BODY_LEFT];
+        const float sign = side ? -1 : 1; /* the left half's outline is on -x */
+        xf_ident(a);
+        /* local x (across the half) down from the shoulder, z (the keys) forward */
+        const float rx[3] = {0, 0, sign}, rz[3] = {0, -1, 0};
+        float ry[3];
+        cross3(rz, rx, ry);
+        for (int k = 0; k < 3; k++) {
+            a->r[k][0] = rx[k];
+            a->r[k][1] = ry[k];
+            a->r[k][2] = rz[k];
+        }
+        const float swing = 0.35f * sinf(board_walk + (side ? 0 : TWO_PI / 2)) - 0.25f;
+        struct board_xf turn;
+        xf_ident(&turn);
+        xf_turn(&turn, 0, swing);
+        xf_then(&turn, a, a);
+        const float inner[3] = {-sign * show_gap, -show_bd / 2, SHOW_PCB / 2};
+        const float shoulder[3] = {-sign * (DONGLE_WIDE / 2 * ROBOT_TORSO + show_bd / 2 + 20), 40,
+                                   ROBOT_HIP + bob + DONGLE_HIGH * ROBOT_TORSO * 0.85f};
+        xf_place(a, inner, shoulder);
+    }
+}
+
+/* Its root: where it stands in the world, turned. */
+static void board_robot_root(struct board_xf *x) {
+    xf_ident(x);
+    xf_turn(x, 2, board_root[2]);
+    const float o[3] = {0, 0, 0}, at[3] = {board_root[0], board_root[1], 0};
+    xf_place(x, o, at);
+}
+
+/* Where each part is now: flat, standing, or part way, each in its turn
+ * (the legs out first, then the dongle up, then the arms). */
+static void board_bodies_step(void) {
+    for (int b = 0; b < BODIES; b++) {
+        xf_ident(&board_body[b]);
+    }
+    if (board_robot_k <= 0) {
+        return;
+    }
+    struct board_xf pose[BODIES], root;
+    board_robot_pose(pose);
+    board_robot_root(&root);
+    static const float from[BODIES] = {0.35f, 0.35f, 0.15f}, span[BODIES] = {0.65f, 0.65f, 0.6f};
+    for (int b = 0; b < BODIES; b++) {
+        struct board_xf standing, flat;
+        xf_then(&root, &pose[b], &standing);
+        xf_ident(&flat);
+        /* flat where the board was when it stood up (round the root's start) */
+        const float k = show_ease((board_robot_k - from[b]) / span[b]);
+        xf_blend(&flat, &standing, k, &board_body[b]);
+    }
+}
+
+/* A leg's hip and foot, in the world. Diagonal pairs step together. */
+static void board_leg(int leg, const struct board_xf *root, float *hip, float *knee, float *foot) {
+    const float sx = leg & 1 ? 1 : -1, sy = leg & 2 ? 1 : -1;
+    const float lift = show_ease(board_robot_k * 2.2f - 0.2f); /* unfolding first */
+    /* from under the dongle */
+    const float hip_d[3] = {sx * 70, DONGLE_FRONT + DONGLE_DEEP / 2 + sy * 50, 0};
+    /* the stride: back on the ground, then up and forward */
+    const float ph = board_walk + ((leg == 0 || leg == 3) ? 0 : TWO_PI / 2);
+    const float sw = sinf(ph), along = cosf(ph);
+    const float foot_l[3] = {sx * ROBOT_REACH, sy * 170 + ROBOT_STRIDE * along, sw > 0 ? 90 * sw : 0};
+    float stand[3];
+    xf_point(&board_body[BODY_DONGLE], hip_d, hip);
+    xf_point(root, foot_l, stand);
+    for (int k = 0; k < 3; k++) {
+        foot[k] = hip[k] + (stand[k] - hip[k]) * lift;
+    }
+    /* the knee: high above, as a spider's */
+    float d[3] = {foot[0] - hip[0], foot[1] - hip[1], foot[2] - hip[2]};
+    float len = sqrtf(dot3(d, d));
+    if (len < 1) {
+        memcpy(knee, hip, sizeof(float) * 3);
+        return;
+    }
+    const float most = (ROBOT_THIGH + ROBOT_SHIN) * 0.98f;
+    if (len > most) {
+        for (int k = 0; k < 3; k++) {
+            foot[k] = hip[k] + d[k] * most / len;
+        }
+        len = most;
+    }
+    norm3(d);
+    const float a = (ROBOT_THIGH * ROBOT_THIGH - ROBOT_SHIN * ROBOT_SHIN + len * len) / (2 * len);
+    const float h = sqrtf(fmaxf(ROBOT_THIGH * ROBOT_THIGH - a * a, 0));
+    float perp[3] = {0, 0, 1};
+    const float along_up = dot3(perp, d);
+    for (int k = 0; k < 3; k++) {
+        perp[k] -= d[k] * along_up;
+    }
+    norm3(perp);
+    for (int k = 0; k < 3; k++) {
+        knee[k] = hip[k] + d[k] * a + perp[k] * h;
+    }
+}
+
+/* The legs, while it stands: each bone far to near. */
+static float board_leg_depth(const float *a, const float *b) {
+    const float m[3] = {(a[0] + b[0]) / 2 - cam.pos[0], (a[1] + b[1]) / 2 - cam.pos[1], (a[2] + b[2]) / 2 - cam.pos[2]};
+    return dot3(m, m);
+}
+
+/* Everything that moves, far to near: the dongle and the halves (flat:
+ * the dongle first, it is behind), the legs while it stands, the fliers. */
+static void board_draw_bodies(uint8_t *fb, const struct fx_input *in) {
+    struct { float depth; int8_t what; } list[BODIES + 8 + BOARD_FLIERS];
+    float bones[8][2][3];
+    int n = 0;
+    if (board_robot_k > 0) {
+        struct board_xf root;
+        board_robot_root(&root);
+        for (int leg = 0; leg < 4; leg++) {
+            float hip[3], knee[3], foot[3];
+            board_leg(leg, &root, hip, knee, foot);
+            memcpy(bones[leg * 2][0], hip, sizeof(hip));
+            memcpy(bones[leg * 2][1], knee, sizeof(knee));
+            memcpy(bones[leg * 2 + 1][0], knee, sizeof(knee));
+            memcpy(bones[leg * 2 + 1][1], foot, sizeof(foot));
+        }
+        for (int b = 0; b < 8; b++) {
+            list[n].depth = board_leg_depth(bones[b][0], bones[b][1]);
+            list[n++].what = (int8_t)(BODIES + b);
+        }
+    }
+    for (int b = 0; b < BODIES; b++) {
+        float mid[3];
+        const float local[3] = {b == BODY_DONGLE ? 0 : (b == BODY_LEFT ? -1 : 1) * (show_gap + show_bw / 2),
+                                b == BODY_DONGLE ? DONGLE_FRONT + DONGLE_DEEP / 2 : -show_bd / 2,
+                                b == BODY_DONGLE ? DONGLE_HIGH / 2 : SHOW_PCB / 2};
+        xf_point(&board_body[b], local, mid);
+        const float d[3] = {mid[0] - cam.pos[0], mid[1] - cam.pos[1], mid[2] - cam.pos[2]};
+        list[n].depth = board_robot_k > 0 ? dot3(d, d) : b == BODY_DONGLE ? 1e12f : 1e10f + d[0] * d[0];
+        list[n++].what = (int8_t)b;
+    }
+    for (int f = 0; f < BOARD_FLIERS; f++) {
+        if (board_fliers[f].t <= (board_fliers[f].lost ? 4 * FLY_BACK : FLY_BACK + FLY_HOME)) {
+            struct board_xf x;
+            board_flier_xf(f, &x);
+            const float d[3] = {x.t[0] - cam.pos[0], x.t[1] - cam.pos[1], x.t[2] - cam.pos[2]};
+            list[n].depth = board_robot_k > 0 ? dot3(d, d) : 0; /* flat: on top of the board, nearest */
+            list[n++].what = (int8_t)(BODIES + 8 + f);
+        }
+    }
+    /* far to near (an insertion sort: there are few) */
+    for (int i = 1; i < n; i++) {
+        for (int j = i; j > 0 && list[j - 1].depth < list[j].depth; j--) {
+            const __typeof__(list[0]) t = list[j];
+            list[j] = list[j - 1];
+            list[j - 1] = t;
+        }
+    }
+    for (int i = 0; i < n; i++) {
+        const int w = list[i].what;
+        if (w < BODIES) {
+            board_body_enter(&board_body[w]);
+            if (w == BODY_DONGLE) {
+                show_dongle(fb);
+                stage("DGL");
+            } else {
+                show_half(fb, in, w == BODY_LEFT ? 1 : -1);
+            }
+            board_body_leave();
+        } else if (w < BODIES + 8) {
+            const int b = w - BODIES;
+            board_bone(fb, bones[b][0], bones[b][1], b & 1 ? 30 : 38, b & 1 ? 5 : 4);
+        } else {
+            struct board_xf x;
+            const int f = w - BODIES - 8;
+            board_flier_xf(f, &x);
+            board_body_enter(&x);
+            show_part(fb, in, &shape->keys[board_fliers[f].key], board_fliers[f].key);
+            board_body_leave();
+        }
+    }
+}
+
+/* Arcs from each knocked-off key back to its switch, crackling on and off. */
+static void board_arcs(uint8_t *fb) {
+    for (int f = 0; f < BOARD_FLIERS; f++) {
+        const float t = board_fliers[f].t;
+        if (t < 2 || t > (board_fliers[f].lost ? 30 : FLY_BACK + FLY_HOME * 0.6f)) {
+            continue;
+        }
+        uint32_t s = board_fliers[f].seed + (uint32_t)(t * 0.7f) * 0x9e3779b9u;
+        s = s ? s : 1;
+        if (strike_rndf(&s) < -0.3f) {
+            continue; /* off this moment */
+        }
+        const int key = board_fliers[f].key;
+        float slot[3], from[3], cap[3], x0, y0, x1, y1, d;
+        part_point(slot, &shape->keys[key], 0, 0, SHOW_PCB + show_switch);
+        xf_point(board_half_xf(key), slot, from);
+        struct board_xf x;
+        board_flier_xf(f, &x);
+        board_key_at(key, cap);
+        cap[2] -= show_cap / 2;
+        float to[3];
+        xf_point(&x, cap, to);
+        for (int k = 0; k < 3; k++) {
+            from[k] -= cam.pos[k];
+            to[k] -= cam.pos[k];
+        }
+        if (board_project(from, &x0, &y0, &d) && board_project(to, &x1, &y1, &d)) {
+            board_bolt(fb, x0, y0, x1, y1, &s, 0);
+        }
+    }
+}
+
+/* The dongle's screen as a face: eyes glaring red from under a brow, the
+ * pupils on the camera, and a grille of chrome teeth chattering over a red
+ * glow. Drawn into the picture the dongle's screen shows (show_thumb). */
+static void board_face(float t) {
+    uint8_t(*const p)[THUMB_W] = show_thumb;
+    const uint8_t dark = BOARD_DARK, red = THUMB_TONE(MAT_DIAL, 3), hot = THUMB_TONE(MAT_DIAL, 4),
+                  glow = THUMB_TONE(MAT_DIAL, 1), steel = THUMB_TONE(MAT_METAL, 3), shine = THUMB_TONE(MAT_METAL, 4),
+                  shade = THUMB_TONE(MAT_METAL, 1);
+    for (int y = 0; y < THUMB_H; y++) {
+        memset(p[y], dark, THUMB_W);
+    }
+    /* where it looks: toward the camera, a little each way */
+    const float look = clampf(dot3(cam.r, (const float[3]){1, 0, 0}) * 2, -2, 2);
+    const float blink = fmodf(t, 140) < 4 ? 0.2f : 1;
+    for (int e = 0; e < 2; e++) {
+        const float cx = e ? 38.5f : 17.5f, cy = 17, rx = 9, ry = 6 * blink;
+        for (int y = 8; y < 26; y++) {
+            for (int x = (int)(cx - rx - 1); x <= (int)(cx + rx + 1); x++) {
+                const float dx = (x + 0.5f - cx) / rx, dy = (y + 0.5f - cy) / ry;
+                /* the brow cuts in, down toward the middle: angry */
+                const float brow = (y + 0.5f) - (cy - ry * 0.4f + (e ? -1 : 1) * (x + 0.5f - cx) * 0.45f);
+                if (dx * dx + dy * dy < 1 && brow > 0) {
+                    const float px = (x + 0.5f - cx - look * 2.5f) / 2.2f, d2 = px * px;
+                    p[y][x] = d2 < 0.3f ? dark : d2 < 1.2f ? hot : red;
+                } else if (dx * dx + dy * dy < 1.6f && brow > -2) {
+                    p[y][x] = glow; /* its glow round it */
+                }
+            }
+        }
+    }
+    /* the teeth: two rows, the jaw chattering */
+    const int gap = 1 + (int)(2.5f * (0.5f + 0.5f * sinf(t * 0.9f)) * (0.5f + 0.5f * sinf(t * 0.23f)));
+    const int top = 31, mid = 37, w = 6;
+    for (int y = top - 2; y < mid + gap + 7 && y < THUMB_H; y++) {
+        for (int x = 8; x < 48; x++) {
+            p[y][x] = glow;
+        }
+    }
+    for (int i = 0; i < 7; i++) {
+        const int x0 = 9 + i * w;
+        for (int row = 0; row < 2; row++) {
+            const int y0 = row ? mid + gap : top, y1 = row ? mid + gap + 5 : mid;
+            for (int y = y0; y < y1 && y < THUMB_H; y++) {
+                for (int x = x0; x < x0 + w - 1; x++) {
+                    /* each tooth pointed at its tip */
+                    const int tip = row ? y - y0 : y1 - 1 - y, in = x - x0;
+                    if (tip == 0 && (in == 0 || in == w - 2)) {
+                        continue;
+                    }
+                    p[y][x] = in == 0 ? shine : in == w - 2 ? shade : steel;
+                }
+            }
+        }
+    }
+    show_thumb_w = THUMB_W;
+    show_thumb_h = THUMB_H;
+    thumb_looks[0] = thumb_looks[1] = -2; /* the board drawn again in it after */
+    OWN(board_own)->thumb_hot = true;
+}
+
+/* Into standing up, stalking, folding back down; the camera low, looking up. */
+static void board_robot_step(const struct fx_input *in) {
+    const float s = in->step;
+    board_robot_t += s;
+    const float t = board_robot_t, total = 2 * ROBOT_RISE + ROBOT_STALK;
+    if (t >= total) {
+        board_robot_t = -1;
+        board_robot_k = 0;
+        board_root[0] = board_root[1] = board_root[2] = 0;
+        return;
+    }
+    board_robot_k = t < ROBOT_RISE ? t / ROBOT_RISE : t < ROBOT_RISE + ROBOT_STALK ? 1 : (total - t) / ROBOT_RISE;
+    board_damage = 1;
+    /* stalking: a stride, forward and turning slowly */
+    if (board_robot_k >= 1) {
+        const float was = sinf(board_walk);
+        board_walk += 0.075f * s;
+        if ((was < 0) != (sinf(board_walk) < 0)) {
+            board_stomp = 1; /* a foot down */
+        }
+        board_root[2] += 0.004f * s;
+        const float speed = ROBOT_STRIDE * 2 * 0.075f / TWO_PI * 2;
+        board_root[0] += sinf(board_root[2]) * speed * s;
+        board_root[1] -= cosf(board_root[2]) * speed * s;
+    }
+    board_stomp *= powf(0.8f, s);
+    /* the camera: low, in front of it, looking up at the face */
+    float head[3];
+    struct board_xf root;
+    board_robot_root(&root);
+    const float local[3] = {0, 0, ROBOT_HIP * 0.95f};
+    xf_point(&root, local, head);
+    struct board_view v;
+    v.target[0] = head[0] + rndf() * 14 * board_stomp;
+    v.target[1] = head[1] + rndf() * 14 * board_stomp;
+    v.target[2] = head[2] * (0.4f + 0.6f * board_robot_k) + rndf() * 18 * board_stomp;
+    v.yaw = board_root[2] * (360 / TWO_PI) + 28 * sinf(t * 0.008f);
+    v.pitch = 26 - 34 * board_robot_k;
+    v.dist = 1500 + 300 * board_robot_k;
+    v.focal = 150;
+    v.roll = 5 * sinf(t * 0.013f) * board_robot_k + rndf() * 3 * board_stomp;
+    const float k = 1 - powf(0.9f, s);
+    for (int c = 0; c < 3; c++) {
+        board_now.target[c] += (v.target[c] - board_now.target[c]) * k;
+    }
+    board_now.yaw += (v.yaw - board_now.yaw) * k;
+    board_now.pitch += (v.pitch - board_now.pitch) * k;
+    board_now.dist += (v.dist - board_now.dist) * k;
+    board_now.focal += (v.focal - board_now.focal) * k;
+    board_now.roll += (v.roll - board_now.roll) * k;
+}
+
+static float board_clock; /* 30ths of a second */
+
+static void board_damage_reset(void) {
+    for (int i = 0; i < BOARD_FLIERS; i++) {
+        board_fliers[i].t = 1000;
+    }
+    board_damage = 0;
+    board_lost = 0;
+    board_robot_t = -1;
+    board_robot_k = 0;
+    board_root[0] = board_root[1] = board_root[2] = 0;
+    board_clock = 0;
+    for (int b = 0; b < BODIES; b++) {
+        xf_ident(&board_body[b]);
+    }
+    show_keys_off = show_keys_taken = 0;
+    show_case_mat = MAT_CASE;
+}
+
 static void board_frame(uint8_t *fb, const struct fx_input *in) {
     show_heat_step(in);
     const bool was_calm = board_quiet > BOARD_CALM;
@@ -5816,10 +6588,26 @@ static void board_frame(uint8_t *fb, const struct fx_input *in) {
         snprintf(board_label + n, sizeof(board_label) - n, "%s", in->combo_key);
         board_cut(in->n_keys ? in->keys[in->n_keys - 1] : board_aim, true);
         board_shot += BOARD_POWER;
-    } else if (in->n_keys && (was_calm || board_shot <= 0)) {
+    } else if (in->n_keys && (was_calm || board_shot <= 0) && board_robot_t < 0) {
         board_cut(in->keys[in->n_keys - 1], false);
     }
     board_shot -= in->step;
+    board_clock += in->step;
+
+    /* the damage: each shortcut knocks keys off and adds to it; so many in a row and it stands up */
+    if (in->combo_mods) {
+        board_knock(in->n_keys ? in->keys[in->n_keys - 1] : board_aim);
+        board_damage = clampf(board_damage + (powers ? 0.22f : 0.12f), 0, 1);
+        if (board_count >= BOARD_ROBOT_FROM && board_robot_t < 0) {
+            board_robot_t = 0;
+            board_walk = 0;
+        }
+    }
+    board_damage_step(in->step);
+    if (board_robot_t >= 0) {
+        board_robot_step(in);
+    }
+    board_bodies_step();
 
     /* each shortcut strikes its key with lightning */
     if (in->combo_mods) {
@@ -5836,7 +6624,9 @@ static void board_frame(uint8_t *fb, const struct fx_input *in) {
 
     /* the camera: drifting in its shot, or easing back to the whole board */
     const float s = in->step;
-    if (board_quiet > BOARD_CALM) {
+    if (board_robot_t >= 0) {
+        /* board_robot_step moved it */
+    } else if (board_quiet > BOARD_CALM) {
         board_pan += 0.006f * s;
         struct board_view wide;
         board_wide(&wide);
@@ -5868,8 +6658,10 @@ static void board_frame(uint8_t *fb, const struct fx_input *in) {
 
     /* the dongle's screen, while it is big enough on the picture for what
      * it shows to be seen. After the camera, so a cut to it shows it new. */
-    const float screen_px = board_screen_px();
-    if (screen_px >= BOARD_THUMB_SEEN) {
+    const float screen_px = board_robot_k > 0 ? 0 : board_screen_px();
+    if (board_damage > BOARD_EXPOSED || board_robot_k > 0) {
+        board_face(board_clock);
+    } else if (screen_px >= BOARD_THUMB_SEEN) {
         board_thumb(fb, in, board_thumb_level(screen_px));
     }
     stage("SCR");
@@ -5881,11 +6673,9 @@ static void board_frame(uint8_t *fb, const struct fx_input *in) {
     show_fringe_y1 = -1;
     /* pulled back only: close up the picture is smoothed instead (fx_smooths) */
     show_fringing = !show_close;
-    show_dongle(fb);
-    stage("DGL");
-    /* each half: its case and cover (CAS), the keys' shadows (SHD), its keys and knobs (KEY) */
-    show_half(fb, in, cam.pos[0] > 0 ? 1 : -1);
-    show_half(fb, in, cam.pos[0] > 0 ? -1 : 1);
+    /* the dongle, each half (its case and cover, CAS; the keys' shadows, SHD;
+     * its keys and knobs, KEY), the legs and the keys knocked off */
+    board_draw_bodies(fb, in);
     show_fringing = false;
     /* then space where no solid is, and the stars */
     board_floor(fb);
@@ -5900,7 +6690,7 @@ static void board_frame(uint8_t *fb, const struct fx_input *in) {
     stage("EDG"); /* the edges and glow */
     if (board_power >= 0 && board_power < BOARD_POWER) {
         float at[3], c[3];
-        board_key_at(board_aim, at);
+        board_key_world(board_aim, at);
         to_cam(at, c);
         const float cx = c[2] > 1 ? FX_W / 2 + cam.focal * c[0] / c[2] : FX_W / 2;
         const float cy = c[2] > 1 ? FX_H / 2 - cam.focal * c[1] / c[2] : FX_H / 2;
@@ -5908,6 +6698,7 @@ static void board_frame(uint8_t *fb, const struct fx_input *in) {
         board_power += s;
         stage("PWR");
     }
+    board_arcs(fb);
     board_strike_draw(fb);
     for (int n = 0; n < 2; n++) {
         board_strikes[n].t += s;
