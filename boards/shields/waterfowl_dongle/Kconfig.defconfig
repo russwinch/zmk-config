@@ -14,8 +14,4 @@ config ZMK_SPLIT_ROLE_CENTRAL
 config ZMK_SPLIT_BLE_CENTRAL_PERIPHERALS
     default 2
 
-# a trial: Board's edge pass run from RAM (see PERFORMANCE.md)
-config DONGLE_SCREEN_FX_HOT_RAM
-    default y
-
 endif

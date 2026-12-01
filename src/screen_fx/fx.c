@@ -17,7 +17,7 @@
 #include <string.h>
 
 /* Board's edge pass run from RAM rather than flash, as a trial
- * (DONGLE_SCREEN_FX_HOT_RAM: the Waterfowl dongle only; see PERFORMANCE.md) */
+ * (DONGLE_SCREEN_FX_HOT_RAM: the Forager dongle only; see PERFORMANCE.md) */
 #if defined(__ZEPHYR__) && defined(CONFIG_DONGLE_SCREEN_FX_HOT_RAM)
 #include <zephyr/linker/section_tags.h>
 #define FX_HOT __ramfunc __attribute__((noinline))

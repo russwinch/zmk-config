@@ -62,11 +62,12 @@ drawing with sending and from drawing less (below).
 - The one big lever left close up is Scale2x itself: ~4 ms in the
   emulator over plain doubling, ~6 ms of the dongle's DRAW (~12%, about 2
   fps). Dropping or thinning it changes the look: the user's call.
-- Code from RAM (after 530, a trial on the Waterfowl dongle only,
+- Code from RAM (after 530, a trial on the Forager dongle only,
   `DONGLE_SCREEN_FX_HOT_RAM`): Board's edge pass (`board_edges_draw`, ~1.4
-  KB; the fills are ~9 KB and the rest of the frame ~9 KB, too big for
-  the ~2 KB spare) runs from RAM rather than flash. Compare EDG with the
-  build before. Expected little: a small loop that runs over and over is
+  KB; the fills are ~9 KB and the rest of the frame ~9 KB) runs from RAM
+  rather than flash. On the Waterfowl it didn't fit: RAM overflowed by
+  892 B of its 2 KB spare (the code, and the memory protection's
+  rounding). Compare EDG with build 530 on the same dongle. Expected little: a small loop that runs over and over is
   what the flash's instruction cache already keeps fast, and code in RAM
   shares the bus with the pixels.
 - Bigger than that needs drawing less: front to back with each row's
