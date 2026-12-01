@@ -933,6 +933,10 @@ static K_SEM_DEFINE(wire_free, 2, 2);
 static K_THREAD_STACK_DEFINE(wire_stack, WIRE_STACK);
 static struct k_thread wire_thread;
 static int wire_next;                   /* the half to fill next */
+/* where the picture starts in the panel's memory: the devicetree's
+ * offsets, swapped while the panel is turned a quarter (the module turns
+ * it at start-up, and its driver swaps them so) */
+static uint16_t wire_off_x, wire_off_y;
 static int16_t wire_x = -1, wire_w, wire_y; /* the window open, and where the panel is down it */
 #if IS_ENABLED(CONFIG_DONGLE_SCREEN_FX_FRAME_RATE)
 /* this frame's sending, microseconds: the wire busy, the sending thread
@@ -953,9 +957,9 @@ static void wire_loop(void *a, void *b, void *c) {
         const uint32_t from = clock_us();
 #endif
         if (job.window) {
-            const uint16_t x = job.x + DT_PROP_OR(PANEL_NODE, x_offset, 0), y = job.y + DT_PROP_OR(PANEL_NODE, y_offset, 0);
+            const uint16_t x = job.x + wire_off_x, y = job.y + wire_off_y;
             panel_command(PANEL_CASET, x, x + job.width - 1);
-            panel_command(PANEL_RASET, y, DT_PROP_OR(PANEL_NODE, y_offset, 0) + PANEL_H - 1);
+            panel_command(PANEL_RASET, y, wire_off_y + PANEL_H - 1);
             mipi_dbi_command_write(panel_bus, &panel_bus_config, PANEL_RAMWR, NULL, 0);
         }
         struct display_buffer_descriptor desc = {
@@ -1151,6 +1155,12 @@ static void start_sending(void) {
         return;
     }
     started = true;
+    struct display_capabilities caps;
+    display_get_capabilities(panel, &caps);
+    const bool turned = caps.current_orientation == DISPLAY_ORIENTATION_ROTATED_90 ||
+                        caps.current_orientation == DISPLAY_ORIENTATION_ROTATED_270;
+    wire_off_x = turned ? DT_PROP_OR(PANEL_NODE, y_offset, 0) : DT_PROP_OR(PANEL_NODE, x_offset, 0);
+    wire_off_y = turned ? DT_PROP_OR(PANEL_NODE, x_offset, 0) : DT_PROP_OR(PANEL_NODE, y_offset, 0);
     const int prio = k_thread_priority_get(&zmk_display_work_q()->thread) - 1;
     k_thread_create(&wire_thread, wire_stack, K_THREAD_STACK_SIZEOF(wire_stack), wire_loop, NULL, NULL, NULL,
                     prio - 1, 0, K_NO_WAIT);
