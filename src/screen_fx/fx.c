@@ -16,6 +16,15 @@
 #include <stdio.h>
 #include <string.h>
 
+/* Board's edge pass run from RAM rather than flash, as a trial
+ * (DONGLE_SCREEN_FX_HOT_RAM: the Waterfowl dongle only; see PERFORMANCE.md) */
+#if defined(__ZEPHYR__) && defined(CONFIG_DONGLE_SCREEN_FX_HOT_RAM)
+#include <zephyr/linker/section_tags.h>
+#define FX_HOT __ramfunc __attribute__((noinline))
+#else
+#define FX_HOT
+#endif
+
 /* the word-at-a-time ones throughout (fx.h) */
 #define memset fx_fill
 #define memcpy fx_copy
@@ -5202,7 +5211,7 @@ static inline uint8_t board_fringe_of(uint8_t c) {
     return (uint8_t)(c - band + (band >> 1));
 }
 
-static void board_edges_draw(uint8_t *fb) {
+FX_HOT static void board_edges_draw(uint8_t *fb) {
     struct board_own *const own = OWN(board_own);
     hot_y0 = FX_H;
     hot_y1 = -1;
