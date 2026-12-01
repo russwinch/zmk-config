@@ -335,11 +335,13 @@ async SPI.
   use Scale2x (`fx_smooth_rows`) while the camera is close, and plain 2x2
   blocks when pulled back (`SHOW_SMOOTH_ZOOM` in `fx.c`, through
   `fx_smooths`). A frame that switches between the two is sent whole.
-- RAM spare at build 534 (the readings threads' stacks trimmed after 524,
-  the knob queue halved; 4 B on the Waterfowl at 521): Waterfowl 2948 B,
-  Corne 5880, Urchin and Forager 7160 (after the RAM-code trial came out).
-  The Waterfowl's rollers and knobs take most of the difference: the input
-  thread and its queues ~1.6 KB, the knob queue 768 B, the encoders ~1 KB.
+- RAM spare after the readings threads' stacks were trimmed (after 524; 4
+  B on the Waterfowl at 521): Waterfowl ~2.2 KB, Corne ~5.1, Urchin and
+  Forager ~7.0. The Waterfowl's rollers and knobs take most of the
+  difference: the input thread and its queues ~1.6 KB, ZMK's queue of
+  presses waiting to be sent (`CONFIG_ZMK_BEHAVIORS_QUEUE_SIZE`, 64: 1.5
+  KB; 32 freed 768 B in builds 534-537, put back to the default), the
+  encoders ~1 KB.
   After adding anything static, check `_end` in
   the release's `dongle-elf.tar.gz` (RAM ends at 0x20040000). Per-animation
   state goes in `fx_own` (`OWN_FITS`). The C heap is a fixed 4 KB, so
