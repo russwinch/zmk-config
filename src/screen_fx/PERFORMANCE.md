@@ -331,16 +331,18 @@ async SPI.
   use Scale2x (`fx_smooth_rows`) while the camera is close, and plain 2x2
   blocks when pulled back (`SHOW_SMOOTH_ZOOM` in `fx.c`, through
   `fx_smooths`). A frame that switches between the two is sent whole.
-- RAM: the Waterfowl dongle has ~290 B spare, the Corne ~3.2 KB, and the
+- RAM: the Waterfowl dongle has ~2 KB spare (after the stack trim following 524; 4 B at 521), the Corne ~3.2 KB, and the
   Urchin and Forager ~5.4 KB. After adding anything static, check `_end` in
   the release's `dongle-elf.tar.gz` (RAM ends at 0x20040000). Per-animation
   state goes in `fx_own` (`OWN_FITS`). The C heap is a fixed 4 KB, so
   running out fails the link.
 - Stack: 6 KB on the display thread, 1 KB on the sending thread, 1 KB on
-  the wire's (after 515; the dongle's two readings threads went from 1.5 to
-  1 KB for it). Board's deepest calls take ~2.3 KB, and the sending chain
-  (when it went through Zephyr's display driver) ~660 B plus a 104 B FPU
-  frame. `-O2` inlines more, so recheck after big changes.
+  the wire's (after 515). The Debug screen shows each one's deepest use
+  (after 521). Build 524 on the Waterfowl, two and a half minutes in,
+  Board shown: drawing 70%, sending 41%, wire 41%, the readings 11% of 3
+  KB, the dongle's supply and temperature 25% of 1 KB each; the last three
+  went to 1.5 KB, 768 and 768 B for ~2 KB of RAM back. Board's deepest
+  calls take ~2.3 KB. `-O2` inlines more, so recheck after big changes.
 - One animation at a time, in memory borrowed from an LVGL draw buffer. A
   transition's other picture is the last frame.
 
@@ -435,8 +437,9 @@ Speed, wide shot (drawing-bound; aim for DRAW ~33 ms):
    shot first.
    - Less overdraw would help most: on a close-up a pixel is filled 2-4
      times (case, shadows, keys). Drawing front to back with a per-row list
-     of covered spans would fill only the gaps. It is the most work, and
-     there is no RAM for a depth buffer.
+     of covered spans would fill only the gaps. It is the most work. Static
+     RAM has no room for a depth buffer, but LVGL's second buffer has a
+     frame's worth free while Board runs (`fx_set_spare`, ~30 KB).
 2. **CAS (6-7) + SHD (3-4)**. The fills already sort their edges by top
    (see Didn't help: the spare memory). What is left is each face's
    set-up and each row's spans (`show_span`'s rounding, the crossings'

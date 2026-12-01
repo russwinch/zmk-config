@@ -616,7 +616,7 @@ static bool read_temp(int8_t *celsius, uint8_t *err) {
  * the readings are wanted.
  */
 #define DONGLE_READINGS_EVERY_MS 5000
-#define DONGLE_READINGS_STACK 1024 /* an ADC or temperature read: 1.5 KB gave the panel's wire thread its stack */
+#define DONGLE_READINGS_STACK 768 /* an ADC or temperature read: ~256 B used (build 524) */
 #define DONGLE_READ_STUCK_MS 2000 /* a read not back after this shows TO */
 
 enum { DONGLE_MV, DONGLE_TEMP, DONGLE_READINGS };
@@ -671,7 +671,7 @@ static void dongle_readings_cb(struct k_work *work) {
  * Keys or Status screen is turned to; but not while the keyboard is idle.
  */
 #define READINGS_EVERY_MS 1000
-#define READINGS_STACK 3072
+#define READINGS_STACK 1536 /* ~340 B used (build 524) */
 
 static struct {
     struct fx_link link[3]; /* left, right, the computer: up, rssi_known, rssi */
