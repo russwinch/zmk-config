@@ -231,13 +231,24 @@ def run(elf, fx, board, frames, fps, theme, profile=None, kind=0, from_fx=2):
     raw = uc.mem_read(syms["m4_stage_us"], 4 * stages_max * frames)
     stage_us = [struct.unpack_from(f"<{stages_max}I", raw, 4 * stages_max * f)[:n_stages] for f in range(frames)]
     rows_us = struct.unpack_from(f"<{frames}I", uc.mem_read(syms["m4_rows_us"], 4 * frames))
-    return frame_us, names, stage_us, rows_us
+    close = bytes(uc.mem_read(syms["m4_close"], frames))
+    double_us = struct.unpack_from(f"<{frames}I", uc.mem_read(syms["m4_double_us"], 4 * frames))
+    return frame_us, names, stage_us, rows_us, close, double_us
 
 
 def report(label, result, skip, stages):
-    frame_us, names, stage_us, rows_us = result
+    frame_us, names, stage_us, rows_us, close, double_us = result
     names = names if stages else []  # other screens share some of Board's code, and its stage marks
-    used = range(skip, len(frame_us))
+    used = list(range(skip, len(frame_us)))
+    print(summary(label, used, frame_us, names, stage_us, rows_us, double_us))
+    # Board and Showroom: the wide shots and close-ups apart (close ups are smoothed, which costs the sending thread)
+    wide, near = [f for f in used if not close[f]], [f for f in used if close[f]]
+    if wide and near and not any(rows_us):
+        print(summary("wide", wide, frame_us, names, stage_us, rows_us, double_us))
+        print(summary("close", near, frame_us, names, stage_us, rows_us, double_us))
+
+
+def summary(label, used, frame_us, names, stage_us, rows_us, double_us):
     n = len(used)
     avg = sum(frame_us[f] for f in used) / n / 1000
     worst = max(frame_us[f] for f in used) / 1000
@@ -248,9 +259,11 @@ def report(label, result, skip, stages):
         both = max(frame_us[f] + rows_us[f] for f in used) / 1000
         line += f"  rows {rows:5.1f} (worst {max(rows_us[f] for f in used) / 1000:5.1f})"
         line += f"  both {avg + rows:5.1f} (worst {both:5.1f})"
+    else:
+        line += f"  doubling {sum(double_us[f] for f in used) / n / 1000:4.1f}"
     for i, name in enumerate(names):
         line += f"  {name} {sum(stage_us[f][i] for f in used) / n / 1000:4.1f}"
-    print(line)
+    return line
 
 
 def main():

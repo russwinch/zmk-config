@@ -25,6 +25,10 @@ struct {
 
 /* read back by the emulator: each frame's time, and each stage's in it */
 uint32_t m4_frame_us[M4_FRAMES];
+/* and whether its camera was close (smoothed), and doubling it to the
+ * panel took (as the sending thread does: Scale2x close up, blocks wide) */
+uint8_t m4_close[M4_FRAMES];
+uint32_t m4_double_us[M4_FRAMES];
 uint32_t m4_stage_us[M4_FRAMES][STAGES];
 const char *m4_stage_name[STAGES];
 int32_t m4_n_stages;
@@ -46,6 +50,20 @@ static void m4_rows(const struct fx_transition *tr) {
         fx_transition_row(tr, y, m4_line);
         for (int x = 0; x < FX_W; x++) {
             m4_band[x] = m4_band[FX_W + x] = m4_line[x] | (uint32_t)m4_line[x] << 16;
+        }
+    }
+}
+
+/* The frame doubled to the panel, row by row, as the sending thread does. */
+static void m4_double(bool smooth) {
+    for (int y = 0; y < FX_H; y++) {
+        if (smooth) {
+            fx_smooth_rows(m4_fb, y, 0, FX_W - 1, m4_palette, (uint16_t *)m4_band, (uint16_t *)(m4_band + FX_W));
+        } else {
+            for (int x = 0; x < FX_W; x++) {
+                const uint32_t c = m4_palette[m4_fb[y * FX_W + x]];
+                m4_band[x] = m4_band[FX_W + x] = c | c << 16;
+            }
         }
     }
 }
@@ -114,6 +132,12 @@ void m4_run(void) {
         }
         fx_frame(shown_fx, m4_fb, &in);
         m4_frame_us[f] = m4_clock() - from;
+        if (kind == FX_TR_NONE) {
+            const uint32_t double_from = m4_clock();
+            m4_double(fx_smooths(shown_fx));
+            m4_double_us[f] = m4_clock() - double_from;
+            m4_close[f] = fx_smooths(shown_fx);
+        }
         if (kind != FX_TR_NONE) {
             const uint32_t rows_from = m4_clock();
             m4_rows(&tr);

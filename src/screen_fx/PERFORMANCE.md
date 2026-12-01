@@ -29,6 +29,42 @@ Older history: builds 374 (5 fps, 140 ms) to 413 (16 fps wide, 10-12
 close) to 432 (18 fps wide). Most of the gains came from overlapping
 drawing with sending and from drawing less (below).
 
+## Where it stands after the new sender (build 519, Board, Waterfowl)
+
+| | fps | DRAW (ms) | Stages (ms) | SEND (CPU, SPI) | WAIT |
+|---|---|---|---|---|---|
+| wide | 17-19 | 45-49 | | 32-34 (5-6, 31-33) | 0 |
+| close | 15-19 | 47-57 | CAS 7-10, SHD 5-7, KEY 15-19, FLR 6-7, EDG 9-18 | 34-37 (10-12, 34-36) | 0 |
+
+- Sending is hidden behind drawing now (SEND = SPI), so drawing alone sets
+  the frame rate. DRAW includes the sending thread's CPU (it runs at a
+  higher priority): doubling the frame, Scale2x close up.
+- Profiled close up in the emulator (after 521, `tools/fx_m4.py` now
+  prints wide and close frames apart, with the doubling; 200 frames of the
+  typing script, Waterfowl):
+
+  | | frame | doubling | SCR | DGL | CAS | SHD | KEY | FLR | EDG |
+  |---|---|---|---|---|---|---|---|---|---|
+  | wide (45 frames) | 24.5 | 2.7 | 0.3 | 0.9 | 3.2 | 2.0 | 7.5 | 5.2 | 5.4 |
+  | close (135) | 26.2 | 6.8 | 0.6 | 0.9 | 2.7 | 3.0 | 5.3 | 5.1 | 8.5 |
+
+  (frame + doubling) x 1.45 is about the dongle's DRAW: ~48 ms close.
+- No hotspot is left. By line, nothing in the fills, edges, backdrop or
+  Scale2x is over ~0.6 ms a frame; the fills (`show_fill`, 7.4 ms in all)
+  spread over face set-up, span rounding, the crossings' sort and the
+  shadow darkening. Close up, EDG is the edges (6.8; the glow 0.7, the
+  streaks 0.9): per group of four pixels, ~45% are backdrop (skipped),
+  ~30% inside one face (the fast path), ~25% per pixel at a solid's edge.
+- Small ones found, each ~0.5-1 ms on the dongle (~2%, under half a
+  frame a second), left for now: the key shadows' darkening by a 256-byte
+  table (`FILL_TOP_SHADOW`, needs room in `board_own`), and skipping a
+  row's empty ends in the edges.
+- The one big lever left close up is Scale2x itself: ~4 ms in the
+  emulator over plain doubling, ~6 ms of the dongle's DRAW (~12%, about 2
+  fps). Dropping or thinning it changes the look: the user's call.
+- Bigger than that needs drawing less: front to back with each row's
+  covered spans (Next, 1), the most work of anything here.
+
 ## Showroom's photographic look (after 454)
 
 Showroom left the inked look for a lit, photographic one (`show_photo`;
@@ -258,7 +294,9 @@ async SPI.
   - The user films the screen. Read the numbers from the video.
 - **`tools/fx_m4.py`**: the real M4 code in an emulator, counting cycles.
   `--compare <ref>` runs older code first, and `--profile lines` shows where
-  the time goes.
+  the time goes. For Board and Showroom it prints the wide and close frames
+  apart too, with `doubling`: the sending thread's doubling of the frame
+  (Scale2x close up), which the dongle's DRAW includes.
   - Dongle DRAW is about 1.45x the emulator's frame. The sending thread's
     CPU lands in the first stages (CAS, KEY), and flash waits and
     interrupts make up the rest.
