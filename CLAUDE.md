@@ -240,13 +240,18 @@ user's own computer: a cloud session can't see USB drives.
   `fx_smooths`); pulled back they are doubled in plain blocks, as on a slow
   wide pan smoothing made the outlines wobble.
   It was a second 3D render up to build 420: ~30 ms one frame in four, and
-  only noise at the size it shows. The backdrop is a dead channel
-  (`board_floor`): a slow swirl in `BOARD_SWIRL_N` dithered tones, worked
-  out every 16 pixels with a quick sine and in straight lines between,
-  turning with the camera as if far off (`board_turn`). It is drawn after the
-  solids, only where none is, four pixels a word, then the desk shadows on
-  it. Static and slipping bands (build 412) looked like a faulty screen;
-  scanlines and a rolling bar (412-413) were dropped too, to add back if wanted. Shortcuts
+  only noise at the size it shows. The backdrop is space (`board_floor`,
+  after the solids, only where none is, four pixels a word; no desk
+  shadows): stars streaking past along -y (`board_stars`), each worked out
+  from its number and `board_flown` so none are kept, in a box round the
+  camera so they turn with it but never come nearer; faster as you type
+  (`board_speed`), hyperspace flat out and powering up. It replaced a
+  dithered swirl (a dead channel, up to build 541) that showed banding on
+  the panel; static and slipping bands (build 412) looked like a faulty
+  screen, and scanlines and a rolling bar (412-413) were dropped too.
+  Every shortcut strikes its key (`board_strikes`, two at a time):
+  lightning from the sky above it, a flash a tone up, and keycap bits
+  flying off, all in 3D from a seed, so nothing per bit is kept. Shortcuts
   reach it as `fx_input`'s `combo_mods`/`combo_key`, filled in
   `src/dongle_screen_fx.c` (`shortcut`).
 - Making the screens quicker or steadier: `src/screen_fx/PERFORMANCE.md`

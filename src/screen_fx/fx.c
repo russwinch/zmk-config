@@ -4790,13 +4790,15 @@ static void showroom_frame(uint8_t *fb, const struct fx_input *in) {
 /*
  * Showroom's board (its solids, camera and fills) inked: each face flat in
  * a tone of its colour by how lit it is, thin ink lines round each solid
- * and where its faces meet, over a dead channel (board_floor). While you type, the camera
+ * and where its faces meet, flying through space (board_floor: stars streaking
+ * past, into hyperspace as you speed up). While you type, the camera
  * cuts from key to key, closer and quicker the faster you go, drifting and
  * tilting within each shot, the pressed keys glowing and the edges
  * streaking on a fast move. Shortcuts (a key with Ctrl, Alt or Cmd)
  * one after another power it up from the third on (board_power_draw):
  * the camera cuts to the key and the picture surges, then the shortcut
- * shows over it with its count. A single one does nothing of its own.
+ * shows over it with its count. Every shortcut strikes its key with
+ * lightning, knocking bits of keycap off into space (board_strike_draw).
  * When you stop, it slows at once and pulls back to the whole board,
  * panning slowly.
  *
@@ -4811,6 +4813,7 @@ static void showroom_frame(uint8_t *fb, const struct fx_input *in) {
 #define BOARD_DARK (BOARD_TRAIL + BOARD_TRAILS) /* the shortcut's plate, */
 #define BOARD_LIGHT (BOARD_DARK + 1)            /* its letters, */
 #define BOARD_INK (BOARD_LIGHT + 1)             /* the lines */
+#define BOARD_BOLT (BOARD_INK + 1)              /* lightning: its core, then its glow */
 
 #define BOARD_CALM 24.0f    /* 30ths of a second without a key before it pulls back */
 #define BOARD_POWER 20.0f   /* the power-up's length, 30ths of a second */
@@ -4839,16 +4842,28 @@ static int8_t thumb_looks[2];  /* each half's look (show_away) its case is drawn
 static uint8_t thumb_level;    /* how small it is drawn: THUMB_W >> thumb_level across (board_thumb_level) */
 static char board_label[12];
 
-/* the backdrop (board_floor) */
-#define BOARD_SWIRL_N 6 /* its tones, at SHOW_BG, darkest first */
-#define BOARD_FRINGE 8  /* and after them, each half way to ink (in shadow too, after SHOW_SHADOWED's) */
-_Static_assert(BOARD_FRINGE >= BOARD_SWIRL_N && BOARD_FRINGE + BOARD_SWIRL_N <= SHOW_BG_N, "the fringe's tones");
-#define BOARD_CELL 16 /* a power of two, four pixels or more */
-#define BOARD_SWIRL_SIZE 46.0f /* the swirl's features, about, in pixels */
-#define BOARD_TOP ((BOARD_SWIRL_N - 1) * 256 - 8) /* a tone in 256ths, at most (room for rounding) */
+/* the backdrop (board_floor): space, and stars streaming past */
+#define BOARD_STAR_N 6 /* its tones, at SHOW_BG: space, then the stars, dimmest first */
+#define BOARD_FRINGE 8 /* and after them, each half way to ink */
+_Static_assert(BOARD_FRINGE >= BOARD_STAR_N && BOARD_FRINGE + BOARD_STAR_N <= SHOW_BG_N, "the fringe's tones");
+#define BOARD_STARS 420      /* in a box round the camera, a tenth or so in view at a time */
+#define BOARD_SPACE 1500.0f  /* the box's half width, mm (the board is ~300 across) */
+#define BOARD_TUNNEL 0.1f    /* none nearer the line the camera flies along than this of it */
+#define BOARD_CRUISE 4.0f    /* how fast it flies with no typing, mm a 30th of a second; */
+#define BOARD_WARP 70.0f     /* flat out, more, */
+#define BOARD_SURGE 140.0f   /* and powering up */
 
-static float board_time;    /* seconds */
-static float board_turn[3]; /* where the camera looks: heading (unwrapped), pitch, radians; the last heading */
+/* lightning on a shortcut, and the bits it knocks off (board_strike_draw) */
+#define BOARD_STRIKE 10.0f   /* the bolt's flickering, 30ths of a second */
+#define BOARD_BITS 14        /* bits a strike knocks off, */
+#define BOARD_BITS_LIFE 36.0f /* flying this long */
+
+static float board_flown, board_speed; /* how far through space, mm, and how fast, mm a 30th of a second */
+static struct {
+    float t; /* 30ths of a second since it struck, or more than BOARD_BITS_LIFE: none */
+    uint8_t key;
+    uint32_t seed;
+} board_strikes[2];
 
 static int direction(float dx, float dy);
 static uint32_t hash(int x, int y);
@@ -4929,18 +4944,22 @@ static int brightness_of(struct color c) { return c.r * 3 + c.g * 6 + c.b; }
  * tones of its colour by how lit it is (the cases and dongle the theme's
  * body, the caps its cap, the extra keys and dials its glow), from near the
  * ink in shadow to a highlight; an ink line round every solid; the pressed
- * keys in its layer colour. The backdrop in tones of its main accent (label)
- * over its background; the shortcut's plate in its darkest and lightest.
+ * keys in its layer colour. The backdrop its background, the stars in its
+ * main accent (label) up to white; the shortcut's plate in its darkest and
+ * lightest; lightning white (on a light theme, its text) in its glow.
  * On a light theme the ink is its text colour. */
 static void board_colors(uint16_t *palette) {
     const struct scheme *t = scheme;
     const bool light = brightness_of(t->bg) > brightness_of(t->text);
     const struct color black = {0, 0, 0}, base = t->bg, ink = light ? t->text : black;
     palette[BOARD_INK] = color565(ink);
-    /* the backdrop (board_floor): the swirl's tones, and each in shadow */
-    static const uint8_t swirl[2][BOARD_SWIRL_N] = {{10, 24, 40, 58, 80, 106}, {12, 24, 36, 50, 64, 80}};
-    for (int i = 0; i < BOARD_SWIRL_N; i++) {
-        const struct color tone = mix(base, t->label, swirl[light][i]);
+    /* the backdrop (board_floor): space, then the stars from far to near, in its main accent up to white
+     * (on a light theme: to its text colour); and each in shadow, for Showroom's desk shadows */
+    static const uint8_t star[BOARD_STAR_N - 1] = {80, 135, 190, 255, 0};
+    for (int i = 0; i < BOARD_STAR_N; i++) {
+        const struct color tone = i == 0                ? base
+                                  : i == BOARD_STAR_N - 1 ? (light ? t->text : t->bright)
+                                                          : mix(base, t->label, star[i - 1]);
         const struct color shadowed = light ? mix(tone, t->text, 50) : mix(black, tone, 110);
         palette[SHOW_BG + i] = color565(tone);
         palette[SHOW_SHADOWED + i] = color565(shadowed);
@@ -4980,6 +4999,8 @@ static void board_colors(uint16_t *palette) {
         palette[BOARD_TRAIL + i] = color565(mix(base, t->label, 170 - i * 40));
     }
     palette[BOARD_DARK] = color565(light ? t->text : black);
+    palette[BOARD_BOLT] = color565(light ? t->text : t->bright);
+    palette[BOARD_BOLT + 1] = color565(t->glow);
     palette[BOARD_LIGHT] = color565(light ? t->bg : mix(t->text, t->bright, 128));
 }
 
@@ -4993,7 +5014,9 @@ static void board_start(uint16_t *palette) {
     show_toned = true;       /* its faces in tones of their colour */
     show_photo = false;
     show_glass = false;
-    board_time = (float)(rnd() % 600);
+    board_flown = (float)(rnd() % 3000);
+    board_speed = BOARD_CRUISE;
+    board_strikes[0].t = board_strikes[1].t = 1000;
     board_looks();
     board_lighter();
     show_glint = -10000; /* no glint sweeping over it */
@@ -5013,102 +5036,284 @@ static void board_start(uint16_t *palette) {
     memset(&board_drift, 0, sizeof(board_drift));
 }
 
-/* The backdrop: a dead channel, as if seen very far off (it turns and tilts
- * with the camera). A slow swirl like interference, in BOARD_SWIRL_N dark
- * tones of the layer colour, dithered (a 4x4 Bayer pattern). It is worked
- * out every BOARD_CELL pixels and in straight lines between. */
-/* sin(x), near enough and with no library call: a parabola, refined. */
-static inline float quick_sin(float x) {
-    float t = x * (1 / TWO_PI);
-    t -= (float)floor_int(t + 0.5f); /* -0.5..0.5 of a turn */
-    const float y = 8 * t * (1 - 2 * fabsf(t));
-    return y * (0.775f + 0.225f * fabsf(y));
-}
-
-/* The swirl at (u, v) pixels, as a tone in 256ths: one wave bent by two others. */
-static inline int board_swirl(float u, float v, float t) {
-    const float p = u * (1 / BOARD_SWIRL_SIZE), q = v * (1 / BOARD_SWIRL_SIZE);
-    const float a = quick_sin(p * 1.3f + t * 0.11f) + quick_sin(q * 1.7f - t * 0.07f);
-    const float b = quick_sin(q * 1.1f - p * 0.4f + a * 1.2f + t * 0.05f);
-    const float s = 0.5f + 0.5f * quick_sin(p * 0.9f + q * 0.3f + b * 2.0f + a * 0.8f - t * 0.09f);
-    return (int)(s * s * BOARD_TOP); /* mostly dark, with brighter ridges */
-}
-
-/* Where the camera looks, for the backdrop to turn with it. */
-static void board_turn_step(void) {
-    const float h = atan2f(cam.f[0], cam.f[1]);
-    float d = h - board_turn[2];
-    d -= d > TWO_PI / 2 ? TWO_PI : d < -TWO_PI / 2 ? -TWO_PI : 0;
-    board_turn[0] += d;
-    board_turn[1] = asinf(clampf(cam.f[2], -1, 1));
-    board_turn[2] = h;
-}
-
-/* The backdrop where no solid is (drawn after them). The swirl's tones go
- * four pixels to a word, and four pixels the solids cover are skipped. */
-static void board_floor(uint8_t *fb) {
-    static const uint8_t bayer[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
-    enum { COLS = FX_W / BOARD_CELL + 2 };
-    const float t = board_time * 1.5f, roll = board_now.roll * (TWO_PI / 360), c = cosf(roll), sn = sinf(roll);
-    const float ox = board_turn[0] * cam.focal, oy = -board_turn[1] * cam.focal;
-    int top[COLS], bottom[COLS], here[COLS];
-    for (int band = 0; band * BOARD_CELL < FX_H; band++) {
-        for (int i = 0; i < COLS; i++) {
-            const float x = (float)(i * BOARD_CELL - FX_W / 2), y = (float)((band + 1) * BOARD_CELL - FX_H / 2);
-            if (band == 0) {
-                const float y0 = (float)(-FX_H / 2);
-                top[i] = board_swirl(ox + x * c + y0 * sn, oy + y0 * c - x * sn, t);
-            } else {
-                top[i] = bottom[i];
+/* Clips the line (x0, y0)-(x1, y1) to the picture; false: none of it is on it. */
+static bool clip_line(float *x0, float *y0, float *x1, float *y1) {
+    float t0 = 0, t1 = 1;
+    const float dx = *x1 - *x0, dy = *y1 - *y0;
+    const float p[4] = {-dx, dx, -dy, dy}, q[4] = {*x0, FX_W - 1 - *x0, *y0, FX_H - 1 - *y0};
+    for (int i = 0; i < 4; i++) {
+        if (p[i] == 0) {
+            if (q[i] < 0) {
+                return false;
             }
-            bottom[i] = board_swirl(ox + x * c + y * sn, oy + y * c - x * sn, t);
+        } else {
+            const float r = q[i] / p[i];
+            if (p[i] < 0) {
+                t0 = r > t0 ? r : t0;
+            } else {
+                t1 = r < t1 ? r : t1;
+            }
         }
-        for (int r = 0; r < BOARD_CELL; r++) {
-            const int y = band * BOARD_CELL + r;
-            if (y >= FX_H) {
+    }
+    if (t0 > t1) {
+        return false;
+    }
+    *x1 = *x0 + dx * t1;
+    *y1 = *y0 + dy * t1;
+    *x0 += dx * t0;
+    *y0 += dy * t0;
+    return true;
+}
+
+/* A point `p` (from the camera, in the world's directions) on the picture;
+ * false if it is behind the camera. */
+static bool board_project(const float *p, float *x, float *y, float *depth) {
+    const float z = dot3(p, cam.f);
+    if (z < 1) {
+        return false;
+    }
+    *x = FX_W * 0.5f + cam.focal * dot3(p, cam.r) / z;
+    *y = FX_H * 0.5f - cam.focal * dot3(p, cam.u) / z;
+    *depth = z;
+    return true;
+}
+
+/* The stars: flying past from far behind the board toward the front
+ * (along -y), in a box round the camera that it never leaves, so they turn
+ * with the camera but don't come nearer as it moves. Each from its number
+ * and how far it has flown, so none are kept. A streak behind each, longer
+ * the faster, into hyperspace flat out; nearer is brighter. Only on space. */
+static void board_stars(uint8_t *fb) {
+    const float trail = 1 + board_speed * 2.2f, span = 2 * BOARD_SPACE;
+    for (int i = 0; i < BOARD_STARS; i++) {
+        const uint32_t h = hash(i, 7919), h2 = hash(i, 104729);
+        float x = (int32_t)(h & 0xffff) / 32768.0f - 1, z = (int32_t)(h >> 16) / 32768.0f - 1;
+        const float r2 = x * x + z * z;
+        if (r2 < BOARD_TUNNEL * BOARD_TUNNEL) {
+            if (r2 < 1e-6f) {
+                continue;
+            }
+            const float out = BOARD_TUNNEL / sqrtf(r2);
+            x *= out;
+            z *= out;
+        }
+        float y = (h2 & 0xffff) * (span / 65536) - board_flown;
+        y -= floorf(y / span) * span; /* 0..span */
+        float head[3] = {x * BOARD_SPACE, y - BOARD_SPACE, z * BOARD_SPACE};
+        float tail[3] = {head[0], head[1] + trail, head[2]};
+        /* an end of it behind the camera, or so near it would streak right across: cut short */
+        const float near = 60, hz = dot3(head, cam.f), tz = dot3(tail, cam.f);
+        if (hz < near && tz < near) {
+            continue;
+        }
+        if (hz < near || tz < near) {
+            float *const behind = hz < near ? head : tail;
+            const float *const front = hz < near ? tail : head;
+            const float k = (dot3(front, cam.f) - near) / fabsf(hz - tz);
+            for (int c = 0; c < 3; c++) {
+                behind[c] = front[c] + (behind[c] - front[c]) * k;
+            }
+        }
+        float x0, y0, x1, y1, d0, d1;
+        board_project(head, &x0, &y0, &d0);
+        board_project(tail, &x1, &y1, &d1);
+        if (!clip_line(&x0, &y0, &x1, &y1)) {
+            continue;
+        }
+        /* nearer, brighter: the nearest few white; and some stars brighter than others */
+        const int tone = clamp_int(BOARD_STAR_N - 1 - (int)(d0 * (3.2f / BOARD_SPACE)) + (int)(h2 >> 30) / 3, 1,
+                                   BOARD_STAR_N - 1);
+        int ax = (int)x0, ay = (int)y0;
+        const int bx = (int)x1, by = (int)y1;
+        const int dx = bx > ax ? bx - ax : ax - bx, sx = ax < bx ? 1 : -1;
+        const int dy = by > ay ? ay - by : by - ay, sy = ay < by ? 1 : -1;
+        /* the tail a tone dimmer once it is long */
+        const int dim_from = (dx > -dy ? dx : -dy) / 2;
+        for (int err = dx + dy, n = 0;; n++) {
+            const int at = ay * FX_W + ax;
+            if (fb[at] == SHOW_BG && !canvas[at]) {
+                fb[at] = (uint8_t)(SHOW_BG + (n > dim_from && n > 2 && tone > 1 ? tone - 1 : tone));
+            }
+            if (ax == bx && ay == by) {
                 break;
             }
-            /* in 16ths of the swirl's 256ths, so the steps across a cell don't round away */
-            for (int i = 0; i < COLS; i++) {
-                const int v = top[i] * 16 + (bottom[i] - top[i]) * 16 * r / BOARD_CELL;
-                here[i] = v < 8 * 16 ? 8 * 16 : v; /* room for the steps between rounding down */
+            const int e2 = 2 * err;
+            if (e2 >= dy) {
+                err += dy;
+                ax += sx;
             }
-            /* the dither, with the first tone's colour added in */
-            const uint8_t *b = bayer + (y & 3) * 4;
-            const int d0 = (b[0] * 16 + (SHOW_BG << 8)) * 16, d1 = (b[1] * 16 + (SHOW_BG << 8)) * 16;
-            const int d2 = (b[2] * 16 + (SHOW_BG << 8)) * 16, d3 = (b[3] * 16 + (SHOW_BG << 8)) * 16;
-            uint8_t *row = fb + y * FX_W;
-            uint32_t *const words = (uint32_t *)row;
-            const uint32_t *const id_words = (const uint32_t *)(canvas + y * FX_W);
-            /* cell by cell, its step across worked out once */
-            enum { WORDS = BOARD_CELL / 4 }; /* a cell's words */
-            for (int g = 0, i = 0, dv = 0, v = 0; g < FX_W / 4; g++, v += 4 * dv) {
-                if (g % WORDS == 0) {
-                    dv = (here[i + 1] - here[i]) / BOARD_CELL;
-                    v = here[i++];
+            if (e2 <= dx) {
+                err += dx;
+                ay += sy;
+            }
+        }
+    }
+}
+
+/* The backdrop where no solid is (drawn after them): space, four pixels to
+ * a word, the pixels just outside a solid's edge half way to ink; then the
+ * stars. */
+static void board_floor(uint8_t *fb) {
+    const uint32_t space = SHOW_BG * 0x01010101u;
+    for (int y = 0; y < FX_H; y++) {
+        uint8_t *const row = fb + y * FX_W;
+        uint32_t *const words = (uint32_t *)row;
+        const uint32_t *const id_words = (const uint32_t *)(canvas + y * FX_W);
+        for (int g = 0; g < FX_W / 4; g++) {
+            const uint32_t id = id_words[g];
+            if (!id) {
+                words[g] = space;
+                continue;
+            }
+            if (!HAS_ZERO_BYTE(id & 0x7f7f7f7fu)) {
+                continue; /* all four under solids */
+            }
+            for (int k = 0; k < 4; k++) {
+                const uint8_t one = (uint8_t)(id >> (k * 8));
+                if (!one) {
+                    row[g * 4 + k] = SHOW_BG;
+                } else if (one == FX_FRINGE) {
+                    row[g * 4 + k] = SHOW_BG + BOARD_FRINGE;
+                    canvas[y * FX_W + g * 4 + k] = 0;
                 }
-                const uint32_t id = id_words[g];
-                if (!HAS_ZERO_BYTE(id & 0x7f7f7f7fu)) {
-                    continue; /* all four under solids */
+            }
+        }
+    }
+    board_stars(fb);
+}
+
+/* A small random number generator of its own, so a strike's shape is the
+ * same each frame it is drawn. -1..1 */
+static float strike_rndf(uint32_t *s) {
+    *s ^= *s << 13;
+    *s ^= *s >> 17;
+    *s ^= *s << 5;
+    return (int32_t)(*s & 0xffff) / 32768.0f - 1;
+}
+
+/* A jagged bolt from (x0, y0) to (x1, y1): its glow round a white core. */
+static void board_bolt(uint8_t *fb, float x0, float y0, float x1, float y1, uint32_t *s, int forks) {
+    enum { N = 16 };
+    /* static, as the display thread's stack is small: the bolt's, and its forks' */
+    static float paths[2][2][N + 1];
+    float *const px = paths[forks == 0][0], *const py = paths[forks == 0][1];
+    px[0] = x0;
+    py[0] = y0;
+    px[N] = x1;
+    py[N] = y1;
+    const float len = sqrtf((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0));
+    if (len < 1) {
+        return;
+    }
+    const float nx = -(y1 - y0) / len, ny = (x1 - x0) / len;
+    for (int step = N / 2, k = 0; step >= 1; step /= 2, k++) {
+        for (int i = step; i < N; i += 2 * step) {
+            const float off = strike_rndf(s) * len * 0.3f / (1 << k);
+            px[i] = (px[i - step] + px[i + step]) / 2 + nx * off;
+            py[i] = (py[i - step] + py[i + step]) / 2 + ny * off;
+        }
+    }
+    for (int pass = 0; pass < 2; pass++) {
+        for (int i = 0; i < N; i++) {
+            float ax = px[i], ay = py[i], bx = px[i + 1], by = py[i + 1];
+            if (!clip_line(&ax, &ay, &bx, &by)) {
+                continue;
+            }
+            if (pass == 0) {
+                for (int d = -1; d <= 1; d += 2) {
+                    line(fb, (int)ax + d, (int)ay, (int)bx + d, (int)by, BOARD_BOLT + 1);
+                    line(fb, (int)ax, (int)ay + d, (int)bx, (int)by + d, BOARD_BOLT + 1);
                 }
-                const uint32_t w = (uint32_t)((v + d0) >> 12) | (uint32_t)((v + dv + d1) >> 12) << 8 |
-                                   (uint32_t)((v + 2 * dv + d2) >> 12) << 16 |
-                                   (uint32_t)((v + 3 * dv + d3) >> 12) << 24;
-                if (!id) {
-                    words[g] = w;
-                } else {
-                    for (int k = 0; k < 4; k++) {
-                        const uint8_t one = (uint8_t)(id >> (k * 8));
-                        if (!one) {
-                            row[g * 4 + k] = (uint8_t)(w >> (k * 8));
-                        } else if (one == FX_FRINGE) {
-                            /* the backdrop just outside a solid's edge: half way to ink */
-                            row[g * 4 + k] = (uint8_t)((w >> (k * 8)) + BOARD_FRINGE);
-                            canvas[y * FX_W + g * 4 + k] = 0;
-                        }
+            } else {
+                line(fb, (int)ax, (int)ay, (int)bx, (int)by, BOARD_BOLT);
+            }
+        }
+    }
+    /* a fork or two off the way down, shorter and heading off to one side */
+    for (int f = 0; f < forks; f++) {
+        const int at = 3 + (int)((strike_rndf(s) + 1) * 4.5f);
+        const float side = strike_rndf(s) < 0 ? -1 : 1, reach = len * (0.18f + 0.1f * strike_rndf(s));
+        const float ex = px[at] + ((x1 - x0) / len * 0.6f + nx * side) * reach;
+        const float ey = py[at] + ((y1 - y0) / len * 0.6f + ny * side) * reach;
+        board_bolt(fb, px[at], py[at], ex, ey, s, 0);
+    }
+}
+
+/* Each strike: lightning down onto its key from high above it, flickering
+ * and striking again a little differently twice, the picture flashing a
+ * tone up as it first hits; and bits of keycap flying off it, spinning,
+ * falling and left behind as the board flies on. In 3D, so they stay on
+ * the key as the camera moves. */
+static void board_strike_draw(uint8_t *fb) {
+    const uint8_t *const lighter = OWN(board_own)->lighter;
+    for (int n = 0; n < 2; n++) {
+        const float t = board_strikes[n].t;
+        if (t > BOARD_BITS_LIFE) {
+            continue;
+        }
+        float key[3];
+        board_key_at(board_strikes[n].key, key);
+        for (int c = 0; c < 3; c++) {
+            key[c] -= cam.pos[c];
+        }
+        /* the bits */
+        for (int j = 0; j < BOARD_BITS; j++) {
+            uint32_t s = board_strikes[n].seed + (uint32_t)j * 2654435761u;
+            s = s ? s : 1;
+            const float vx = strike_rndf(&s) * 3.5f, vy = strike_rndf(&s) * 3.5f, vz = 3 + 2 * (strike_rndf(&s) + 1);
+            const float at[3] = {key[0] + vx * t, key[1] + vy * t - 0.004f * board_speed * t * t,
+                                 key[2] + vz * t - 0.13f * t * t};
+            float x, y, depth;
+            if (!board_project(at, &x, &y, &depth)) {
+                continue;
+            }
+            const int size = clamp_int((int)(cam.focal * (5 + (j & 3)) / depth), 2, 6);
+            const bool spark = j % 4 == 0;
+            if (spark && t > 12) {
+                continue;
+            }
+            /* turning over: a different tone of the cap each few frames */
+            const uint8_t c = spark ? BOARD_BOLT : (uint8_t)(SHOW_MAT + MAT_CAP * SHOW_BANDS + 1 + ((j + (int)(t / 3)) % 4));
+            const int x0 = (int)x - size / 2, y0 = (int)y - size / 2;
+            for (int py = y0 - 1; py <= y0 + size; py++) {
+                for (int px = x0 - 1; px <= x0 + size; px++) {
+                    const bool rim = py < y0 || py == y0 + size || px < x0 || px == x0 + size;
+                    if (!rim) {
+                        plot(fb, px, py, c);
+                    } else if (size > 1 && !spark) {
+                        plot(fb, px, py, BOARD_INK);
                     }
                 }
             }
+        }
+        /* the bolt, on for a moment, off, and again */
+        const int flick = t < 2.5f ? 0 : t < 4 ? -1 : t < 6 ? 1 : t < 7.5f ? -1 : t < BOARD_STRIKE ? 2 : -1;
+        if (flick < 0) {
+            continue;
+        }
+        if (t < 1) {
+            for (int i = 0; i < PIXELS; i++) {
+                fb[i] = lighter[fb[i]];
+            }
+        }
+        uint32_t s = board_strikes[n].seed ^ 0x9e3779b9u;
+        float sky[3] = {key[0] + strike_rndf(&s) * 120, key[1] + strike_rndf(&s) * 120, key[2] + 700};
+        float kx, ky, kd, sx, sy, sd;
+        if (!board_project(key, &kx, &ky, &kd)) {
+            continue;
+        }
+        if (!board_project(sky, &sx, &sy, &sd) || sy > ky - 20 || sd < 60) {
+            /* the sky above it behind the camera, or below: from the top of the picture */
+            sx = kx + strike_rndf(&s) * 25;
+            sy = -4;
+        }
+        s += (uint32_t)flick * 0x6d2b79f5u;
+        s = s ? s : 1;
+        board_bolt(fb, sx, sy, kx, ky, &s, 3);
+        /* where it hits, a burst of sparks */
+        for (int r = 0; flick == 0 && r < 7; r++) {
+            const float a = r * (TWO_PI / 7) + strike_rndf(&s) * 0.4f, l = 6 + 5 * (strike_rndf(&s) + 1);
+            line(fb, (int)kx, (int)ky, (int)(kx + cosf(a) * l), (int)(ky + sinf(a) * l * 0.7f), r & 1 ? BOARD_BOLT + 1 : BOARD_BOLT);
         }
     }
 }
@@ -5377,7 +5582,7 @@ static void board_lighter(void) {
     for (int c = 0; c < 256; c++) {
         const int bg = c >= SHOW_SHADOWED ? c - SHOW_SHADOWED : c - SHOW_BG;
         const bool up = c >= SHOW_MAT && c < SHOW_INK ? c - SHOW_MAT - board_mat_of[c] * SHOW_BANDS < BAND_GLINT
-                                                       : c < SHOW_MAT && bg >= 0 && bg < BOARD_SWIRL_N - 1;
+                                                       : c < SHOW_MAT && bg >= 0 && bg < BOARD_STAR_N - 1;
         lighter[c] = (uint8_t)(up ? c + 1 : c);
     }
 }
@@ -5616,6 +5821,19 @@ static void board_frame(uint8_t *fb, const struct fx_input *in) {
     }
     board_shot -= in->step;
 
+    /* each shortcut strikes its key with lightning */
+    if (in->combo_mods) {
+        const int n = board_strikes[0].t < board_strikes[1].t;
+        board_strikes[n].t = 0;
+        board_strikes[n].key = in->n_keys ? in->keys[in->n_keys - 1] : board_aim;
+        board_strikes[n].seed = rnd() | 1;
+    }
+    /* how fast through space: cruising, warp as the typing speeds up, more as it powers up */
+    const float warp = board_power >= 0 && board_power < BOARD_POWER ? BOARD_SURGE
+                                                                       : BOARD_CRUISE + (BOARD_WARP - BOARD_CRUISE) * board_pace * board_pace;
+    board_speed += (warp - board_speed) * clampf(0.12f * in->step, 0, 1);
+    board_flown += board_speed * in->step;
+
     /* the camera: drifting in its shot, or easing back to the whole board */
     const float s = in->step;
     if (board_quiet > BOARD_CALM) {
@@ -5657,8 +5875,6 @@ static void board_frame(uint8_t *fb, const struct fx_input *in) {
     stage("SCR");
 
     memset(canvas, 0, PIXELS);
-    board_time += in->step * (1 / 30.0f);
-    board_turn_step();
     show_hot = false;
     show_id = 0;
     show_fringe_y0 = FX_H;
@@ -5671,9 +5887,8 @@ static void board_frame(uint8_t *fb, const struct fx_input *in) {
     show_half(fb, in, cam.pos[0] > 0 ? 1 : -1);
     show_half(fb, in, cam.pos[0] > 0 ? -1 : 1);
     show_fringing = false;
-    /* then the backdrop where no solid is, and the shadows on it (only where no solid is either) */
+    /* then space where no solid is, and the stars */
     board_floor(fb);
-    show_desk_shadows(fb);
     stage("FLR");
 
     board_edges_draw(fb);
@@ -5692,6 +5907,10 @@ static void board_frame(uint8_t *fb, const struct fx_input *in) {
         board_power_draw(fb, cx, cy, board_power);
         board_power += s;
         stage("PWR");
+    }
+    board_strike_draw(fb);
+    for (int n = 0; n < 2; n++) {
+        board_strikes[n].t += s;
     }
     if (board_shown > 0) {
         board_label_draw(fb);

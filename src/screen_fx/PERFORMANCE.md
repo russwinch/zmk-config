@@ -205,7 +205,7 @@ ink: three steps instead of two, so the steps lead in.
   face's top and bottom points. The mark is the canvas's top bit
   (`FX_FRINGE`: Board has at most ~55 solids); a solid drawn over it later
   takes it away with its own number. `board_floor` draws marked backdrop
-  in the swirl's tone half way to ink (`BOARD_FRINGE`, palette entries
+  in the backdrop's tone half way to ink (`BOARD_FRINGE`, palette entries
   Board never used), `board_edges_draw` a marked solid's pixel two or one
   tones nearer the ink (`board_fringe_of`) unless it is an edge or crease
   itself (the marks are taken off a row ahead, so the ids compare as
@@ -461,9 +461,11 @@ Speed, wide shot (drawing-bound; aim for DRAW ~33 ms):
    (see Didn't help: the spare memory). What is left is each face's
    set-up and each row's spans (`show_span`'s rounding, the crossings'
    insertion sort); profile the wide shot by lines before trying.
-3. **FLR (8-9 at 454, about 1.3 less after 508)**: the swirl is now per
-   pixel (~12 cycles); the desk shadows are ~1.6 ms in the emulator.
-   Anything cheaper changes the look, so ask first.
+3. **FLR (8-9 at 454, about 1.3 less after 508)**: up to build 541 the
+   swirl (~12 cycles a pixel) and the desk shadows (~1.6 ms). Since, space
+   is a flat fill a word at a time and ~420 stars (two hashes and a
+   projection each, then a short line), with no desk shadows: should be
+   well under; measure it next round.
 4. **EDG (4 wide, 6-14 close)**: a wider fast path (groups inside one solid
    in two tones go per pixel now), and the streaks a word at a time.
 
