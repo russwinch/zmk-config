@@ -216,8 +216,10 @@ config DONGLE_SCREEN_FX_FRAME_RATE
       (Board), each stage's ms; then a frame's sending (which runs while
       the next frame is drawn): all of it, the CPU's part and the wait on
       SPI. Each is averaged over a second and changes once a second. Top
-      left: the RAM never used (fixed when built), LVGL's memory in use,
-      and each of the dongle's threads' stack at its deepest yet, percent.
+      left: the build, the RAM never used (fixed when built), LVGL's
+      memory in use; under it each of the dongle's threads' stack at its
+      deepest yet, percent: D drawing, S sending, W the wire, R the
+      readings, M and T the dongle's supply and temperature.
       For seeing what the hardware can do.
 
 config DONGLE_SCREEN_FX_WPM_REFERENCE
