@@ -42,6 +42,25 @@
 #include "fx.h"
 #include "status_overlay.h"
 
+/* FX_PREVIEW_444 in the environment: each pixel as a 12-bit panel (RGB444)
+ * would show it, rounded from the RGB565 the screens give */
+static void put_rgb(uint8_t *out, uint16_t c) {
+    static int q = -1;
+    if (q < 0) {
+        q = getenv("FX_PREVIEW_444") != NULL;
+    }
+    if (q) {
+        const int r = ((c >> 11) * 15 + 15) / 31, g = (((c >> 5) & 0x3f) * 15 + 31) / 63, b = ((c & 0x1f) * 15 + 15) / 31;
+        out[0] = (uint8_t)(r * 17);
+        out[1] = (uint8_t)(g * 17);
+        out[2] = (uint8_t)(b * 17);
+    } else {
+        out[0] = (c >> 8) & 0xf8;
+        out[1] = (c >> 3) & 0xfc;
+        out[2] = (c << 3) & 0xf8;
+    }
+}
+
 /* The boards FX_PREVIEW_BOARD picks, as their dongles' overlays and
  * src/dongle_screen_fx.c's encoder_keys have them. */
 #define RC(row, col) ((row) << 8 | (col))
@@ -122,9 +141,7 @@ static void saver_frame(int fx, float energy, int key_every, int f, int kind, fl
     for (int y = 0; y < FX_H && !saver_unseen; y++) {
         fx_transition_row(&tr, y, row);
         for (int x = 0; x < FX_W * 2; x++) {
-            out[x * 3] = (row[x / 2] >> 8) & 0xf8;
-            out[x * 3 + 1] = (row[x / 2] >> 3) & 0xfc;
-            out[x * 3 + 2] = (row[x / 2] << 3) & 0xf8;
+            put_rgb(&out[x * 3], row[x / 2]);
         }
         fwrite(out, 1, sizeof(out), stdout);
         fwrite(out, 1, sizeof(out), stdout);
@@ -440,9 +457,7 @@ int main(int argc, char **argv) {
             }
             for (int x = 0; x < FX_W * 2; x++) {
                 uint16_t c = (uint16_t)(row[x] >> 8 | row[x] << 8);
-                out[x * 3] = (c >> 8) & 0xf8;
-                out[x * 3 + 1] = (c >> 3) & 0xfc;
-                out[x * 3 + 2] = (c << 3) & 0xf8;
+                put_rgb(&out[x * 3], c);
             }
             fwrite(out, 1, sizeof(out), stdout);
         }

@@ -420,6 +420,12 @@ Speed, close-ups (about even between drawing and sending):
    ceiling of ~36 fps instead of ~27. It means writing RAMWR ourselves and
    using a 12-bit palette. Render the themes at 4 bits a channel first:
    dark ones may band.
+   - Rendered (`FX_PREVIEW_444=1 tools/fx_preview.py --stills` or
+     `--themes`): Showroom's dark vignette breaks into rings with a green
+     tinge and its white keys turn pink; Board's backdrop shifts tone (Nord
+     goes grey, light themes lilac). Not without a 12-bit palette designed
+     for it (dithering between its levels), and it only pays where sending
+     is slower than drawing.
 7. **Fewer windows**: done with 5: bands one under the other with the
    same columns share one CASET/RASET/RAMWR (a whole frame, one).
 
