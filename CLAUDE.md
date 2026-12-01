@@ -253,7 +253,7 @@ user's own computer: a cloud session can't see USB drives.
   (where it stands, how to measure, what helped, what didn't, what's next).
   Read it before optimising, and update it after each round.
 - RAM: a dongle has a few hundred bytes to a few KB to spare (the
-  Waterfowl least, 2 KB at build 525: its encoders and scrolling take
+  Waterfowl least, ~2.9 KB at build 534: its encoders and scrolling take
   ~5 KB). Check `_end` in
   the release's `.elf`s (RAM ends at 0x20040000) after adding anything
   static. The C heap is a fixed 4 KB (`config/prospector_adapter.conf`), so
