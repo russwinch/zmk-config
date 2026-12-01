@@ -252,8 +252,9 @@ async SPI.
     in the scene, `DGL` the dongle, `CAS` the cases, `SHD` the key shadows,
     `KEY` the keys and knobs, `FLR` the backdrop and desk shadows, `EDG` the
     outlines, glow and streaks, `PWR` the power-up (only while it plays).
-  - `SEND CPU SPI`: sending the last frame in all, its CPU part, and its
-    wait on SPI.
+  - `SEND CPU SPI`: sending the last frame in all, the sending thread's
+    CPU part (all but waiting for the wire), and the wire busy (after 515:
+    the two overlap, so SEND is about the longer of them).
   - The user films the screen. Read the numbers from the video.
 - **`tools/fx_m4.py`**: the real M4 code in an emulator, counting cycles.
   `--compare <ref>` runs older code first, and `--profile lines` shows where
@@ -297,8 +298,10 @@ async SPI.
   the release's `dongle-elf.tar.gz` (RAM ends at 0x20040000). Per-animation
   state goes in `fx_own` (`OWN_FITS`). The C heap is a fixed 4 KB, so
   running out fails the link.
-- Stack: 6.5 KB on the display thread, 1 KB on the sending thread. Board's
-  deepest calls take ~2.3 KB, and the sending chain ~660 B plus a 104 B FPU
+- Stack: 6 KB on the display thread, 1 KB on the sending thread, 1 KB on
+  the wire's (after 515; the dongle's two readings threads went from 1.5 to
+  1 KB for it). Board's deepest calls take ~2.3 KB, and the sending chain
+  (when it went through Zephyr's display driver) ~660 B plus a 104 B FPU
   frame. `-O2` inlines more, so recheck after big changes.
 - One animation at a time, in memory borrowed from an LVGL draw buffer. A
   transition's other picture is the last frame.
@@ -408,19 +411,17 @@ Speed, wide shot (drawing-bound; aim for DRAW ~33 ms):
 
 Speed, close-ups (about even between drawing and sending):
 
-5. **Double a band while the last is on the wire**. Two half-height band
-   buffers, one doubled while the other goes by DMA. This removes WAIT
-   (0-5 ms), for ~21 to ~23 fps.
-   - With a second write-only thread (~0.6 KB of stack, too much for the
-     Waterfowl), or with async SPI (`CONFIG_SPI_ASYNC`, DC set by hand,
-     CASET/RASET/RAMWR through `mipi_dbi_command_write`), which bypasses
-     Zephyr's display driver.
+5. **Double a band while the last is on the wire**: done after 515, to
+   measure on the dongle. The bands go straight to the panel's MIPI DBI
+   bus from a wire thread, in the two halves of `band` (4 frame rows
+   each), so the sending thread doubles one while the other is on the
+   wire; expected ~21 to ~23 fps close up, and transitions smoother.
 6. **12-bit colour** (RGB444, COLMOD 0x03): a quarter less on the wire, a
    ceiling of ~36 fps instead of ~27. It means writing RAMWR ourselves and
    using a 12-bit palette. Render the themes at 4 bits a channel first:
    dark ones may band.
-7. **Fewer windows**: one CASET/RASET/RAMWR per changed rectangle, not per
-   band (~2-3 ms a frame). Small.
+7. **Fewer windows**: done with 5: bands one under the other with the
+   same columns share one CASET/RASET/RAMWR (a whole frame, one).
 
 Steadiness (ask the user what they still see before starting):
 

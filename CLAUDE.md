@@ -148,7 +148,9 @@ user's own computer: a cloud session can't see USB drives.
   unplugging, times the voltage now, and the charging estimate adds `CONFIG_HALF_CHARGE_MA`
   over `CONFIG_HALF_BATTERY_MAH` (per keyboard `.conf`) to the last level
   before plugging in.
-- `src/dongle_screen_fx.c` parks LVGL and writes frames straight to the panel;
+- `src/dongle_screen_fx.c` parks LVGL and writes frames straight to the panel
+  (through its MIPI DBI bus, not `display_write`: a wire thread sends one half
+  of the band buffer while the sending thread doubles the other);
   the animations' memory is one of LVGL's draw buffers, so only one animation
   runs at a time and a transition's other picture is the last frame. A whole
   frame takes about 35 ms over SPI at 32 MHz (`config/prospector_adapter.overlay`;

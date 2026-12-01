@@ -63,6 +63,7 @@
 #include <zephyr/sys/mem_stats.h>
 #include <zephyr/drivers/adc.h>
 #include <zephyr/drivers/display.h>
+#include <zephyr/drivers/mipi_dbi.h>
 #include <zephyr/drivers/sensor.h>
 #include <zephyr/dt-bindings/adc/nrf-saadc-v2.h> /* NRF_SAADC_VDD */
 #include <zephyr/sys/atomic.h>
@@ -615,7 +616,7 @@ static bool read_temp(int8_t *celsius, uint8_t *err) {
  * the readings are wanted.
  */
 #define DONGLE_READINGS_EVERY_MS 5000
-#define DONGLE_READINGS_STACK 1536
+#define DONGLE_READINGS_STACK 1024 /* an ADC or temperature read: 1.5 KB gave the panel's wire thread its stack */
 #define DONGLE_READ_STUCK_MS 2000 /* a read not back after this shows TO */
 
 enum { DONGLE_MV, DONGLE_TEMP, DONGLE_READINGS };
@@ -890,27 +891,130 @@ static void read_debug(void) {
 #endif
 }
 
-/* The time spent waiting on the panel's SPI in the last frame's sending,
- * microseconds (DONGLE_SCREEN_FX_FRAME_RATE): the rest is the CPU's. */
 #if IS_ENABLED(CONFIG_DONGLE_SCREEN_FX_FRAME_RATE)
-static uint32_t spi_us;
-
 static uint32_t clock_us(void) { return k_cyc_to_us_floor32(k_cycle_get_32()); }
 #endif
 
-/* Send a band to the panel. */
-static void panel_write(int x, int y, const struct display_buffer_descriptor *desc) {
+/*
+ * The panel's link. The bands go to the ST7789 straight through its MIPI
+ * DBI bus, not display_write: from a thread of their own (the wire), so
+ * that one band is on the wire while the sending thread doubles the next
+ * into the other half of `band`, and a frame's sending takes the longer of
+ * the two, not both. Bands one under the other with the same columns go in
+ * one window (one CASET/RASET/RAMWR), the panel carrying on down it.
+ * Nothing else writes to the panel meanwhile: LVGL is parked, and waits
+ * for wait_sent like everything else.
+ */
+#define PANEL_NODE DT_CHOSEN(zephyr_display)
+BUILD_ASSERT(DT_NODE_HAS_COMPAT(PANEL_NODE, sitronix_st7789v), "the panel's link is written for the ST7789V");
+#define PANEL_CASET 0x2a
+#define PANEL_RASET 0x2b
+#define PANEL_RAMWR 0x2c
+#define WIRE_STACK 1024
+#define PART_ROWS (BAND_ROWS / 2) /* frame rows in each half of `band` */
+#define PART_PIXELS (BAND_PIXELS / 2)
+
+static const struct device *const panel_bus = DEVICE_DT_GET(DT_PARENT(PANEL_NODE));
+static const struct mipi_dbi_config panel_bus_config = MIPI_DBI_CONFIG_DT(
+    PANEL_NODE,
+    SPI_OP_MODE_MASTER | (DT_STRING_UPPER_TOKEN(PANEL_NODE, mipi_mode) == MIPI_DBI_MODE_SPI_4WIRE ? SPI_WORD_SET(8)
+                                                                                                 : SPI_WORD_SET(9)),
+    0);
+
+struct wire_job {
+    const uint16_t *pixels;
+    uint16_t x, y, width, height; /* panel pixels */
+    bool window;                  /* a new one, from here down */
+};
+
+K_MSGQ_DEFINE(wire_jobs, sizeof(struct wire_job), 2, 4);
+/* the halves of `band` free to fill, taken in turn */
+static K_SEM_DEFINE(wire_free, 2, 2);
+static K_THREAD_STACK_DEFINE(wire_stack, WIRE_STACK);
+static struct k_thread wire_thread;
+static int wire_next;                   /* the half to fill next */
+static int16_t wire_x = -1, wire_w, wire_y; /* the window open, and where the panel is down it */
+#if IS_ENABLED(CONFIG_DONGLE_SCREEN_FX_FRAME_RATE)
+/* this frame's sending, microseconds: the wire busy, the sending thread
+ * waiting for a half of `band` */
+static uint32_t spi_us, stall_us;
+#endif
+
+static int panel_command(uint8_t command, uint16_t from, uint16_t to) {
+    const uint16_t range[2] = {sys_cpu_to_be16(from), sys_cpu_to_be16(to)};
+    return mipi_dbi_command_write(panel_bus, &panel_bus_config, command, (const uint8_t *)range, sizeof(range));
+}
+
+static void wire_loop(void *a, void *b, void *c) {
+    for (;;) {
+        struct wire_job job;
+        k_msgq_get(&wire_jobs, &job, K_FOREVER);
+#if IS_ENABLED(CONFIG_DONGLE_SCREEN_FX_FRAME_RATE)
+        const uint32_t from = clock_us();
+#endif
+        if (job.window) {
+            const uint16_t x = job.x + DT_PROP_OR(PANEL_NODE, x_offset, 0), y = job.y + DT_PROP_OR(PANEL_NODE, y_offset, 0);
+            panel_command(PANEL_CASET, x, x + job.width - 1);
+            panel_command(PANEL_RASET, y, DT_PROP_OR(PANEL_NODE, y_offset, 0) + PANEL_H - 1);
+            mipi_dbi_command_write(panel_bus, &panel_bus_config, PANEL_RAMWR, NULL, 0);
+        }
+        struct display_buffer_descriptor desc = {
+            .buf_size = job.width * job.height * sizeof(*band),
+            .width = job.width,
+            .height = job.height,
+            .pitch = job.width,
+        };
+        mipi_dbi_write_display(panel_bus, &panel_bus_config, (const uint8_t *)job.pixels, &desc,
+                               PIXEL_FORMAT_RGB_565);
+#if IS_ENABLED(CONFIG_DONGLE_SCREEN_FX_FRAME_RATE)
+        spi_us += clock_us() - from;
+#endif
+        k_sem_give(&wire_free);
+    }
+}
+
+/* A half of `band` to fill with the next pixels, once the wire is done with it. */
+static uint16_t *wire_take(void) {
 #if IS_ENABLED(CONFIG_DONGLE_SCREEN_FX_FRAME_RATE)
     const uint32_t from = clock_us();
-    display_write(panel, x, y, desc, band);
-    spi_us += clock_us() - from;
+    k_sem_take(&wire_free, K_FOREVER);
+    stall_us += clock_us() - from;
 #else
-    display_write(panel, x, y, desc, band);
+    k_sem_take(&wire_free, K_FOREVER);
 #endif
+    uint16_t *half = band + wire_next * PART_PIXELS;
+    wire_next ^= 1;
+    return half;
+}
+
+/* Onto the wire with it: width x height panel pixels at (x, y). */
+static void wire_put(const uint16_t *pixels, int x, int y, int width, int height) {
+    const struct wire_job job = {
+        .pixels = pixels,
+        .x = x,
+        .y = y,
+        .width = width,
+        .height = height,
+        .window = x != wire_x || width != wire_w || y != wire_y,
+    };
+    wire_x = x;
+    wire_w = width;
+    wire_y = y + height;
+    k_msgq_put(&wire_jobs, &job, K_FOREVER);
+}
+
+/* Until all of it is out; the next goes in a window of its own (something
+ * else may talk to the panel in between). */
+static void wire_wait(void) {
+    k_sem_take(&wire_free, K_FOREVER);
+    k_sem_take(&wire_free, K_FOREVER);
+    k_sem_give(&wire_free);
+    k_sem_give(&wire_free);
+    wire_x = -1;
 }
 
 /*
- * Sending a frame. The SPI link takes ~37 ms a frame, most of it waiting on
+ * Sending a frame. The SPI link takes ~34 ms a frame, most of it waiting on
  * the panel, so the frame is sent from a thread of its own while the
  * display queue draws the next one. What it sends is `shown` (copied from
  * the frame first), so the next frame can be drawn into `frame`
@@ -932,8 +1036,9 @@ static K_SEM_DEFINE(send_idle, 1, 1);
 static K_THREAD_STACK_DEFINE(send_stack, SEND_STACK);
 static struct k_thread send_thread;
 #if IS_ENABLED(CONFIG_DONGLE_SCREEN_FX_FRAME_RATE)
-/* the last frame's sending, microseconds: all of it, and the part on SPI */
-static uint32_t sent_us, sent_spi_us;
+/* the last frame's sending, microseconds: all of it, the wire busy, and
+ * the sending thread waiting on the wire */
+static uint32_t sent_us, sent_spi_us, sent_stall_us;
 #endif
 
 /* Until the frame being sent is out. */
@@ -944,41 +1049,38 @@ static void wait_sent(void) {
 
 static void send_bands(void) {
     for (int b = 0; b < BANDS; b++) {
-        const int x0 = send_band[b].x0, x1 = send_band[b].x1, top = b * BAND_ROWS;
+        const int x0 = send_band[b].x0, x1 = send_band[b].x1;
         if (x1 < x0) {
             continue;
         }
         const int width = (x1 - x0 + 1) * 2;
-        uint16_t *out = band;
-        for (int y = top; y < top + BAND_ROWS; y++) {
-            const uint8_t *in = &shown[y * FX_W + x0];
-            /* each pixel twice across and twice down: one 32-bit word (the
-             * same colour twice) into each of the two rows. band is 4-byte
-             * aligned and width is even, so both rows are too */
-            uint32_t *row0 = (uint32_t *)out, *row1 = (uint32_t *)(out + width);
-            if (send_band[b].smooth) {
-                fx_smooth_rows(shown, y, x0, x1, palette, out, out + width);
-            } else {
-                for (int x = 0; x < width / 2; x++) {
-                    const uint32_t c = palette[in[x]];
-                    row0[x] = row1[x] = c | c << 16;
+        for (int top = b * BAND_ROWS; top < (b + 1) * BAND_ROWS; top += PART_ROWS) {
+            uint16_t *const half = wire_take();
+            uint16_t *out = half;
+            for (int y = top; y < top + PART_ROWS; y++) {
+                const uint8_t *in = &shown[y * FX_W + x0];
+                /* each pixel twice across and twice down: one 32-bit word (the
+                 * same colour twice) into each of the two rows. band's halves
+                 * are 4-byte aligned and width is even, so both rows are too */
+                uint32_t *row0 = (uint32_t *)out, *row1 = (uint32_t *)(out + width);
+                if (send_band[b].smooth) {
+                    fx_smooth_rows(shown, y, x0, x1, palette, out, out + width);
+                } else {
+                    for (int x = 0; x < width / 2; x++) {
+                        const uint32_t c = palette[in[x]];
+                        row0[x] = row1[x] = c | c << 16;
+                    }
                 }
+                if (send_band[b].text) {
+                    overlay_blend_row(out, x0 * 2, y * 2, width);
+                    overlay_blend_row(out + width, x0 * 2, y * 2 + 1, width);
+                }
+                out += width * 2;
             }
-            if (send_band[b].text) {
-                overlay_blend_row(out, x0 * 2, y * 2, width);
-                overlay_blend_row(out + width, x0 * 2, y * 2 + 1, width);
-            }
-            out += width * 2;
+            wire_put(half, x0 * 2, top * 2, width, PART_ROWS * 2);
         }
-
-        const struct display_buffer_descriptor desc = {
-            .buf_size = width * BAND_ROWS * 2 * sizeof(*band),
-            .width = width,
-            .height = BAND_ROWS * 2,
-            .pitch = width,
-        };
-        panel_write(x0 * 2, top * 2, &desc);
     }
+    wire_wait();
 }
 
 /* The whole frame as a transition has it: its rows worked out band by band
@@ -986,12 +1088,13 @@ static void send_bands(void) {
 static void transition_bands(const struct fx_transition *tr) {
     static uint16_t line[FX_W];
 
-    for (int top = 0; top < FX_H; top += BAND_ROWS) {
+    for (int top = 0; top < FX_H; top += PART_ROWS) {
         /* the text stays where it is, so not over a picture that is closing */
         const bool text = overlay && !plain && tr->kind != FX_TR_CRT_OFF && top <= overlay_frame_row1() &&
-                          top + BAND_ROWS > overlay_frame_row0();
-        uint16_t *out = band;
-        for (int y = top; y < top + BAND_ROWS; y++) {
+                          top + PART_ROWS > overlay_frame_row0();
+        uint16_t *const half = wire_take();
+        uint16_t *out = half;
+        for (int y = top; y < top + PART_ROWS; y++) {
             fx_transition_row(tr, y, line);
             uint32_t *row0 = (uint32_t *)out, *row1 = (uint32_t *)(out + PANEL_W);
             for (int x = 0; x < FX_W; x++) {
@@ -1004,15 +1107,9 @@ static void transition_bands(const struct fx_transition *tr) {
             }
             out += PANEL_W * 2;
         }
-
-        const struct display_buffer_descriptor desc = {
-            .buf_size = BAND_PIXELS * sizeof(*band),
-            .width = PANEL_W,
-            .height = BAND_ROWS * 2,
-            .pitch = PANEL_W,
-        };
-        panel_write(0, top * 2, &desc);
+        wire_put(half, 0, top * 2, PANEL_W, PART_ROWS * 2);
     }
+    wire_wait();
 }
 
 /* what the sending thread is to send next: send_bands, or this transition */
@@ -1032,10 +1129,11 @@ static void send_loop(void *a, void *b, void *c) {
         k_sem_take(&send_go, K_FOREVER);
 #if IS_ENABLED(CONFIG_DONGLE_SCREEN_FX_FRAME_RATE)
         const uint32_t from = clock_us();
-        spi_us = 0;
+        spi_us = stall_us = 0;
         send_any();
         sent_us = clock_us() - from;
         sent_spi_us = spi_us;
+        sent_stall_us = stall_us;
 #else
         send_any();
 #endif
@@ -1043,8 +1141,10 @@ static void send_loop(void *a, void *b, void *c) {
     }
 }
 
-/* Started once, just above the display queue's priority so that it gets
- * the CPU back as soon as SPI is done with a band. */
+/* Started once: the sending thread just above the display queue's
+ * priority, so that it gets the CPU back as soon as the wire takes a half
+ * of `band`, and the wire above that, to start the next half the moment
+ * the last is out. */
 static void start_sending(void) {
     static bool started;
     if (started) {
@@ -1052,6 +1152,9 @@ static void start_sending(void) {
     }
     started = true;
     const int prio = k_thread_priority_get(&zmk_display_work_q()->thread) - 1;
+    k_thread_create(&wire_thread, wire_stack, K_THREAD_STACK_SIZEOF(wire_stack), wire_loop, NULL, NULL, NULL,
+                    prio - 1, 0, K_NO_WAIT);
+    k_thread_name_set(&wire_thread, "screen_fx_wire");
     k_thread_create(&send_thread, send_stack, K_THREAD_STACK_SIZEOF(send_stack), send_loop, NULL, NULL, NULL,
                     prio, 0, K_NO_WAIT);
     k_thread_name_set(&send_thread, "screen_fx_send");
@@ -1527,9 +1630,10 @@ static void frame_cb(struct k_work *work) {
 #if IS_ENABLED(CONFIG_DONGLE_SCREEN_FX_FRAME_RATE)
     /* frames a second, then each frame's time drawing it and waiting for
      * the one before to be sent, ms; under it, its stages' (Board's), and
-     * the sending's: all of it, the CPU's work, the wait on SPI. Averaged
-     * over a second and changing once a second, so that they can be read. */
-    enum { T_DRAW, T_WAIT, T_SEND, T_SPI, TIMES };
+     * the sending's: all of it, the CPU's work (all but waiting for the
+     * wire), the wire busy. Averaged over a second and changing once a
+     * second, so that they can be read. */
+    enum { T_DRAW, T_WAIT, T_SEND, T_SPI, T_STALL, TIMES };
     static uint32_t fps_from, fps_frames, wait_us, sum_us[TIMES], avg_ms[TIMES];
     static uint8_t fps_shown;
     const uint32_t drawn = k_uptime_get_32();
@@ -1537,6 +1641,7 @@ static void frame_cb(struct k_work *work) {
     sum_us[T_WAIT] += wait_us;
     sum_us[T_SEND] += sent_us;
     sum_us[T_SPI] += sent_spi_us;
+    sum_us[T_STALL] += sent_stall_us;
     fps_frames++;
     if (drawn - fps_from >= 1000) {
         fps_shown = (uint8_t)MIN(fps_frames * 1000 / (drawn - fps_from), 99);
@@ -1557,7 +1662,7 @@ static void frame_cb(struct k_work *work) {
             lines += text[lines][0] != 0;
         }
         snprintf(text[lines++], sizeof(text[0]), "SEND%2u CPU%2u SPI%2u", (unsigned)avg_ms[T_SEND],
-                 (unsigned)(avg_ms[T_SEND] > avg_ms[T_SPI] ? avg_ms[T_SEND] - avg_ms[T_SPI] : 0),
+                 (unsigned)(avg_ms[T_SEND] > avg_ms[T_STALL] ? avg_ms[T_SEND] - avg_ms[T_STALL] : 0),
                  (unsigned)avg_ms[T_SPI]);
         for (int line = 0; line < lines; line++) {
             fx_draw_rate(frame, line, lines, text[line]);
