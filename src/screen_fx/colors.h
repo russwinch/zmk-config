@@ -26,105 +26,71 @@ struct color {
  * The Typist, Status, Debug and Board screens are drawn in the colours of
  * the theme that is set (the Config layer's Theme key steps through them).
  *
+ * A theme is mostly neutral: the readings white on a dark one (near-black
+ * on a light one), the rules and unpressed keys a grey leaning its way, and
+ * one or two accents where they mean something (captions, meters, a held
+ * modifier or layer), as on a Braun radio. Green, amber and red always mean
+ * connected, weak and lost. Accents bright enough to read on a backlit
+ * panel: a dark red or blue on black vanishes there, whatever its ratio.
+ *
  * To add one, add a line: its name (15 letters at most, in the animations'
  * capitals: it is shown when the theme is turned to, and it is what the
- * dongle saves) and eleven colours, red, green, blue.
+ * dongle saves) and thirteen colours, red, green, blue.
  *
- *   bg      the background: black on a dark theme (anything lighter looks
- *           washed out on the backlit panel), or the light one's own
+ *   bg      the background: black, a strong colour (Norton's blue), or a
+ *           light one
  *
  * tools/fx_preview.py --contrast checks each colour can be read on bg
- * (WCAG contrast ratios); the light ones are their themes' colours made
- * darker or lighter, never another hue, until they pass at 6 or more.
+ * (WCAG contrast ratios).
  *   dim     rules, keys that aren't pressed, the unlit part of a meter
- *   label   captions, and readings that aren't known
+ *   label   captions, and readings that aren't known: the main accent
  *   text    the readings
  *   bright  a key held down, headings, the newest of anything
  *
- *   glow    a key just let go (it fades from this to dim), the level meters
+ *   glow    a key just let go (it fades from this to dim), the level
+ *           meters: the second accent
  *   good, warn, bad   connected and strong; getting weak or low; lost or flat
  *   mod     a key holding a modifier down
  *   layer   a key holding a layer on
+ *
+ *   body    Board's cases and dongle (the extra keys and dials are glow)
+ *   cap     Board's keycaps
  */
 static const struct scheme {
     const char *name;
-    struct color bg, dim, label, text, bright, glow, good, warn, bad, mod, layer;
+    struct color bg, dim, label, text, bright, glow, good, warn, bad, mod, layer, body, cap;
 } schemes[] = {
     /* the first is what a dongle has until another is chosen */
-    {"ICE", {0, 5, 14}, {0, 45, 70}, {50, 120, 150}, {150, 220, 245}, {255, 255, 255}, {90, 225, 235},
-     {70, 235, 130}, {255, 190, 40}, {255, 60, 40}, {255, 150, 30}, {205, 110, 255}},
-    /* the green phosphor terminal, as the Terminal screen was before themes */
-    {"PHOSPHOR", {0, 0, 0}, {0, 95, 32}, {0, 190, 70}, {40, 255, 90}, {215, 255, 225}, {140, 255, 170},
-     {170, 255, 60}, {255, 230, 0}, {255, 50, 50}, {255, 170, 0}, {0, 220, 255}},
-    /* the amber phosphor terminal */
-    {"AMBER", {0, 0, 0}, {115, 62, 0}, {225, 130, 0}, {255, 176, 0}, {255, 240, 200}, {255, 215, 90},
-     {150, 255, 80}, {255, 255, 90}, {255, 40, 30}, {0, 200, 255}, {255, 90, 170}},
-    /* Star Wars, the dark side: a red lightsaber on black (bad is magenta, red being everything) */
-    {"SITH", {0, 0, 0}, {125, 0, 12}, {235, 30, 40}, {255, 75, 60}, {255, 230, 225}, {255, 140, 110},
-     {80, 255, 120}, {255, 215, 0}, {255, 0, 170}, {255, 150, 0}, {90, 170, 255}},
-    /* Tron: Legacy, the Grid's cyan on black, the other side in orange */
-    {"GRID", {0, 0, 0}, {0, 85, 110}, {0, 175, 210}, {0, 240, 255}, {230, 255, 255}, {130, 250, 255},
-     {100, 255, 160}, {255, 230, 60}, {255, 50, 40}, {255, 120, 0}, {255, 240, 140}},
-    /* Synthwave '84: neon pink, captioned in cyan, over purple */
-    {"SYNTHWAVE", {0, 0, 0}, {95, 30, 125}, {54, 220, 230}, {255, 90, 220}, {255, 255, 255}, {255, 170, 240},
-     {114, 241, 184}, {254, 222, 93}, {254, 68, 80}, {249, 150, 100}, {180, 130, 255}},
-    /* the Dracula theme's purple and pink, on black */
-    {"DRACULA", {0, 0, 0}, {72, 42, 135}, {165, 115, 255}, {205, 165, 255}, {248, 248, 242}, {255, 121, 198},
-     {80, 250, 123}, {241, 250, 140}, {255, 85, 85}, {255, 184, 108}, {139, 233, 253}},
-    /* Cyberpunk 2077: the yellow, with cyan and red */
-    {"CYBERPUNK", {0, 0, 0}, {110, 102, 0}, {205, 195, 0}, {252, 238, 10}, {255, 255, 225}, {2, 215, 242},
-     {0, 255, 159}, {255, 140, 0}, {255, 0, 60}, {255, 90, 200}, {170, 120, 255}},
-    /* Star Trek's LCARS: orange, captioned in lilac, on black */
-    {"LCARS", {0, 0, 0}, {115, 62, 0}, {204, 153, 255}, {255, 153, 0}, {255, 236, 210}, {255, 204, 102},
-     {120, 255, 140}, {255, 255, 100}, {255, 60, 60}, {153, 153, 255}, {255, 102, 153}},
-    /* TextMate's Monokai: white on black, pink captions */
-    {"MONOKAI", {0, 0, 0}, {110, 20, 55}, {249, 38, 114}, {248, 248, 242}, {255, 255, 255}, {102, 217, 239},
-     {166, 226, 46}, {230, 219, 116}, {255, 60, 40}, {253, 151, 31}, {174, 129, 255}},
-    /* the editor theme: its yellow and orange, on black */
-    {"GRUVBOX", {0, 0, 0}, {110, 55, 10}, {254, 128, 25}, {250, 189, 47}, {251, 241, 199}, {142, 192, 124},
-     {184, 187, 38}, {255, 230, 90}, {251, 73, 52}, {131, 165, 152}, {211, 134, 155}},
-    /* the editor theme: its blue and magenta, on black */
-    {"TOKYO NIGHT", {0, 0, 0}, {60, 50, 120}, {187, 154, 247}, {122, 162, 247}, {230, 235, 255}, {125, 207, 255},
-     {158, 206, 106}, {224, 175, 104}, {247, 118, 142}, {255, 158, 100}, {115, 218, 202}},
-    /* the editor theme (Mocha): its mauve and blue, on black */
-    {"CATPPUCCIN", {0, 0, 0}, {70, 50, 110}, {137, 180, 250}, {203, 166, 247}, {205, 214, 244}, {245, 194, 231},
-     {166, 227, 161}, {249, 226, 175}, {243, 139, 168}, {250, 179, 135}, {148, 226, 213}},
-    /* the editor theme: its frost blues, on black */
-    {"NORD", {0, 0, 0}, {40, 60, 85}, {129, 161, 193}, {136, 192, 208}, {236, 239, 244}, {143, 188, 187},
-     {163, 190, 140}, {235, 203, 139}, {191, 97, 106}, {208, 135, 112}, {180, 142, 173}},
-    /* the white phosphor terminal */
-    {"MONO", {0, 0, 0}, {85, 85, 85}, {170, 170, 170}, {235, 235, 235}, {255, 255, 255}, {255, 255, 255},
-     {70, 255, 120}, {255, 210, 0}, {255, 50, 40}, {255, 150, 30}, {120, 190, 255}},
-    /* GitHub's light theme: near-black on white, captioned in its blue */
-    {"GITHUB LIGHT", {255, 255, 255}, {165, 209, 237}, {6, 95, 200}, {31, 35, 40}, {0, 0, 0}, {6, 95, 200},
-     {0, 115, 43}, {134, 90, 8}, {196, 15, 37}, {167, 67, 2}, {117, 65, 208}},
-    /* Catppuccin's light theme: slate on pale grey, captioned in mauve */
-    {"LATTE", {239, 241, 245}, {198, 185, 230}, {121, 32, 220}, {54, 56, 81}, {17, 17, 27}, {0, 77, 219},
-     {25, 105, 1}, {129, 79, 1}, {183, 5, 47}, {156, 59, 5}, {7, 101, 106}},
-    /* Gruvbox's light theme (hard): dark grey on cream, captioned in orange */
-    {"GRUVBOX LIGHT", {249, 245, 215}, {223, 189, 143}, {166, 54, 0}, {60, 56, 54}, {29, 32, 33}, {4, 101, 119},
-     {98, 94, 3}, {130, 82, 2}, {157, 0, 6}, {45, 103, 69}, {143, 63, 113}},
-    /* Atom's One Light: dark grey on white, captioned in its cyan */
-    {"ONE LIGHT", {250, 250, 250}, {199, 199, 203}, {8, 101, 144}, {56, 58, 66}, {16, 17, 20}, {34, 87, 206},
-     {24, 111, 28}, {130, 88, 5}, {182, 40, 33}, {130, 88, 3}, {164, 36, 162}},
-    /* the PaperColor theme: grey ink on paper, blue captions, pink glow */
-    {"PAPERCOLOR", {238, 238, 238}, {190, 190, 190}, {0, 95, 135}, {56, 56, 56}, {0, 0, 0}, {172, 10, 108},
-     {77, 96, 2}, {149, 63, 0}, {175, 0, 0}, {135, 0, 175}, {1, 96, 126}},
-    /* Solarized Light: its cream, ink and blue, darkened to read */
-    {"SOLARIZED", {253, 246, 227}, {204, 196, 170}, {2, 98, 156}, {44, 64, 71}, {0, 43, 54}, {7, 105, 98},
-     {86, 100, 7}, {118, 89, 6}, {191, 0, 18}, {166, 57, 7}, {82, 85, 165}},
-    /* the original Game Boy's green screen, its four greens */
-    {"GAME BOY", {155, 188, 15}, {119, 147, 15}, {1, 56, 6}, {0, 0, 0}, {0, 0, 0}, {1, 56, 6},
-     {0, 57, 4}, {64, 44, 2}, {103, 3, 2}, {45, 30, 121}, {0, 50, 81}},
-    /* Norton Commander: the PC's text-mode blue, cyan and yellow */
-    {"NORTON", {0, 0, 170}, {0, 49, 233}, {85, 255, 255}, {255, 255, 255}, {255, 255, 85}, {255, 255, 85},
-     {85, 255, 85}, {255, 204, 85}, {254, 143, 136}, {255, 123, 253}, {255, 170, 85}},
-    /* the Amiga's Workbench: blue, white and orange */
-    {"AMIGA", {0, 85, 170}, {0, 42, 102}, {254, 190, 144}, {255, 255, 255}, {255, 255, 255}, {214, 237, 255},
-     {162, 255, 176}, {255, 235, 143}, {255, 228, 226}, {255, 230, 206}, {254, 225, 254}},
-    /* Wes Bos's Cobalt2: white and yellow on deep blue */
-    {"COBALT2", {25, 53, 73}, {46, 85, 114}, {255, 157, 0}, {225, 239, 255}, {255, 255, 255}, {158, 255, 255},
-     {58, 217, 0}, {255, 198, 0}, {254, 148, 170}, {251, 148, 255}, {124, 183, 254}},
+    /* white on black, ice blue captions, steel cases */
+    {"ICE", {0, 0, 0}, {70, 100, 125}, {110, 200, 255}, {235, 245, 255}, {255, 255, 255}, {90, 225, 255},
+     {80, 235, 130}, {255, 195, 50}, {255, 85, 65}, {255, 160, 50}, {190, 150, 255}, {80, 120, 150}, {220, 232, 242}},
+    /* Tron: the Grid's cyan, the other side's orange, black cases */
+    {"GRID", {0, 0, 0}, {45, 105, 120}, {0, 220, 255}, {235, 250, 255}, {255, 255, 255}, {0, 240, 255},
+     {80, 235, 130}, {255, 205, 50}, {255, 85, 65}, {255, 140, 0}, {255, 140, 0}, {45, 52, 60}, {0, 175, 210}},
+    /* black and white, greys between */
+    {"MONO", {0, 0, 0}, {105, 105, 105}, {180, 180, 180}, {240, 240, 240}, {255, 255, 255}, {255, 255, 255},
+     {80, 235, 130}, {255, 195, 50}, {255, 85, 65}, {255, 160, 50}, {120, 190, 255}, {90, 90, 94}, {232, 232, 228}},
+    /* the green terminal: green captions and meters, the readings white */
+    {"PHOSPHOR", {0, 0, 0}, {45, 115, 65}, {70, 235, 115}, {235, 255, 238}, {255, 255, 255}, {120, 255, 150},
+     {190, 255, 70}, {255, 205, 40}, {255, 85, 65}, {255, 170, 40}, {90, 210, 255}, {40, 75, 50}, {160, 235, 175}},
+    /* Braun's ET 66 calculator: brown-black, mustard captions, an orange and a green key */
+    {"ET66", {0, 0, 0}, {110, 95, 80}, {255, 200, 60}, {245, 240, 232}, {255, 255, 255}, {255, 150, 40},
+     {120, 225, 105}, {255, 175, 30}, {255, 80, 60}, {255, 120, 50}, {120, 225, 105}, {40, 36, 32}, {130, 116, 100}},
+    /* Norton Commander: the PC's text-mode blue, cyan captions, yellow, a grey case */
+    {"NORTON", {0, 0, 170}, {40, 60, 230}, {85, 255, 255}, {255, 255, 255}, {255, 255, 85}, {255, 255, 85},
+     {85, 255, 85}, {255, 200, 85}, {255, 125, 115}, {255, 125, 255}, {255, 170, 85}, {170, 170, 170}, {0, 170, 170}},
+    /* the 70s kitchen: cream on burnt orange, a teak case */
+    {"TANGERINE", {140, 45, 0}, {185, 85, 25}, {255, 225, 140}, {255, 250, 240}, {255, 255, 255}, {255, 210, 80},
+     {170, 255, 120}, {255, 240, 0}, {255, 165, 195}, {130, 220, 255}, {255, 240, 0}, {72, 42, 22}, {240, 225, 190}},
+    /* the 70s too: cream and mustard on avocado, a teak case */
+    {"AVOCADO", {60, 72, 10}, {100, 115, 40}, {255, 215, 90}, {255, 250, 235}, {255, 255, 255}, {255, 175, 45},
+     {170, 255, 130}, {255, 230, 60}, {255, 150, 150}, {255, 150, 70}, {140, 215, 255}, {110, 70, 35}, {240, 230, 200}},
+    /* light: Braun's white and warm greys, black type, its orange on what moves */
+    {"BRAUN", {236, 234, 228}, {190, 186, 178}, {80, 78, 74}, {25, 25, 25}, {0, 0, 0}, {190, 60, 0},
+     {0, 110, 40}, {150, 80, 0}, {190, 20, 10}, {190, 60, 0}, {0, 80, 160}, {212, 210, 202}, {62, 62, 60}},
+    /* light: black on signal yellow, a black case */
+    {"CAUTION", {255, 200, 0}, {205, 150, 0}, {70, 55, 0}, {20, 20, 20}, {0, 0, 0}, {170, 20, 0},
+     {0, 100, 0}, {140, 70, 0}, {170, 0, 0}, {0, 60, 170}, {130, 0, 90}, {40, 40, 40}, {255, 215, 40}},
 };
 #define SCHEMES ((int)(sizeof(schemes) / sizeof(schemes[0])))
 

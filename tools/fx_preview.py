@@ -109,8 +109,8 @@ def themes() -> list[str]:
 # --contrast: each theme colour's WCAG 2 contrast ratio against what it is
 # drawn on (1 the same, 21 black on white), and the least each should have.
 # 4.5 is the usual bar for text, 7 the strict one; dim only has to show.
-SLOTS = "bg dim label text bright glow good warn bad mod layer".split()
-LEAST = {"dim": 1.4, "label": 4.5, "text": 7, "bright": 7, "glow": 4.5,
+SLOTS = "bg dim label text bright glow good warn bad mod layer body cap".split()
+LEAST = {"dim": 1.6, "body": 1.0, "cap": 1.0, "label": 4.5, "text": 7, "bright": 7, "glow": 4.5,
          "good": 4.5, "warn": 4.5, "bad": 4.5, "mod": 4.5, "layer": 4.5}
 
 

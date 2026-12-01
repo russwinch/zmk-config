@@ -203,9 +203,9 @@ user's own computer: a cloud session can't see USB drives.
   (`static_lines`), so they widen as it closes in, darker once they are
   bands (`static_dark`).
 - Board reuses Showroom's solids, camera and palette layout (coloured
-  in `board_colors`: keys and dials from the theme, the cases, covers,
-  screens and dongle the board's own as in Showroom, alike in every
-  theme; its own entries after Showroom's), and
+  in `board_colors`, all from the theme: cases and dongle its `body`,
+  caps its `cap`, extra keys and dials its `glow`; its own entries after
+  Showroom's), and
   swaps the backdrop, ink and glint for its own (`BOARD_INK` and after).
   Its look is inked: each material's five bands are tones, darkest first,
   and a face is flat in the one nearest how lit it is (`show_toned`: key
@@ -260,6 +260,10 @@ user's own computer: a cloud session can't see USB drives.
   running out fails the build; big per-animation state goes in `fx_own`.
   Builds 376-382 didn't start (black, no backlight) when the heap had been
   left 36 bytes; `CONFIG_INIT_STACKS` was suspected first and isn't to blame.
-- Themes: one line each in `src/screen_fx/colors.h`. Dark ones are on pure
-  black with captions in the same strong hue; light ones adjust each colour's
-  lightness, never its hue. Check `tools/fx_preview.py --contrast`.
+- Themes: one line each in `src/screen_fx/colors.h`. The readings stay
+  neutral (white, or near-black on a light theme): the small text didn't
+  read in a terminal palette's own colours.
+  Colour goes in one or two accents, captions (`label`) and meters (`glow`),
+  and Board's `body` and `cap`; strong, bright ones (dark red or blue
+  vanished on the panel), Braun- and 70s-style pairings, no pastels. Check
+  `tools/fx_preview.py --contrast` and the `--themes` sheet.

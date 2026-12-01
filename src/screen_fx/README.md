@@ -23,7 +23,7 @@ without needing the keyboard to.
 | 1 | Debug | a page of readings for chasing faults: [below](#debug) |
 | 2 | Status | the board's keys, batteries, signal and connections at a glance: [below](#status) |
 | 3 | Typist | your typing speed, and the board as it is, its keys lighting as you type: [below](#typist) |
-| 4 | Board | the board in 3D, its cases in their own colours and its keys and dials in the theme's, inked (each face a flat tone by how lit it is, with thin ink lines) over a dead TV channel slowly swirling, filmed like a fight scene: as you type the camera cuts from key to key, closer and quicker the faster you go, and the moment you stop it slows and pulls back. Three shortcuts (a key with Ctrl, Alt or Cmd) or more one after another power it up, like a 90s game on an old set: a flash, a ring of light swelling out from the key and the picture swaying, then the shortcut and its count; one or two do nothing. The dongle on the desk shows the board flat from above, its keys lighting as you type, and now and then the camera cuts to it. Turning a dial or roller turns it there and lights it up |
+| 4 | Board | the board in 3D in the theme's colours (cases, keycaps, dials), inked (each face a flat tone by how lit it is, with thin ink lines) over a dead TV channel slowly swirling, filmed like a fight scene: as you type the camera cuts from key to key, closer and quicker the faster you go, and the moment you stop it slows and pulls back. Three shortcuts (a key with Ctrl, Alt or Cmd) or more one after another power it up, like a 90s game on an old set: a flash, a ring of light swelling out from the key and the picture swaying, then the shortcut and its count; one or two do nothing. The dongle on the desk shows the board flat from above, its keys lighting as you type, and now and then the camera cuts to it. Turning a dial or roller turns it there and lights it up |
 
 After 15 minutes without a key, or when the lock key is let go, a
 screensaver takes over: **Warp** (stars to light speed), **Code** (an alien
@@ -65,14 +65,24 @@ backspaces, five to a word, over the last 10 seconds.
 
 ## Colour themes
 
-Typist, Status, Debug and Board take the theme's colours (Board only its keys and dials); the name
-shows for a moment when it changes. Every theme keeps green, amber and red
-for good, weak and lost.
+Typist, Status, Debug and Board take the theme's colours; the name shows
+for a moment when it changes. The readings stay white (near-black on a
+light theme), with one or two accents for captions, meters and held keys;
+Board's cases and keycaps take the theme too. Every theme keeps green, amber
+and red for good, weak and lost.
 
-Dark: ICE (the default), PHOSPHOR, AMBER, SITH, GRID, SYNTHWAVE, DRACULA,
-CYBERPUNK, LCARS, MONOKAI, GRUVBOX, TOKYO NIGHT, CATPPUCCIN, NORD, MONO.
-Light or coloured: GITHUB LIGHT, LATTE, GRUVBOX LIGHT, ONE LIGHT, PAPERCOLOR,
-SOLARIZED, GAME BOY, NORTON, AMIGA, COBALT2.
+| Theme | Looks |
+| --- | --- |
+| ICE (the default) | white on black, ice-blue captions, steel cases |
+| GRID | Tron: cyan, with orange for held keys, black cases |
+| MONO | black, greys and white |
+| PHOSPHOR | green captions and meters, white readings |
+| ET66 | Braun's calculator: mustard captions, orange meters, brown keys |
+| NORTON | the PC's text-mode blue, cyan and yellow, a grey case |
+| TANGERINE | cream on burnt orange, a teak case |
+| AVOCADO | cream and mustard on avocado green, a teak case |
+| BRAUN | light: black on warm white, orange on what moves |
+| CAUTION | light: black on signal yellow, a black case |
 
 They are one line each in `colors.h`.
 

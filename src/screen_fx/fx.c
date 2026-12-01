@@ -4926,23 +4926,22 @@ static void board_cut(int key, bool hard) {
 static int brightness_of(struct color c) { return c.r * 3 + c.g * 6 + c.b; }
 
 /* Board in the theme's colours, inked: each face flat in one of five
- * tones of its colour by how lit it is (the caps the theme's
- * text, the extra keys its warning colour, the case between its dim and
- * label), from near the ink in shadow to a highlight; an ink line round
- * every solid; the pressed keys in its layer colour. The backdrop
- * in dark tones of its layer colour, the static greyer; the shortcut's
- * plate in its darkest and lightest. On a light theme the ink is its text
- * colour. */
+ * tones of its colour by how lit it is (the cases and dongle the theme's
+ * body, the caps its cap, the extra keys and dials its glow), from near the
+ * ink in shadow to a highlight; an ink line round every solid; the pressed
+ * keys in its layer colour. The backdrop in tones of its main accent (label)
+ * over its background; the shortcut's plate in its darkest and lightest.
+ * On a light theme the ink is its text colour. */
 static void board_colors(uint16_t *palette) {
     const struct scheme *t = scheme;
     const bool light = brightness_of(t->bg) > brightness_of(t->text);
-    const struct color black = {0, 0, 0}, base = light ? t->bg : black, ink = light ? t->text : black;
+    const struct color black = {0, 0, 0}, base = t->bg, ink = light ? t->text : black;
     palette[BOARD_INK] = color565(ink);
     /* the backdrop (board_floor): the swirl's tones, and each in shadow */
     static const uint8_t swirl[2][BOARD_SWIRL_N] = {{10, 24, 40, 58, 80, 106}, {12, 24, 36, 50, 64, 80}};
     for (int i = 0; i < BOARD_SWIRL_N; i++) {
-        const struct color tone = mix(base, t->layer, swirl[light][i]);
-        const struct color shadowed = light ? mix(tone, t->text, 50) : mix(base, tone, 110);
+        const struct color tone = mix(base, t->label, swirl[light][i]);
+        const struct color shadowed = light ? mix(tone, t->text, 50) : mix(black, tone, 110);
         palette[SHOW_BG + i] = color565(tone);
         palette[SHOW_SHADOWED + i] = color565(shadowed);
         palette[SHOW_BG + BOARD_FRINGE + i] = color565(mix(tone, ink, 128));
@@ -4950,32 +4949,25 @@ static void board_colors(uint16_t *palette) {
     }
     /* each material lit; a pressed key's own colour; a half not connected: red, grey or green */
     const struct color own[MAT_HOT] = {
-        light ? mix(base, t->dim, 90) : mix(t->dim, t->label, 140),
-        light ? mix(base, t->dim, 70) : mix(t->dim, t->label, 90),
-        light ? mix(base, t->label, 30) : t->text, t->warn,
-        mix(base, t->label, 90),               mix(base, t->dim, 90),
-        mix(base, t->label, 70),               light ? mix(base, t->dim, 90) : mix(t->dim, t->label, 140),
-        t->warn,                               t->warn}; /* rollers and dials: Showroom's only */
+        t->body,                   mix(black, t->body, 160), /* the case; the controller's cover, darker */
+        t->cap,                    t->glow,                  /* keycaps; the extra keys */
+        mix(base, t->label, 90),   mix(base, t->dim, 90),    /* the halves' screens; switches */
+        mix(base, t->label, 70),   t->body,                  /* screen edges; the dongle */
+        t->glow,                   t->glow};                 /* rollers and dials: Showroom's only */
     const struct color away[3] = {t->bad, t->label, t->good};
     for (int m = 0; m < SHOW_MATS; m++) {
         const bool hot = m >= MAT_HOT && m < MAT_AWAY, gone = m >= MAT_AWAY;
-        /* only the keys and dials (MAT_CAP, MAT_EXTRA) are the theme's: the cases, covers,
-         * screens and dongle are the board's own, as in Showroom, and shaded alike in every theme */
-        const bool fixed = m < MAT_HOT && m != MAT_CAP && m != MAT_EXTRA;
         const int h = m - MAT_HOT;
-        const struct color lit = gone    ? away[m - MAT_AWAY]
-                                 : hot   ? mix(base, t->layer, 170 + h * 40)
-                                 : fixed ? (photo_own(m) ? *photo_own(m) : showroom_materials[m][BAND_LIT])
-                                         : own[m];
+        const struct color lit = gone ? away[m - MAT_AWAY] : hot ? mix(base, t->layer, 170 + h * 40) : own[m];
         /* its tones (show_toned), from its colour in shadow up to a highlight */
         uint16_t *const tones = &palette[SHOW_MAT + m * SHOW_BANDS];
         static const uint8_t dark[2][3] = {{30, 95, 165}, {110, 165, 215}}; /* toward the ink: dark and light themes */
         for (int k = 0; k < 3; k++) {
-            tones[k] = color565(fixed ? mix(black, lit, dark[0][k]) : mix(ink, lit, dark[light][k]));
+            tones[k] = color565(mix(ink, lit, dark[light][k]));
         }
         tones[3] = color565(lit);
         /* the highlight: toward white, but a dropped half's red stays red (mixed with white it read pink) */
-        tones[4] = color565(m == MAT_AWAY ? lit : fixed ? mix(lit, fixed_white, 110) : mix(lit, light ? base : t->bright, 110));
+        tones[4] = color565(m == MAT_AWAY ? lit : mix(lit, light ? base : t->bright, 110));
         /* the lines: ink, but round a pressed key in its colour */
         const struct color e = hot ? mix(t->layer, t->bright, 60 + h * 60) : ink;
         palette[BOARD_EDGE + m] = color565(e);
