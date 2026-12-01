@@ -291,6 +291,9 @@ async SPI.
   - `SEND CPU SPI`: sending the last frame in all, the sending thread's
     CPU part (all but waiting for the wire), and the wire busy (after 515:
     the two overlap, so SEND is about the longer of them).
+  - At the top (after 526): `RAM n FREE LVGL n%`, the RAM never used
+    (fixed when built) and LVGL's pool in use; `STACK DSP SND WIR` and
+    `RDG MV TMP`, each thread's stack at its deepest yet, percent.
   - The user films the screen. Read the numbers from the video.
 - **`tools/fx_m4.py`**: the real M4 code in an emulator, counting cycles.
   `--compare <ref>` runs older code first, and `--profile lines` shows where

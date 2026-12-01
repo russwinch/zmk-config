@@ -1720,7 +1720,32 @@ static void frame_cb(struct k_work *work) {
                  (unsigned)(avg_ms[T_SEND] > avg_ms[T_STALL] ? avg_ms[T_SEND] - avg_ms[T_STALL] : 0),
                  (unsigned)avg_ms[T_SPI]);
         for (int line = 0; line < lines; line++) {
-            fx_draw_rate(frame, line, lines, text[line]);
+            fx_draw_rate(frame, line, lines, false, text[line]);
+        }
+        /* at the top: RAM never used (fixed when built), how much of LVGL's
+         * pool is in use, and each of our threads' stack at its deepest
+         * yet (as on Debug) */
+        extern char _end[];
+        const unsigned free_ram = (unsigned)(CONFIG_SRAM_BASE_ADDRESS + CONFIG_SRAM_SIZE * 1024 - (uintptr_t)_end);
+        snprintf(text[0], sizeof(text[0]), "RAM%5u FREE", free_ram);
+#if IS_ENABLED(CONFIG_SYS_HEAP_RUNTIME_STATS) && !IS_ENABLED(CONFIG_LV_Z_MEM_POOL_HEAP_LIB_C)
+        struct sys_memory_stats heap = {0};
+        lvgl_heap_stats(&heap);
+        const size_t total = heap.allocated_bytes + heap.free_bytes;
+        if (total > 0) {
+            snprintf(text[0], sizeof(text[0]), "RAM%5u FREE LVGL%3u%%", free_ram,
+                     (unsigned)(heap.allocated_bytes * 100 / total));
+        }
+#endif
+        struct fx_debug *const d = &debug_shown; /* only its stacks: Debug isn't showing */
+        read_stacks(d);
+        const uint8_t *const st = d->stack_used;
+        snprintf(text[1], sizeof(text[1]), "STACK DSP%2u SND%2u WIR%2u", st[FX_STACK_DISPLAY], st[FX_STACK_SEND],
+                 st[FX_STACK_WIRE]);
+        snprintf(text[2], sizeof(text[2]), "RDG%2u MV%2u TMP%2u", st[FX_STACK_READ], st[FX_STACK_MV],
+                 st[FX_STACK_TEMP]);
+        for (int line = 0; line < 3; line++) {
+            fx_draw_rate(frame, line, 3, true, text[line]);
         }
     }
 #endif

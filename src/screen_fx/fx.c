@@ -5846,8 +5846,8 @@ void fx_draw_notice(uint8_t *fb, const char *title, const char *detail) {
     }
 }
 
-void fx_draw_rate(uint8_t *fb, int line, int lines, const char *text) {
-    const int w = 5 * (int)strlen(text) + 3, left = 18, top = FX_H - 1 - (lines - line) * 9;
+void fx_draw_rate(uint8_t *fb, int line, int lines, bool at_top, const char *text) {
+    const int w = 5 * (int)strlen(text) + 3, left = 18, top = at_top ? 1 + line * 9 : FX_H - 1 - (lines - line) * 9;
     for (int y = top; y < top + 9; y++) {
         for (int x = left; x < left + w; x++) {
             plot(fb, x, y, FX_BLACK);
