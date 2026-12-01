@@ -220,16 +220,6 @@ config DONGLE_SCREEN_FX_FRAME_RATE
       and each of the dongle's threads' stack at its deepest yet, percent.
       For seeing what the hardware can do.
 
-config DONGLE_SCREEN_FX_HOT_RAM
-    bool "Run Board's edge pass from RAM (a trial)"
-    default y if SHIELD_FORAGER_DONGLE
-    help
-      Copies Board's edge pass (~1.4 KB) into RAM at start-up and runs it
-      from there rather than from flash, to see whether the dongle draws
-      any quicker (its EDG reading). Costs that much RAM and more (the
-      Waterfowl's 2 KB spare was ~900 B short). On for the Forager dongle
-      only, for now.
-
 config DONGLE_SCREEN_FX_WPM_REFERENCE
     int "Words per minute at which the animations run flat out"
     default 60

@@ -62,14 +62,6 @@ drawing with sending and from drawing less (below).
 - The one big lever left close up is Scale2x itself: ~4 ms in the
   emulator over plain doubling, ~6 ms of the dongle's DRAW (~12%, about 2
   fps). Dropping or thinning it changes the look: the user's call.
-- Code from RAM (after 530, a trial on the Forager dongle only,
-  `DONGLE_SCREEN_FX_HOT_RAM`): Board's edge pass (`board_edges_draw`, ~1.4
-  KB; the fills are ~9 KB and the rest of the frame ~9 KB) runs from RAM
-  rather than flash. On the Waterfowl it didn't fit: RAM overflowed by
-  892 B of its 2 KB spare (the code, and the memory protection's
-  rounding). Compare EDG with build 530 on the same dongle. Expected little: a small loop that runs over and over is
-  what the flash's instruction cache already keeps fast, and code in RAM
-  shares the bus with the pixels.
 - Bigger than that needs drawing less: front to back with each row's
   covered spans (Next, 1), the most work of anything here.
 
@@ -344,7 +336,7 @@ async SPI.
   `fx_smooths`). A frame that switches between the two is sent whole.
 - RAM spare at build 534 (the readings threads' stacks trimmed after 524,
   the knob queue halved; 4 B on the Waterfowl at 521): Waterfowl 2948 B,
-  Corne 5880, Urchin 7160, Forager 4088 (with the RAM-code trial's ~3 KB).
+  Corne 5880, Urchin and Forager 7160 (after the RAM-code trial came out).
   The Waterfowl's rollers and knobs take most of the difference: the input
   thread and its queues ~1.6 KB, the knob queue 768 B, the encoders ~1 KB.
   After adding anything static, check `_end` in
@@ -439,6 +431,13 @@ async SPI.
   there. Board's backdrop changes every frame (time, the camera's turn and
   roll), and the edges a fill crosses are already sorted by top in every
   fill, shadows included (the desk shadows' own work is ~0.1 ms).
+- **Code from RAM** (builds 532-534, Forager dongle): Board's edge pass
+  (`board_edges_draw`, 1 KB; it took ~3 KB of RAM with the memory
+  protection's rounding, more than the Waterfowl had) ran from RAM rather
+  than flash. Filmed against 530 on the same dongle, ~13 s each: EDG ~9
+  against ~9.5 ms, 21 against 20 fps; no gain. A small loop run over and
+  over is what the flash's instruction cache keeps fast already; the big
+  code (fills ~9 KB, the rest of the frame ~9 KB) won't fit in RAM.
 - **Running out of RAM silently** (376-382: black screen, the heap down to
   36 B). `CONFIG_INIT_STACKS` was blamed first but wasn't the cause. The
   sending thread didn't fit the Waterfowl until the display thread's stack
