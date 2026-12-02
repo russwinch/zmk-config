@@ -6078,9 +6078,22 @@ static void board_bone(uint8_t *fb, const float *a, const float *b, float r, int
 #define FLY_BACK 54.0f     /* 30ths of a second up before a key comes back, */
 #define FLY_HOME 22.0f     /* and coming back */
 #define BOARD_EXPOSED 0.6f /* damage past which the cases are chrome and the dongle shows the face */
-#define BOARD_ROBOT_FROM 5 /* shortcuts in a row before it stands up */
-#define ROBOT_RISE 75.0f   /* 30ths of a second standing up (and folding back), */
-#define ROBOT_STALK 600.0f /* and fighting */
+#define ROBOT_RISE 75.0f   /* 30ths of a second standing up (and folding back) */
+#define FIGHT_FAST 0.65f   /* typing this fast (board_pace, about 45 wpm) */
+#define FIGHT_AFTER 240.0f /* for this long (30ths of a second) and they stand up to fight; */
+#define FIGHT_SLOW 0.45f   /* slower than this */
+#define FIGHT_GIVE_UP 90.0f /* for this long and they fold back down */
+/* the end, after a knockout (30ths of a second in): the loser blown apart; the dongle's front
+ * legs reach for the winner, lift it to its face, and it throws it at the camera or lunges to
+ * bite; the glass cracks, then falls away over the board as it was */
+#define END_GRAB 40.0f
+#define END_LIFT 60.0f
+#define END_HELD 90.0f
+#define END_GO 102.0f
+#define END_HIT 120.0f
+#define END_CUT 142.0f
+#define END_DONE 172.0f
+enum { ROBOT_OFF, ROBOT_UP, ROBOT_FIGHT, ROBOT_DOWN, ROBOT_END };
 
 static struct {
     float t; /* since it was knocked off; more than FLY_BACK + FLY_HOME: none */
@@ -6089,7 +6102,13 @@ static struct {
     uint32_t seed;
 } board_fliers[BOARD_FLIERS];
 static float board_damage; /* 0..1 */
-static float board_robot_t; /* 30ths of a second into standing up, stalking and folding down; < 0 not */
+static float board_robot_t; /* 30ths of a second since it stood up; < 0 not */
+static uint8_t board_phase;  /* ROBOT_* */
+static float board_phase_t;  /* into it */
+static float board_fast, board_slow; /* how long the typing has been fast, or slow while they fight */
+static int8_t board_winner = -1;
+static bool board_bite;      /* the end: the dongle bites at the camera, rather than throws */
+static float board_crack[3]; /* where the glass cracks (x, y), and its pattern's seed */
 static float board_robot_k; /* 0 flat .. 1 standing */
 static float board_walk;    /* the stride's phase, radians */
 static float board_stomp;   /* a foot just came down: the camera shakes */
@@ -6227,7 +6246,9 @@ static struct {
     float hit;    /* 1 just hit, fading */
     bool heavy;
     uint8_t arm;  /* which arm punches */
+    float hp;     /* 1 fresh, 0 knocked out */
 } board_mech[2];
+static struct board_xf board_carry[2]; /* each mech moved as a whole: the loser blown off, the winner carried */
 static int8_t board_victim = -1; /* the last hit, for the dongle to look at */
 static float board_shot_t;       /* the fight's camera: into this shot, */
 static uint8_t board_shot_kind;  /* and which (FIGHT_SHOT_*) */
@@ -6289,7 +6310,11 @@ static void mech_root(int i, struct board_xf *x) {
     xf_turn(x, 2, toward * (TWO_PI / 4 - MECH_TURN) + 0.15f * board_mech[i].hit * toward);
     const float o[3] = {0, 0, 0}, at[3] = {-toward * (FIGHT_D - 110 * lunge * board_robot_k + back), 0, 0};
     xf_place(x, o, at);
+    xf_then(&board_carry[i], x, x);
 }
+
+/* Mech i is gone: blown apart, only its chest left tumbling away. */
+static inline bool mech_gone(int i) { return board_phase == ROBOT_END && board_winner == 1 - i; }
 
 /* Its chest (the half), standing: keys forward, thumbs down, leaning into a punch or back from a hit. */
 static void mech_chest(int i, const struct board_xf *root, struct board_xf *out) {
@@ -6343,6 +6368,9 @@ static void board_fight_bones(void) {
         return;
     }
     for (int i = 0; i < 2; i++) {
+        if (mech_gone(i)) {
+            continue;
+        }
         struct board_xf root, chest;
         mech_root(i, &root);
         mech_chest(i, &root, &chest);
@@ -6402,7 +6430,20 @@ static void board_fight_bones(void) {
         for (int c = 0; c < 3; c++) {
             foot[c] = hip[c] + (stand[c] - hip[c]) * k;
         }
+        /* at the end its front legs grab the winner, letting go as it goes */
+        const float pt = board_phase_t, let_go = board_bite ? END_HELD : END_GO;
+        const float g = board_phase != ROBOT_END || sy > 0 || board_winner < 0 ? 0
+                        : pt < let_go ? show_ease((pt - END_GRAB) / (END_LIFT - END_GRAB))
+                                      : 1 - show_ease((pt - let_go) / 10);
+        if (g > 0) {
+            float at[3];
+            mech_on(&board_body[board_winner ? BODY_RIGHT : BODY_LEFT], board_winner, sx * show_bw * 0.45f, 0, 0, at);
+            for (int c = 0; c < 3; c++) {
+                foot[c] += (at[c] - foot[c]) * g;
+            }
+        }
         bone_limb(hip, foot, 900 * k + 1, 1100 * k + 1, hint, 52, 4);
+        (void)0;
     }
 }
 
@@ -6428,7 +6469,16 @@ static void board_bodies_step(void) {
     d->s = BOSS_SCALE * (1 + 0.025f * sinf(board_walk * 0.6f));
     xf_turn(d, 2, board_victim < 0 ? 0 : board_victim ? -0.3f : 0.3f);
     xf_turn(d, 0, 0.3f + 0.04f * sinf(board_walk * 0.6f));
-    const float bottom[3] = {0, DONGLE_FRONT + DONGLE_DEEP / 2, 0}, at[3] = {0, BOSS_Y, BOSS_HIGH};
+    float at[3] = {0, BOSS_Y, BOSS_HIGH};
+    const float bottom[3] = {0, DONGLE_FRONT + DONGLE_DEEP / 2, 0};
+    if (board_phase == ROBOT_END && board_bite && board_phase_t > END_HELD) {
+        /* lunging at the camera, its face filling it */
+        const float l = show_ease((board_phase_t - END_HELD) / (END_HIT - END_HELD));
+        const float face[3] = {cam.pos[0] + cam.f[0] * 900, cam.pos[1] + cam.f[1] * 900, cam.pos[2] + cam.f[2] * 900 - 500};
+        for (int c = 0; c < 3; c++) {
+            at[c] += (face[c] - at[c]) * l;
+        }
+    }
     xf_place(d, bottom, at);
     static const float from[BODIES] = {0.3f, 0.3f, 0}, span[BODIES] = {0.7f, 0.7f, 0.7f};
     for (int b = 0; b < BODIES; b++) {
@@ -6460,6 +6510,9 @@ static void board_draw_bodies(uint8_t *fb, const struct fx_input *in) {
     if (board_robot_k > 0.6f) {
         for (int i = 0; i < 2; i++) {
             mech_head(i, &board_body[i ? BODY_RIGHT : BODY_LEFT], &heads[i]);
+            if (mech_gone(i)) {
+                continue;
+            }
             const float d[3] = {heads[i].t[0] - cam.pos[0], heads[i].t[1] - cam.pos[1], heads[i].t[2] - cam.pos[2]};
             list[n].depth = dot3(d, d);
             list[n++].what = (int8_t)(HEAD + i);
@@ -6628,7 +6681,7 @@ static int board_key_on(int right) {
 
 /* Mech i throws a punch (`heavy`: a shortcut's). */
 static void board_punch(int i, bool heavy) {
-    if (board_mech[i].attack >= 0 || board_robot_k < 1) {
+    if (board_mech[i].attack >= 0 || board_phase != ROBOT_FIGHT) {
         return;
     }
     board_mech[i].attack = 0;
@@ -6636,26 +6689,242 @@ static void board_punch(int i, bool heavy) {
     board_mech[i].arm = (uint8_t)(rnd() & 1);
 }
 
-/* Standing up, fighting, folding back down; the camera as a battle scene's. */
+/* How much a landed punch takes off: at 90 wpm a fight lasts about a minute. */
+#ifndef FIGHT_HIT_HP
+#define FIGHT_HIT_HP 0.022f
+#endif
+#define FIGHT_BLOCKED 35 /* percent of punches blocked */
+
+static void board_robot_begin(void) {
+    board_robot_t = 0;
+    board_phase = ROBOT_UP;
+    board_phase_t = 0;
+    board_walk = 0;
+    board_winner = -1;
+    board_slow = 0;
+    for (int i = 0; i < 2; i++) {
+        board_mech[i].attack = -1;
+        board_mech[i].hit = 0;
+        board_mech[i].hp = 1;
+        xf_ident(&board_carry[i]);
+    }
+    board_shot_kind = FIGHT_WIDE;
+    board_shot_t = 0;
+    board_crack[2] = 0;
+}
+
+/* The glass cracked where the winner or the dongle hit it, `t` 30ths of a
+ * second on: a flash, then cracks out from the hit with rings between
+ * them; once the board is back, the pieces falling away, each at its own
+ * pace. */
+static void board_crack_draw(uint8_t *fb, float t) {
+    if (t < 2) {
+        const uint8_t *const lighter = OWN(board_own)->lighter;
+        for (int i = 0; i < PIXELS; i++) {
+            fb[i] = lighter[lighter[fb[i]]];
+        }
+    }
+    enum { N = 11, SEGS = 5 };
+    const float cx = board_crack[0], cy = board_crack[1], fall = fmaxf(t - (END_CUT - END_HIT), 0);
+    uint32_t seed = (uint32_t)board_crack[2];
+    float ring[2][N][2];
+    for (int i = 0; i < N; i++) {
+        float a = i * (TWO_PI / N) + strike_rndf(&seed) * 0.25f, x = cx, y = cy;
+        const float len = 75 + 45 * (strike_rndf(&seed) + 1), drop = fall * fall * 0.12f * (1 + i % 3);
+        for (int k = 0; k < SEGS; k++) {
+            a += strike_rndf(&seed) * 0.35f;
+            const float nx = x + cosf(a) * len / SEGS, ny = y + sinf(a) * len / SEGS;
+            line(fb, (int)x + 1, (int)(y + drop) + 1, (int)nx + 1, (int)(ny + drop) + 1, BOARD_INK);
+            line(fb, (int)x, (int)(y + drop), (int)nx, (int)(ny + drop), BOARD_BOLT);
+            if (k == 0 || k == 2) {
+                ring[k / 2][i][0] = nx;
+                ring[k / 2][i][1] = ny + drop;
+            }
+            x = nx;
+            y = ny;
+        }
+    }
+    for (int r = 0; r < 2; r++) {
+        for (int i = 0; i < N; i++) {
+            const int j = (i + 1) % N;
+            if (strike_rndf(&seed) > 0.3f) {
+                line(fb, (int)ring[r][i][0], (int)ring[r][i][1], (int)ring[r][j][0], (int)ring[r][j][1], BOARD_BOLT);
+            }
+        }
+    }
+    /* where it hit: crushed white */
+    for (int y = -4; y <= 4 && fall == 0; y++) {
+        for (int x = -4; x <= 4; x++) {
+            if (x * x + y * y <= 16) {
+                plot(fb, (int)cx + x, (int)cy + y, x * x + y * y > 9 ? BOARD_INK : BOARD_BOLT);
+            }
+        }
+    }
+}
+
+static void board_robot_off(void) {
+    board_robot_t = -1;
+    board_phase = ROBOT_OFF;
+    board_robot_k = 0;
+    board_victim = -1;
+    board_fast = 0;
+    for (int i = 0; i < 2; i++) {
+        xf_ident(&board_carry[i]);
+    }
+}
+
+/* A mech's chest's middle in the world, as it is now. */
+static void mech_middle(int i, float *out) {
+    struct board_xf root, chest;
+    mech_root(i, &root);
+    mech_chest(i, &root, &chest);
+    mech_on(&chest, i, 0, 0, 0, out);
+}
+
+/* The end, `pt` 30ths of a second after the knockout: where the loser and winner are carried. */
+static void board_end_step(float pt, float s) {
+    const int w = board_winner, l = 1 - w;
+    if (pt <= s) {
+        /* the knockout: lightning, keys blown off for good, a surge */
+        for (int n = 0; n < 2; n++) {
+            const int key = board_key_on(l);
+            board_strikes[n].t = 0;
+            board_strikes[n].key = (uint8_t)key;
+            board_strikes[n].seed = rnd() | 1;
+            board_knock(key);
+            board_aim = (uint8_t)key;
+        }
+        board_power = 0;
+        board_stomp = 2;
+        board_victim = (int8_t)w;
+        board_bite = rnd() & 1;
+        /* the camera: still, in front, low, so what comes at it comes straight at it */
+        board_now.target[0] = 0;
+        board_now.target[1] = 450;
+        board_now.target[2] = 650;
+        board_now.yaw = 0;
+        board_now.pitch = 6;
+        board_now.dist = 2700;
+        board_now.focal = 150;
+        board_now.roll = 0;
+    }
+    /* the loser: its chest tumbling away, off and up */
+    const float toward = l ? -1 : 1;
+    struct board_xf *c = &board_carry[l];
+    xf_ident(c);
+    xf_turn(c, 1, pt * 0.09f * toward);
+    xf_turn(c, 0, pt * 0.05f);
+    float mid[3], at[3];
+    xf_ident(&board_carry[l]);
+    mech_middle(l, mid);
+    xf_ident(c);
+    xf_turn(c, 1, pt * 0.09f * toward);
+    xf_turn(c, 0, pt * 0.05f);
+    at[0] = mid[0] - toward * 16 * pt;
+    at[1] = mid[1] + 9 * pt;
+    at[2] = mid[2] + 14 * pt - 0.1f * pt * pt;
+    xf_place(c, mid, at);
+    if (pt >= END_HIT && board_crack[2] == 0) {
+        board_crack[0] = FX_W / 2 + rndf() * 18;
+        board_crack[1] = FX_H / 2 + rndf() * 12;
+        board_crack[2] = (float)(rnd() % 60000 + 1);
+        board_stomp = 2.5f;
+    }
+    /* the winner: lifted to the dongle's face, then thrown at the camera */
+    struct board_xf *k = &board_carry[w];
+    xf_ident(k);
+    if (pt < END_LIFT) {
+        return;
+    }
+    float from[3], face[3], up[3], held[3];
+    mech_middle(w, from); /* with no carry */
+    dongle_screen(mid, up);
+    xf_point(&board_body[BODY_DONGLE], mid, face);
+    held[0] = face[0] * 0.3f;
+    held[1] = face[1] - 700;
+    held[2] = face[2] - 350 + 20 * sinf(pt * 1.3f); /* shaken */
+    float to[3];
+    const float lift = show_ease((pt - END_LIFT) / (END_HELD - END_LIFT));
+    for (int i = 0; i < 3; i++) {
+        to[i] = from[i] + (held[i] - from[i]) * lift;
+    }
+    if (pt > END_GO && !board_bite) {
+        /* thrown: faster and faster, straight at the lens, tumbling */
+        const float f = clampf((pt - END_GO) / (END_HIT - END_GO), 0, 1), e = f * f;
+        const float lens[3] = {cam.pos[0] + cam.f[0] * 160, cam.pos[1] + cam.f[1] * 160, cam.pos[2] + cam.f[2] * 160};
+        for (int i = 0; i < 3; i++) {
+            to[i] += (lens[i] - to[i]) * e;
+        }
+        xf_turn(k, 0, -e * 2.5f);
+    } else if (pt > END_HELD && board_bite) {
+        /* dropped as it lunges */
+        const float f = pt - END_HELD;
+        to[2] -= 0.6f * f * f;
+    }
+    xf_place(k, from, to);
+}
+
+/* Standing up, fighting, the end or folding back down; the camera as a battle scene's. */
 static void board_robot_step(const struct fx_input *in) {
     const float s = in->step;
     board_robot_t += s;
-    const float t = board_robot_t, total = 2 * ROBOT_RISE + ROBOT_STALK;
-    if (t >= total) {
-        board_robot_t = -1;
-        board_robot_k = 0;
-        board_victim = -1;
-        return;
-    }
-    board_robot_k = t < ROBOT_RISE ? t / ROBOT_RISE : t < ROBOT_RISE + ROBOT_STALK ? 1 : (total - t) / ROBOT_RISE;
+    board_phase_t += s;
     board_walk += 0.075f * s;
-    /* the typing throws the punches: each half its own mech's; and now and then on their own */
-    for (int k = 0; k < in->n_keys; k++) {
-        const int key = in->keys[k];
-        board_punch(key < shape->n_keys && (shape->keys[key].kind & FX_PART_RIGHT) ? 1 : 0, in->combo_mods != 0);
+    const float pt = board_phase_t;
+    switch (board_phase) {
+    case ROBOT_UP:
+        board_robot_k = pt / ROBOT_RISE;
+        if (pt >= ROBOT_RISE) {
+            board_phase = ROBOT_FIGHT;
+            board_phase_t = 0;
+            board_robot_k = 1;
+        }
+        break;
+    case ROBOT_DOWN:
+        board_robot_k = 1 - pt / ROBOT_RISE;
+        if (pt >= ROBOT_RISE) {
+            board_robot_off();
+            return;
+        }
+        break;
+    case ROBOT_END:
+        board_robot_k = 1;
+        if (pt >= END_CUT) {
+            /* back to the board as it was, healed: only the glass falling away is left */
+            board_damage_reset();
+            board_phase = ROBOT_END; /* (reset, but the glass is still to fall) */
+            board_phase_t = pt;
+            board_robot_t = -1;
+            board_robot_k = 0;
+            board_victim = -1;
+            board_fast = 0;
+            for (int i = 0; i < 2; i++) {
+                xf_ident(&board_carry[i]);
+            }
+            board_wide(&board_now);
+            return; /* board_phase stays ROBOT_END until the glass has fallen (board_crack_draw) */
+        }
+        board_end_step(pt, s);
+        break;
+    default:
+        break;
     }
-    if (rnd() % 1000 < (unsigned)(14 * s)) {
-        board_punch((int)(rnd() & 1), false);
+
+    if (board_phase == ROBOT_FIGHT) {
+        /* typing slowly for a while: they give up and fold */
+        board_slow = board_pace < FIGHT_SLOW ? board_slow + s : 0;
+        if (board_slow > FIGHT_GIVE_UP) {
+            board_phase = ROBOT_DOWN;
+            board_phase_t = 0;
+        }
+        /* the typing throws the punches: each half its own mech's; and now and then on their own */
+        for (int k = 0; k < in->n_keys; k++) {
+            const int key = in->keys[k];
+            board_punch(key < shape->n_keys && (shape->keys[key].kind & FX_PART_RIGHT) ? 1 : 0, in->combo_mods != 0);
+        }
+        if (rnd() % 1000 < (unsigned)(14 * s)) {
+            board_punch((int)(rnd() & 1), false);
+        }
     }
     for (int i = 0; i < 2; i++) {
         board_mech[i].hit *= powf(0.88f, s);
@@ -6664,26 +6933,42 @@ static void board_robot_step(const struct fx_input *in) {
         }
         const float was = board_mech[i].attack;
         board_mech[i].attack += s;
-        if (was < 0.5f * ATTACK && board_mech[i].attack >= 0.5f * ATTACK) {
-            /* it lands: lightning on the other's keys, caps off */
-            const int other = 1 - i, key = board_key_on(other);
-            const int n = board_strikes[0].t < board_strikes[1].t;
-            board_strikes[n].t = 0;
-            board_strikes[n].key = (uint8_t)key;
-            board_strikes[n].seed = rnd() | 1;
-            board_knock(key);
-            if (board_mech[i].heavy) {
-                board_knock(board_key_on(other));
-                board_power = 0;
-                board_aim = (uint8_t)key;
-            }
-            board_mech[other].hit = board_mech[i].heavy ? 1.6f : 1;
-            board_mech[other].attack = -1; /* knocked out of its own */
-            board_victim = (int8_t)other;
-            board_stomp = board_mech[i].heavy ? 1.5f : 0.8f;
-            if (board_mech[i].heavy || rnd() % 6 == 0) {
-                board_shot_kind = FIGHT_HIT;
-                board_shot_t = 0;
+        if (was < 0.5f * ATTACK && board_mech[i].attack >= 0.5f * ATTACK && board_phase == ROBOT_FIGHT) {
+            const int other = 1 - i;
+            if (!board_mech[i].heavy && rnd() % 100 < FIGHT_BLOCKED) {
+                board_mech[other].hit = 0.4f; /* blocked: a jolt, no more */
+                board_stomp = 0.3f;
+            } else {
+                /* it lands: lightning on the other's keys, caps off */
+                const int key = board_key_on(other);
+                const int n = board_strikes[0].t < board_strikes[1].t;
+                board_strikes[n].t = 0;
+                board_strikes[n].key = (uint8_t)key;
+                board_strikes[n].seed = rnd() | 1;
+                board_knock(key);
+                if (board_mech[i].heavy) {
+                    board_knock(board_key_on(other));
+                    board_power = 0;
+                    board_aim = (uint8_t)key;
+                }
+                board_mech[other].hit = board_mech[i].heavy ? 1.6f : 1;
+                board_mech[other].attack = -1; /* knocked out of its own */
+                board_mech[other].hp -= FIGHT_HIT_HP * (board_mech[i].heavy ? 3 : 1);
+                board_damage = clampf(board_damage + 0.008f, 0, 1); /* the longer they fight, the more is lost */
+                board_victim = (int8_t)other;
+                board_stomp = board_mech[i].heavy ? 1.5f : 0.8f;
+                if (board_mech[i].heavy || rnd() % 6 == 0) {
+                    board_shot_kind = FIGHT_HIT;
+                    board_shot_t = 0;
+                }
+                if (board_mech[other].hp <= 0) {
+                    /* knocked out: the end */
+                    board_phase = ROBOT_END;
+                    board_phase_t = 0;
+                    board_winner = (int8_t)i;
+                    board_mech[0].attack = board_mech[1].attack = -1;
+                    board_end_step(0, s);
+                }
             }
         }
         if (board_mech[i].attack >= ATTACK) {
@@ -6691,7 +6976,16 @@ static void board_robot_step(const struct fx_input *in) {
         }
     }
     board_stomp *= powf(0.8f, s);
+    if (board_phase == ROBOT_END) {
+        /* the camera stays put, shaking */
+        board_now.roll = rndf() * 3 * board_stomp;
+        if (board_bite && pt > END_HELD) {
+            board_stomp = 0.6f; /* the ground shaking as it comes */
+        }
+        return;
+    }
 
+    const float t = board_robot_t;
     /* the camera: a slow sweep round the fight, cut now and then to the
      * one hit, low under the dongle's face, or over its shoulder */
     board_shot_t += s;
@@ -6771,6 +7065,8 @@ static void board_damage_reset(void) {
     board_lost = 0;
     board_robot_t = -1;
     board_robot_k = 0;
+    board_phase = ROBOT_OFF;
+    board_fast = 0;
     board_clock = 0;
     for (int b = 0; b < BODIES; b++) {
         xf_ident(&board_body[b]);
@@ -6812,25 +7108,31 @@ static void board_frame(uint8_t *fb, const struct fx_input *in) {
             }
         }
         snprintf(board_label + n, sizeof(board_label) - n, "%s", in->combo_key);
-        board_cut(in->n_keys ? in->keys[in->n_keys - 1] : board_aim, true);
-        board_shot += BOARD_POWER;
+        if (board_robot_t < 0) { /* (fighting, the fight's camera has it) */
+            board_cut(in->n_keys ? in->keys[in->n_keys - 1] : board_aim, true);
+            board_shot += BOARD_POWER;
+        }
     } else if (in->n_keys && (was_calm || board_shot <= 0) && board_robot_t < 0) {
         board_cut(in->keys[in->n_keys - 1], false);
     }
     board_shot -= in->step;
     board_clock += in->step;
 
-    /* the damage: each shortcut knocks keys off and adds to it; so many in a row and it stands up */
-    if (in->combo_mods) {
+    /* the damage: each shortcut knocks keys off and adds to it */
+    if (in->combo_mods && board_robot_t < 0) {
         board_knock(in->n_keys ? in->keys[in->n_keys - 1] : board_aim);
         board_damage = clampf(board_damage + (powers ? 0.22f : 0.12f), 0, 1);
-        if (board_count >= BOARD_ROBOT_FROM && board_robot_t < 0) {
-            board_robot_t = 0;
-            board_walk = 0;
-            board_mech[0].attack = board_mech[1].attack = -1;
-            board_mech[0].hit = board_mech[1].hit = 0;
-            board_shot_kind = FIGHT_WIDE;
-            board_shot_t = 0;
+    }
+    /* typing fast for a while: the halves stand up to fight */
+    board_fast = board_pace > FIGHT_FAST ? board_fast + in->step : fmaxf(board_fast - 2 * in->step, 0);
+    if (board_fast > FIGHT_AFTER && board_phase == ROBOT_OFF) {
+        board_robot_begin();
+    }
+    /* after the end, the glass falling away over the board */
+    if (board_phase == ROBOT_END && board_robot_t < 0) {
+        board_phase_t += in->step;
+        if (board_phase_t > END_DONE) {
+            board_robot_off();
         }
     }
     board_damage_step(in->step);
@@ -6936,6 +7238,9 @@ static void board_frame(uint8_t *fb, const struct fx_input *in) {
     if (board_shown > 0) {
         board_label_draw(fb);
         board_shown -= s;
+    }
+    if (board_phase == ROBOT_END && board_phase_t >= END_HIT) {
+        board_crack_draw(fb, board_phase_t - END_HIT);
     }
 }
 
