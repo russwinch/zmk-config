@@ -3367,6 +3367,10 @@ static void photo_face(uint8_t *fb, const float (*pts)[3], float (*c)[3], int n,
 
 /* A flat face (world points), if it faces the camera: `n` is its outward
  * normal. `mat` < 0: the dongle's screen. */
+/* Board: how much darker the fight is, in tones (0 not fighting): all but
+ * the red (eyes, visors, cores) and pressed keys, which go brighter. */
+static float show_dim;
+
 /* Board's flat tone for a face of material `mat` turned to `normal`: how
  * lit, 0 to SHOW_BANDS - 1 in tones: the key light, some fill from all
  * round, the light from behind catching it side on, and a highlight where
@@ -3379,7 +3383,8 @@ static uint8_t show_tone(const float *normal, int mat) {
     float shine = dot3(normal, show_half_eye);
     shine = shine > 0.85f ? (shine - 0.85f) * (1 / 0.15f) : 0;
     const float rim = back > 0.2f ? 1.4f * back * clampf((back - 0.2f) * 5, 0, 1) : 0;
-    const float tone = 0.2f + 3.2f * (lit > 0 ? lit : 0) + 1.2f * shine * shine + rim;
+    const float tone = 0.2f + 3.2f * (lit > 0 ? lit : 0) + 1.2f * shine * shine + rim +
+                       (mat == MAT_DIAL || mat >= MAT_HOT ? show_dim : -show_dim);
     const int k = tone < 0 ? 0 : (int)(tone + 0.5f);
     return (uint8_t)(SHOW_MAT + mat * SHOW_BANDS + (k < SHOW_BANDS ? k : SHOW_BANDS - 1));
 }
@@ -4559,6 +4564,7 @@ static void showroom_start(uint16_t *palette) {
     show_keys_off = show_keys_taken = 0; /* Board's */
     show_case_mat = MAT_CASE;
     show_upright = false;
+    show_dim = 0;
     show_halves = false;
     show_toned = false;
     show_photo = true;
@@ -5126,7 +5132,9 @@ static bool board_project(const float *p, float *x, float *y, float *depth) {
  * the faster, into hyperspace flat out; nearer is brighter. Only on space. */
 static void board_stars(uint8_t *fb) {
     const float trail = 1 + board_speed * 2.2f, span = 2 * BOARD_SPACE;
-    for (int i = 0; i < BOARD_STARS; i++) {
+    /* fighting: a third of them, and dim */
+    const int n = show_dim > 0 ? BOARD_STARS / 3 : BOARD_STARS, brightest = show_dim > 0 ? 2 : BOARD_STAR_N - 1;
+    for (int i = 0; i < n; i++) {
         const uint32_t h = hash(i, 7919), h2 = hash(i, 104729);
         float x = (int32_t)(h & 0xffff) / 32768.0f - 1, z = (int32_t)(h >> 16) / 32768.0f - 1;
         const float r2 = x * x + z * z;
@@ -5163,7 +5171,7 @@ static void board_stars(uint8_t *fb) {
         }
         /* nearer, brighter: the nearest few white; and some stars brighter than others */
         const int tone = clamp_int(BOARD_STAR_N - 1 - (int)(d0 * (3.2f / BOARD_SPACE)) + (int)(h2 >> 30) / 3, 1,
-                                   BOARD_STAR_N - 1);
+                                   brightest);
         int ax = (int)x0, ay = (int)y0;
         const int bx = (int)x1, by = (int)y1;
         const int dx = bx > ax ? bx - ax : ax - bx, sx = ax < bx ? 1 : -1;
@@ -5278,7 +5286,9 @@ static void board_floor(uint8_t *fb) {
             }
         }
     }
-    board_planet(fb);
+    if (show_dim <= 0) {
+        board_planet(fb); /* (fighting, only a few dim stars: it is darker) */
+    }
     board_stars(fb);
 }
 
@@ -6270,6 +6280,7 @@ static void board_damage_step(float step) {
 #define MECH_FORE 175.0f
 #define MECH_TURN 0.75f    /* each turned this far (radians) toward the camera from facing the other */
 #define ATTACK 16.0f       /* a punch, 30ths of a second: wind up, out, back */
+#define BOARD_GLOOM 1.4f  /* how much darker the fight is, in tones (show_dim) */
 #define BOSS_SCALE 4.0f
 #define BOSS_Y 1500.0f     /* the dongle's middle, behind the fight */
 #define BOSS_HIGH 640.0f   /* its underside */
@@ -6286,7 +6297,10 @@ static struct board_xf board_carry[2]; /* each mech moved as a whole: the loser 
 static int8_t board_victim = -1; /* the last hit, for the dongle to look at */
 static float board_shot_t;       /* the fight's camera: into this shot, */
 static uint8_t board_shot_kind;  /* and which (FIGHT_SHOT_*) */
-enum { FIGHT_WIDE, FIGHT_HIT, FIGHT_BOSS, FIGHT_OVER, FIGHT_SHOTS };
+enum { FIGHT_WIDE, FIGHT_HIT, FIGHT_BOSS, FIGHT_OVER, FIGHT_LOW, FIGHT_SHOTS };
+static int8_t board_shot_side = 1; /* which side the shot is from */
+#define FIGHT_HOLD 180.0f  /* a shot held this long (30ths of a second), */
+#define FIGHT_HIT_HOLD 45.0f /* a cut to a hit this long */
 /* the bones this frame: ends (world), how thick, ribbed */
 static struct {
     int16_t a[3], b[3];
@@ -6577,6 +6591,7 @@ static void board_draw_bodies(uint8_t *fb, const struct fx_input *in) {
         }
     }
     show_upright = board_robot_k > 0.3f;
+    show_dim = board_robot_k * BOARD_GLOOM;
     for (int i = 0; i < n; i++) {
         const int w = list[i].what;
         if (w < BODIES) {
@@ -6750,6 +6765,7 @@ static void board_robot_begin(void) {
         xf_ident(&board_carry[i]);
     }
     board_shot_kind = FIGHT_WIDE;
+    board_shot_side = (int8_t)(rnd() & 1 ? 1 : -1);
     board_shot_t = 0;
     board_crack[2] = 0;
 }
@@ -6998,7 +7014,7 @@ static void board_robot_step(const struct fx_input *in) {
                 board_damage = clampf(board_damage + 0.008f, 0, 1); /* the longer they fight, the more is lost */
                 board_victim = (int8_t)other;
                 board_stomp = board_mech[i].heavy ? 1.5f : 0.8f;
-                if (board_mech[i].heavy || rnd() % 6 == 0) {
+                if (board_mech[i].heavy || rnd() % 10 == 0) {
                     board_shot_kind = FIGHT_HIT;
                     board_shot_t = 0;
                 }
@@ -7026,26 +7042,31 @@ static void board_robot_step(const struct fx_input *in) {
         return;
     }
 
-    const float t = board_robot_t;
-    /* the camera: a slow sweep round the fight, cut now and then to the
-     * one hit, low under the dongle's face, or over its shoulder */
+    /* the camera: fixed angles held a while, as in a survival horror game:
+     * high in a corner, low on the floor, under the dongle's face, over its
+     * shoulder; cut now and then to the one hit */
     board_shot_t += s;
-    if (board_shot_t > (board_shot_kind == FIGHT_HIT ? 40 : 110)) {
-        static const uint8_t next[] = {FIGHT_WIDE, FIGHT_BOSS, FIGHT_WIDE, FIGHT_OVER};
-        board_shot_kind = next[rnd() % 4];
+    if (board_shot_t > (board_shot_kind == FIGHT_HIT ? FIGHT_HIT_HOLD : FIGHT_HOLD)) {
+        static const uint8_t next[] = {FIGHT_WIDE, FIGHT_BOSS, FIGHT_LOW, FIGHT_OVER};
+        const uint8_t was = board_shot_kind;
+        do {
+            board_shot_kind = next[rnd() % 4];
+        } while (board_shot_kind == was);
+        board_shot_side = (int8_t)(rnd() & 1 ? 1 : -1);
         board_shot_t = 0;
     }
     struct board_view v;
-    const float shake = board_stomp;
+    const float shake = board_stomp, side = board_shot_side;
+    v.focal = 150;
+    v.roll = 0;
     if (board_robot_k < 1 || board_shot_kind == FIGHT_WIDE) {
+        /* high in a corner, looking down on it */
         v.target[0] = 0;
-        v.target[1] = 500;
-        v.target[2] = 620;
-        v.yaw = 22 * sinf(t * 0.006f);
-        v.pitch = 9 + 7 * sinf(t * 0.009f);
-        v.dist = 2500;
-        v.focal = 150;
-        v.roll = 4 * sinf(t * 0.011f);
+        v.target[1] = 450;
+        v.target[2] = 520;
+        v.yaw = side * 38;
+        v.pitch = 30;
+        v.dist = 2700;
     } else if (board_shot_kind == FIGHT_HIT && board_victim >= 0) {
         float at[3];
         mech_on(&board_body[board_victim ? BODY_RIGHT : BODY_LEFT], board_victim, 0, 0, 0, at);
@@ -7056,28 +7077,33 @@ static void board_robot_step(const struct fx_input *in) {
         v.yaw = (board_victim ? 1 : -1) * 30;
         v.pitch = 6;
         v.dist = 1350;
-        v.focal = 150;
         v.roll = (board_victim ? 1 : -1) * 9;
     } else if (board_shot_kind == FIGHT_BOSS) {
         /* low, looking up into its face */
         v.target[0] = 0;
         v.target[1] = BOSS_Y - 300;
         v.target[2] = BOSS_HIGH + 450;
-        v.yaw = 12 * sinf(t * 0.01f);
+        v.yaw = side * 12;
         v.pitch = -12;
         v.dist = 1900;
-        v.focal = 150;
-        v.roll = -6;
+        v.roll = -side * 6;
+    } else if (board_shot_kind == FIGHT_LOW) {
+        /* on the floor, the mechs towering, the dongle over them */
+        v.target[0] = 0;
+        v.target[1] = 300;
+        v.target[2] = 560;
+        v.yaw = side * 18;
+        v.pitch = 1;
+        v.dist = 2000;
+        v.roll = side * 3;
     } else {
         /* over its shoulder, down onto the fight */
         v.target[0] = 0;
         v.target[1] = 0;
         v.target[2] = 350;
-        v.yaw = 165 + 10 * sinf(t * 0.01f);
-        v.pitch = 30;
+        v.yaw = 180 + side * 12;
+        v.pitch = 32;
         v.dist = 2600;
-        v.focal = 150;
-        v.roll = 0;
     }
     for (int c = 0; c < 3; c++) {
         v.target[c] += rndf() * 16 * shake;

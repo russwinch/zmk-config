@@ -30,10 +30,14 @@ notes) and the comments in `fx.c`; speed is in PERFORMANCE.md.
 - The dongle is the monster and must be scary: its screen a face, red
   eyes, chattering teeth; huge, on spider legs, watching.
 - The halves are the fighters.
-- Next: darker, Resident Evil: grimy and dim, mechs and dongle in
-  darker tones, the red eyes, visors and lightning the brightest
-  things; fixed low or high camera angles held longer, fewer sweeps.
-  Only during the fight: the themes and plain Board stay as they are.
+- Darker in the fight, Resident Evil: every face a tone or so darker
+  (`BOARD_GLOOM`), the red (eyes, visors, the spines' cores) and lightning
+  the brightest things; space dim, a third of the stars, no planet. Fixed
+  camera angles held ~6 s, as in a survival horror game: high in a
+  corner, low on the floor with the mechs towering, under the dongle's
+  face, over its shoulder; a cut to a hit only on a heavy one (or 1 in
+  10). Only during the fight: the themes and plain Board stay as they
+  are, and a light theme's space stays light (the mechs still darken).
 - Bold, matching colours within the theme; red is danger.
 
 ## What the panel takes
@@ -50,8 +54,11 @@ notes) and the comments in `fx.c`; speed is in PERFORMANCE.md.
 
 - Aim: 15 fps or more on the dongle during the fight, plain Board as it
   is (about 20). A POC may drop to 10.
-- Emulator (Forager): Board 28 ms, strikes ~36, fight ~58 (worst 67); the
-  dongle is about 1.45x. The big costs are the huge dongle's fill and the
-  halves upright.
+- Emulator (Forager): Board 28 ms, strikes ~36, the fight ~34 (worst
+  43; it was 47, worst 57, at build 548); the dongle is about 1.45x, so
+  ~20 fps in the fight, ~16 at worst. What is left and what to try next:
+  PERFORMANCE.md, Board's fight.
+- The fight's edges have no fringe (the steps smoothed in wide shots):
+  harder edges suit it, and it saved ~6 ms.
 - RAM is tight (the Waterfowl least): new state in int16 or worked out
   from a seed each frame, not big static arrays.
