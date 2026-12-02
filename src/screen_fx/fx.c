@@ -3367,6 +3367,23 @@ static void photo_face(uint8_t *fb, const float (*pts)[3], float (*c)[3], int n,
 
 /* A flat face (world points), if it faces the camera: `n` is its outward
  * normal. `mat` < 0: the dongle's screen. */
+/* Board's flat tone for a face of material `mat` turned to `normal`: how
+ * lit, 0 to SHOW_BANDS - 1 in tones: the key light, some fill from all
+ * round, the light from behind catching it side on, and a highlight where
+ * the key light glances off; flat in the nearest. */
+static uint8_t show_tone(const float *normal, int mat) {
+    const float lit = dot3(normal, show_light), back = dot3(normal, show_back);
+    /* the highlight and the light from behind as seen from a fixed eye up in front, not
+     * the camera, so a face's tone stays as the camera turns (with flat tones, any
+     * change is a face snapping to the next) */
+    float shine = dot3(normal, show_half_eye);
+    shine = shine > 0.85f ? (shine - 0.85f) * (1 / 0.15f) : 0;
+    const float rim = back > 0.2f ? 1.4f * back * clampf((back - 0.2f) * 5, 0, 1) : 0;
+    const float tone = 0.2f + 3.2f * (lit > 0 ? lit : 0) + 1.2f * shine * shine + rim;
+    const int k = tone < 0 ? 0 : (int)(tone + 0.5f);
+    return (uint8_t)(SHOW_MAT + mat * SHOW_BANDS + (k < SHOW_BANDS ? k : SHOW_BANDS - 1));
+}
+
 static void show_face(uint8_t *fb, const float (*pts)[3], int n, const float *normal, int mat, uint8_t mode) {
     const float to_cam_v[3] = {cam.pos[0] - pts[0][0], cam.pos[1] - pts[0][1], cam.pos[2] - pts[0][2]};
     if (dot3(normal, to_cam_v) <= 0) {
@@ -3383,20 +3400,7 @@ static void show_face(uint8_t *fb, const float (*pts)[3], int n, const float *no
     }
     show_hot |= mat >= MAT_HOT;
     if (show_toned && mat >= 0 && (mode == FILL_SOLID || mode == FILL_GLINT)) {
-        /* how lit, 0 to SHOW_BANDS - 1 in tones: the key light, some fill from all round, the
-         * light from behind catching it side on, and a highlight where the key light glances
-         * off; flat in the nearest */
-        const float lit = dot3(normal, show_light), back = dot3(normal, show_back);
-        /* the highlight and the light from behind as seen from a fixed eye up in front, not
-         * the camera, so a face's tone stays as the camera turns (with flat tones, any
-         * change is a face snapping to the next) */
-        const float *const half = show_half_eye;
-        float shine = dot3(normal, half);
-        shine = shine > 0.85f ? (shine - 0.85f) * (1 / 0.15f) : 0;
-        const float rim = back > 0.2f ? 1.4f * back * clampf((back - 0.2f) * 5, 0, 1) : 0;
-        const float tone = 0.2f + 3.2f * (lit > 0 ? lit : 0) + 1.2f * shine * shine + rim;
-        const int k = tone < 0 ? 0 : (int)(tone + 0.5f);
-        show_fill(fb, c, n, (uint8_t)(SHOW_MAT + mat * SHOW_BANDS + (k < SHOW_BANDS ? k : SHOW_BANDS - 1)), FILL_SOLID, 0);
+        show_fill(fb, c, n, show_tone(normal, mat), FILL_SOLID, 0);
         return;
     }
     float view[3] = {to_cam_v[0], to_cam_v[1], to_cam_v[2]};
@@ -3653,9 +3657,11 @@ static int show_away(const struct fx_input *in, const struct fx_part *p, int mat
 static bool show_stems;
 #define SHOW_STEM_PX 1.5f
 /* Board's: keys knocked off (drawn elsewhere, a bare switch left in their
- * place), keys taken over (in metal), and the cases' material */
+ * place), keys taken over (in metal), the cases' material, and whether the
+ * halves are standing (as mechs: the keys' shadows left out) */
 static uint64_t show_keys_off, show_keys_taken;
 static int show_case_mat = MAT_CASE;
+static bool show_upright;
 
 /* A half's screen, part `p`, at height `z`: its edge, then the screen. */
 static void show_screen(uint8_t *fb, const struct fx_part *p, float z) {
@@ -3749,16 +3755,9 @@ static void show_part(uint8_t *fb, const struct fx_input *in, const struct fx_pa
     }
 }
 
-/* Whether all of part `p` is off the picture: a ball round everything
- * show_part draws for it (keys, dials and rollers stand at most this far
- * above or below the case's top) is wholly past one of the picture's sides
- * or behind the near limit. Nothing it would draw could show. */
-static bool show_part_off(const struct fx_part *p) {
-    const float hw = p->w / 2.0f, hh = p->h / 2.0f, roller = 1.75f * hw + show_press;
-    const float high = roller > 44 ? roller : 44;
-    const float r = sqrtf(hw * hw + hh * hh + high * high);
-    float mid[3], c[3];
-    part_point(mid, p, 0, 0, SHOW_PCB);
+/* Whether a ball (in the space being drawn) is wholly off the picture. */
+static bool show_ball_off(const float *mid, float r) {
+    float c[3];
     to_cam(mid, c);
     if (c[2] + r < SHOW_NEAR) {
         return true;
@@ -3768,6 +3767,18 @@ static bool show_part_off(const struct fx_part *p) {
     const float side_x = r * sqrtf(f * f + hw2 * hw2), side_y = r * sqrtf(f * f + hh2 * hh2);
     return f * c[0] - hw2 * c[2] > side_x || -f * c[0] - hw2 * c[2] > side_x || f * c[1] - hh2 * c[2] > side_y ||
            -f * c[1] - hh2 * c[2] > side_y;
+}
+
+/* Whether all of part `p` is off the picture: a ball round everything
+ * show_part draws for it (keys, dials and rollers stand at most this far
+ * above or below the case's top) is wholly past one of the picture's sides
+ * or behind the near limit. Nothing it would draw could show. */
+static bool show_part_off(const struct fx_part *p) {
+    const float hw = p->w / 2.0f, hh = p->h / 2.0f, roller = 1.75f * hw + show_press;
+    const float high = roller > 44 ? roller : 44;
+    float mid[3];
+    part_point(mid, p, 0, 0, SHOW_PCB);
+    return show_ball_off(mid, sqrtf(hw * hw + hh * hh + high * high));
 }
 
 /* How many solids show_part numbers for part `p` (show_next), so one left
@@ -3825,7 +3836,7 @@ static void show_half(uint8_t *fb, const struct fx_input *in, int side) {
     }
 
     /* each key's shadow on the case, then the parts */
-    for (int i = 0; i < n; i++) {
+    for (int i = 0; i < n && !show_upright; i++) {
         const struct fx_part *p = &parts[i];
         const int kind = p->kind & FX_PART_KIND;
         if ((kind != FX_PART_KEY && kind != FX_PART_DIAL) || (keys[i] >= 0 && keys[i] < 64 && (show_keys_off >> keys[i] & 1))) {
@@ -4547,6 +4558,7 @@ static void photo_palette(uint16_t *palette) {
 static void showroom_start(uint16_t *palette) {
     show_keys_off = show_keys_taken = 0; /* Board's */
     show_case_mat = MAT_CASE;
+    show_upright = false;
     show_halves = false;
     show_toned = false;
     show_photo = true;
@@ -6005,26 +6017,36 @@ static void board_body_leave(void) {
     memcpy(show_half_eye, body_saved.eye, sizeof(show_half_eye));
 }
 
-/* A block from (x0, y0, z0) to (x1, y1, z1), in the space being drawn. */
+/* A block from (x0, y0, z0) to (x1, y1, z1) (x0 < x1 and so on), in the
+ * space being drawn. Its faces are square to the axes, so which face the
+ * camera and their normals are plain, and its corners are taken to the
+ * camera once for the three faces that show (the most drawn solid in the
+ * fight: the bones and heads). */
 static void board_block(uint8_t *fb, float x0, float y0, float z0, float x1, float y1, float z1, int mat) {
-    const float mid[3] = {(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2};
-    const float xs[2] = {x0, x1}, ys[2] = {y0, y1}, zs[2] = {z0, z1};
-    /* its faces: corners (bits: x, y, z) round each */
+    const float lo[3] = {x0, y0, z0}, hi[3] = {x1, y1, z1};
+    /* its faces, low x, high x, low y ...: corners (bits: x, y, z) round each */
     static const uint8_t faces[6][4] = {{0, 2, 6, 4}, {1, 5, 7, 3}, {0, 4, 5, 1}, {2, 3, 7, 6}, {0, 1, 3, 2}, {4, 6, 7, 5}};
     show_next();
+    float c[8][3];
+    uint8_t done = 0;
     for (int f = 0; f < 6; f++) {
-        float q[4][3], n[3];
+        const int axis = f >> 1;
+        if (f & 1 ? cam.pos[axis] <= hi[axis] : cam.pos[axis] >= lo[axis]) {
+            continue; /* turned away */
+        }
+        float q[4][3];
         for (int i = 0; i < 4; i++) {
-            const int c = faces[f][i];
-            q[i][0] = xs[c & 1];
-            q[i][1] = ys[c >> 1 & 1];
-            q[i][2] = zs[c >> 2 & 1];
+            const int k = faces[f][i];
+            if (!(done >> k & 1)) {
+                const float p[3] = {k & 1 ? x1 : x0, k & 2 ? y1 : y0, k & 4 ? z1 : z0};
+                to_cam(p, c[k]);
+                done |= (uint8_t)(1 << k);
+            }
+            memcpy(q[i], c[k], sizeof(q[i]));
         }
-        if (show_turned_away((const float(*)[3])q, mid)) {
-            continue;
-        }
-        show_normal((const float(*)[3])q, mid, n);
-        show_face(fb, (const float(*)[3])q, 4, n, mat, FILL_SOLID);
+        float n[3] = {0, 0, 0};
+        n[axis] = f & 1 ? 1 : -1;
+        show_fill(fb, q, 4, show_tone(n, mat), FILL_SOLID, 0);
     }
 }
 
@@ -6062,8 +6084,20 @@ static void board_bone(uint8_t *fb, const float *a, const float *b, float r, int
         return;
     }
     const float step = len / n;
-    /* the core first (it is inside), then the vertebrae far to near */
-    board_block(fb, -r * 0.35f, -r * 0.35f, 0, r * 0.35f, r * 0.35f, len, MAT_DIAL);
+    /* the core first (it is inside): a strip turned to the camera, glowing
+     * (its brightest tone, so the camera doesn't change it), then the
+     * vertebrae far to near */
+    const float v = sqrtf(cam.pos[0] * cam.pos[0] + cam.pos[1] * cam.pos[1]);
+    if (v > 1) {
+        const float sx = -cam.pos[1] / v * r * 0.35f, sy = cam.pos[0] / v * r * 0.35f;
+        const float strip[4][3] = {{sx, sy, 0}, {sx, sy, len}, {-sx, -sy, len}, {-sx, -sy, 0}};
+        float c[4][3];
+        for (int i = 0; i < 4; i++) {
+            to_cam(strip[i], c[i]);
+        }
+        show_next();
+        show_fill(fb, c, 4, SHOW_MAT + MAT_DIAL * SHOW_BANDS + SHOW_BANDS - 1, FILL_SOLID, 0);
+    }
     const bool from_far = dot3(cam.pos, (const float[3]){0, 0, 1}) < len / 2;
     for (int i = 0; i < n; i++) {
         const int k = from_far ? n - 1 - i : i;
@@ -6542,6 +6576,7 @@ static void board_draw_bodies(uint8_t *fb, const struct fx_input *in) {
             list[j - 1] = t;
         }
     }
+    show_upright = board_robot_k > 0.3f;
     for (int i = 0; i < n; i++) {
         const int w = list[i].what;
         if (w < BODIES) {
@@ -6557,14 +6592,20 @@ static void board_draw_bodies(uint8_t *fb, const struct fx_input *in) {
             /* the head, in its chest's space: a block, a visor across its front */
             const int h = w - HEAD;
             board_body_enter(&heads[h]);
-            board_block(fb, -55, 0, -45, 55, 110, 45, MAT_METAL); /* (its y up, z out in front) */
-            board_block(fb, -48, 58, 38, 48, 78, 54, MAT_DIAL);
+            if (!show_ball_off((const float[3]){0, 55, 0}, 90)) {
+                board_block(fb, -55, 0, -45, 55, 110, 45, MAT_METAL); /* (its y up, z out in front) */
+                board_block(fb, -48, 58, 38, 48, 78, 54, MAT_DIAL);
+            }
             board_body_leave();
         } else if (w < FLIER) {
             const int b = w - BONE;
             const float a[3] = {board_bones[b].a[0], board_bones[b].a[1], board_bones[b].a[2]};
             const float e[3] = {board_bones[b].b[0], board_bones[b].b[1], board_bones[b].b[2]};
-            board_bone(fb, a, e, board_bones[b].r, board_bones[b].ribs);
+            const float mid[3] = {(a[0] + e[0]) / 2, (a[1] + e[1]) / 2, (a[2] + e[2]) / 2};
+            const float half[3] = {e[0] - mid[0], e[1] - mid[1], e[2] - mid[2]};
+            if (!show_ball_off(mid, sqrtf(dot3(half, half)) + board_bones[b].r * 1.8f)) {
+                board_bone(fb, a, e, board_bones[b].r, board_bones[b].ribs);
+            }
         } else {
             struct board_xf x;
             const int f = w - FLIER;
@@ -7204,7 +7245,7 @@ static void board_frame(uint8_t *fb, const struct fx_input *in) {
     show_fringe_y0 = FX_H;
     show_fringe_y1 = -1;
     /* pulled back only: close up the picture is smoothed instead (fx_smooths) */
-    show_fringing = !show_close;
+    show_fringing = !show_close && board_robot_k <= 0;
     /* the dongle, each half (its case and cover, CAS; the keys' shadows, SHD;
      * its keys and knobs, KEY), the legs and the keys knocked off */
     board_draw_bodies(fb, in);

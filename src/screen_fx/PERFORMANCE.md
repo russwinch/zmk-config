@@ -276,6 +276,70 @@ on the sending thread; working out a band while the last is on the wire
 needs a second band buffer (~9 KB, only in the second LVGL buffer) and
 async SPI.
 
+## Board's fight (feature branch `claude/board-transform`, after 548)
+
+The halves standing as mechs and the dongle over them on spider legs
+(brief: BOARD_FIGHT.md). Measure it with `tools/fx_m4.py --board forager
+--fight --frames 200 --from 50` (the fight at once, typing kept at 90 wpm;
+`--knockout 60` for the end too). In the fight the stage labels mix: the
+bones and heads are drawn between the halves, far to near, and land in
+whichever stage is marked next, so find costs by leaving parts out
+(`-D` with an `#ifndef` round them) or with `--profile`.
+
+Where the time went at 548 (Forager, emulator, the fight 46.8 ms, worst
+57.1; on the dongle ~68 ms, ~15 fps), found by leaving each part out:
+
+| part | ms |
+|---|---|
+| the bones (24: mech limbs, the dongle's ribbed legs) | 15.6 (ribbed 9.7, plain 5.7) |
+| the halves upright (case, cover, keys) | 12.9 (keys 6.0) |
+| the edge fringe (wide shots) | 5.7 |
+| the huge dongle | 3.3 |
+| the keys' shadows | 0.9 |
+| the heads | 0.8 |
+
+The bones were mostly rows, not pixels: with every bone 2 units thick
+they still took 10.5 of the 14.5 ms. Each face of a block costs a set-up
+and a span on every row it crosses, and a long bone's faces cross many
+rows.
+
+Done, one after another (fight ms):
+
+1. **Bones and heads off the picture skipped** (`show_ball_off`, split
+   from `show_part_off`) and **no key shadows while upright**
+   (`show_upright`): 46.8 to 44.5.
+2. **Blocks square to their axes** (`board_block`): which faces show from
+   the camera's position along each axis, the normal known, each corner
+   taken to the camera once: 44.5 to 43.6.
+3. **No fringe while they stand** (`show_fringing` off for `board_robot_k
+   > 0`): 43.6 to 37.9. The fight moves too much for the edges' steps to
+   be seen, and harder edges suit its look.
+4. **The ribbed bones' core a flat strip** turned to the camera, in its
+   brightest red, rather than a block: 37.9 to 36.9.
+5. **Darker** (BOARD_FIGHT.md's look): a third of the stars and no planet
+   while fighting, and the new fixed camera angles: 36.9 to 33.6.
+
+Now (Forager): the fight 33.6 ms (worst 43.0; on the dongle ~49 ms, ~20
+fps, worst ~16); the knockout run 35.4 to 28.1 (worst 58.5 to 45.8);
+Waterfowl's fight 36.7 to 31.8. Plain Board as it was (27.7 against 27.8).
+What is left: the halves 11.1 (keys 6.4), the bones 9.2 (ribbed 5.3, plain
+3.9), the dongle 2.4, FLR ~3.5, EDG ~5.
+
+Next for the fight (most likely gain first):
+
+1. **The halves' keys as one block each** while upright and far (a key is
+   a cap and its sides, and on a far mech they are a few pixels): up to
+   ~4 ms. Or leave out the keys facing away, under the chest.
+2. **Fewer vertebrae on far legs**: 4 a bone now; 2 on a leg under ~40
+   px long. It pops as the camera eases, so switch only on a cut.
+3. **The plain limbs as one block** (no joint block) when thin on the
+   picture: ~1.5 ms.
+4. **The case's sides** (`show_extrude`, one face per outline segment):
+   upright, most of them are slivers; skip those under a pixel wide.
+5. **Rows, not faces**: a block's three faces share their edges; filling
+   its outline once and splitting each row's span by face would halve the
+   rows. Most work; it would help Showroom and the keys too.
+
 ## Measure
 
 - **On the dongle** (the only real answer): set
