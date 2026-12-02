@@ -249,7 +249,7 @@ user's own computer: a cloud session can't see USB drives.
   dithered swirl (a dead channel, up to build 541) that showed banding on
   the panel; static and slipping bands (build 412) looked like a faulty
   screen, and scanlines and a rolling bar (412-413) were dropped too.
-  The damage and the robot (`board_fliers`, `board_damage`,
+  The damage and the robot (brief and style: `src/screen_fx/BOARD_FIGHT.md`; `board_fliers`, `board_damage`,
   `board_robot_*`, feature branch): each moving part is drawn as it is
   from a camera moved into its own space (`board_body_enter`: the camera
   and lights through the inverse of a `board_xf`, scale included), so
