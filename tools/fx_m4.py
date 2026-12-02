@@ -9,6 +9,7 @@ for other screens) in ms at 64 MHz, averaged over the frames.
 
     tools/fx_m4.py [--fx 3] [--board urchin] [--frames 100] [--from 20]
                    [--compare <git ref>...] [--refs-only] [--profile [lines]]
+                   [--fight [--knockout FRAME]]
 
 Needs: arm-none-eabi-gcc with newlib (apt: gcc-arm-none-eabi
 libnewlib-arm-none-eabi), and `pip install unicorn capstone`.
@@ -38,6 +39,7 @@ CFLAGS = ["-g", "-mcpu=cortex-m4", "-mthumb", "-mfloat-abi=hard", "-mfpu=fpv4-sp
           "-fno-strict-aliasing", "-ffunction-sections", "-fdata-sections", "-fno-common"]
 MHZ = 64
 SHORTCUTS = [0]  # --shortcuts
+FIGHT = [0, 0]  # --fight, --knockout
 # fx.h's FX_TR_*
 TRANSITIONS = {"hyperspace": 1, "infect": 2, "melt": 3, "collapse": 4, "detune": 5, "tune": 6, "crt_off": 7,
                "static": 8}
@@ -46,10 +48,13 @@ STACK_TOP = 0x20100000
 DONE = 0x30000000
 
 
+DEFINES = []  # --define
+
+
 def build(src_root, out):
     """Build tools/fx_m4/m4.c against src_root's fx.c into the ELF `out`."""
     fx_dir = os.path.join(src_root, "src", "screen_fx")
-    cmd = ["arm-none-eabi-gcc", *CFLAGS, "-I", fx_dir, "--specs=nano.specs", "--specs=nosys.specs",
+    cmd = ["arm-none-eabi-gcc", *CFLAGS, *[f"-D{d}" for d in DEFINES], "-I", fx_dir, "--specs=nano.specs", "--specs=nosys.specs",
            "-nostartfiles", "-Wl,--entry=m4_run", "-Wl,--gc-sections",
            os.path.join(ROOT, "tools", "fx_m4", "m4.c"), "-lm", "-o", out]
     subprocess.run(cmd, check=True)
@@ -183,7 +188,7 @@ def run(elf, fx, board, frames, fps, theme, profile=None, kind=0, from_fx=2):
     uc.mem_map(DONE, 0x1000)
     for addr, data, _ in elf_loads(elf):
         uc.mem_write(addr, data)
-    uc.mem_write(syms["m4_args"], struct.pack("<iiiifiii", fx, frames, board, theme, fps, kind, from_fx, SHORTCUTS[0]))
+    uc.mem_write(syms["m4_args"], struct.pack("<iiiifiiiii", fx, frames, board, theme, fps, kind, from_fx, SHORTCUTS[0], *FIGHT))
 
     cycles = [0]
     block_cost = {}
@@ -276,7 +281,13 @@ def main():
     ap.add_argument("--fps", type=float, default=15, help="the frame rate the script steps at")
     ap.add_argument("--theme", type=int, default=0)
     ap.add_argument("--shortcuts", type=int, default=0,
-                    help="this many shortcuts in a row from the third frame (Board: 5 and it stands up)")
+                    help="this many shortcuts in a row from the third frame (Board: each strikes its key)")
+    ap.add_argument("--fight", action="store_true",
+                    help="Board: the halves stand up to fight at once, typing kept at 90 wpm")
+    ap.add_argument("--knockout", type=int, default=0, metavar="FRAME",
+                    help="with --fight: the left mech knocked out at this frame, for the end")
+    ap.add_argument("--define", "-D", action="append", default=[], metavar="NAME[=VALUE]",
+                    help="build with this defined, e.g. FIGHT_HIT_HP=0.15f")
     ap.add_argument("--transition", choices=TRANSITIONS,
                     help="time a transition over the whole run instead: a way in (from --base into --fx), "
                          "detune (--fx losing its signal) or tune (--base coming back through the snow); --from 0 to see all of it")
@@ -288,6 +299,8 @@ def main():
     ap.add_argument("--refs-only", action="store_true", help="only the --compare refs, not the working tree")
     args = ap.parse_args()
     SHORTCUTS[0] = args.shortcuts
+    FIGHT[:] = [int(args.fight), args.knockout]
+    DEFINES[:] = args.define
 
     with tempfile.TemporaryDirectory() as tmp:
         runs = []

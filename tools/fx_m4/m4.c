@@ -21,8 +21,11 @@ struct {
      * still of `base`; for the way out, `fx` is the screensaver and `base`
      * the screen coming back */
     int32_t kind, base;
-    int32_t shortcuts; /* this many, one after another from the third frame (Board: 5 and it stands up) */
-} m4_args = {3, 100, FX_BOARD_URCHIN, 0, 15, FX_TR_NONE, 2, 0};
+    int32_t shortcuts; /* this many, one after another from the third frame (Board: they strike) */
+    /* Board: the halves stand up to fight at once, the typing kept at 90 wpm,
+     * and from frame `knockout` (if > 0) the left one is knocked out */
+    int32_t fight, knockout;
+} m4_args = {3, 100, FX_BOARD_URCHIN, 0, 15, FX_TR_NONE, 2, 0, 0, 0};
 
 /* read back by the emulator: each frame's time, and each stage's in it */
 uint32_t m4_frame_us[M4_FRAMES];
@@ -108,7 +111,14 @@ void m4_run(void) {
     for (int f = 0; f < frames; f++) {
         const float at = (float)f / frames;
         float wpm = at < 0.2f ? 0 : at < 0.75f ? 90 * (at - 0.2f) / 0.35f : 0;
-        wpm = wpm > 90 ? 90 : wpm;
+        wpm = wpm > 90 || m4_args.fight ? 90 : wpm;
+        if (m4_args.fight && f == 0) {
+            board_fast = FIGHT_AFTER + 1;
+            board_pace = 1;
+        }
+        if (m4_args.fight && m4_args.knockout > 0 && f == m4_args.knockout) {
+            board_mech[0].hp = 0.001f; /* the next hit that lands */
+        }
         struct fx_input in = {.step = 30.0f / m4_args.fps};
         key_debt += wpm * 5 / 60 / m4_args.fps;
         while (key_debt >= 1 && in.n_keys < FX_MAX_KEYS) {
