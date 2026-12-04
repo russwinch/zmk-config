@@ -8,8 +8,9 @@ notes) and the comments in `fx.c`; speed is in PERFORMANCE.md.
 
 - Space: stars streaking past, hyperspace as you type faster, a ringed
   planet far off. Every shortcut strikes its key with lightning.
-- Damage builds with strikes: caps blown off (arcs back to their
-  switches), then lost to space, bare chrome stems with a red core, the
+- Damage builds with strikes, only while typing fast (80+ wpm; slower,
+  the caps blown off come back) and heals over 5 min otherwise: caps
+  blown off (arcs back to their switches), then lost to space, bare chrome stems with a red core, the
   cases chrome; the dongle's screen turns into a face.
 - About a minute of fast typing (45+ wpm): the halves stand up as mechs
   (keys for a chest, chrome head, red visor, ribbed limbs) and fight.

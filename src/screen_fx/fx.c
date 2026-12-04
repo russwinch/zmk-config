@@ -6148,6 +6148,8 @@ static struct {
     uint32_t seed;
 } board_fliers[BOARD_FLIERS];
 static float board_damage; /* 0..1 */
+#define DAMAGE_FAST 0.87f    /* shortcuts only add to it while typing this fast (board_pace, about 80 wpm), */
+#define DAMAGE_HEAL 9000.0f  /* and it heals from all to none over this long otherwise (30ths of a second: 5 min) */
 static float board_robot_t; /* 30ths of a second since it stood up; < 0 not */
 static uint8_t board_phase;  /* ROBOT_* */
 static float board_phase_t;  /* into it */
@@ -6239,7 +6241,7 @@ static void board_knock(int key) {
  * each time), lost keys always. */
 static uint64_t board_lost;
 static void board_damage_step(float step) {
-    board_damage = clampf(board_damage - (board_quiet > 90 && board_robot_t < 0 ? 0.0012f * step : 0), 0, 1);
+    board_damage = clampf(board_damage - (board_pace < DAMAGE_FAST && board_robot_t < 0 ? step / DAMAGE_HEAL : 0), 0, 1);
     if (board_damage < 0.25f) {
         board_lost = 0; /* healed */
     }
@@ -7191,7 +7193,9 @@ static void board_frame(uint8_t *fb, const struct fx_input *in) {
     /* the damage: each shortcut knocks keys off and adds to it */
     if (in->combo_mods && board_robot_t < 0) {
         board_knock(in->n_keys ? in->keys[in->n_keys - 1] : board_aim);
-        board_damage = clampf(board_damage + (powers ? 0.22f : 0.12f), 0, 1);
+        if (board_pace >= DAMAGE_FAST) { /* (typing normally, the caps fly off and come back) */
+            board_damage = clampf(board_damage + (powers ? 0.22f : 0.12f), 0, 1);
+        }
     }
     /* typing fast for a while: the halves stand up to fight */
     board_fast = board_pace > FIGHT_FAST ? board_fast + in->step : fmaxf(board_fast - in->step, 0);
