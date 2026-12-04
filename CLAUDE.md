@@ -249,6 +249,35 @@ user's own computer: a cloud session can't see USB drives.
   dithered swirl (a dead channel, up to build 541) that showed banding on
   the panel; static and slipping bands (build 412) looked like a faulty
   screen, and scanlines and a rolling bar (412-413) were dropped too.
+  The damage and the robot (brief and style: `src/screen_fx/BOARD_FIGHT.md`; `board_fliers`, `board_damage`,
+  `board_robot_*`, feature branch): each moving part is drawn as it is
+  from a camera moved into its own space (`board_body_enter`: the camera
+  and lights through the inverse of a `board_xf`, scale included), so
+  culling, shading and ink work unchanged; parts are sorted far to near by
+  their middles (no depth buffer). Knocked-off keys leave a bare switch
+  (`show_keys_off`), lost or taken ones a chrome stem and red core
+  (`show_keys_taken`); on Board `MAT_METAL` is that chrome and `MAT_DIAL`
+  the red (Showroom's rollers and dials otherwise). The face is drawn into
+  `show_thumb` (`board_face`). The fight (`board_mech`, `mech_root`,
+  `mech_chest`): each half a mech's chest, its limbs two-bone IK
+  (`bone_limb`) into `board_bones` (int16, rebuilt each frame), the
+  dongle scaled up behind on spines (`board_bone` with ribs). Its camera
+  has fixed shots held `FIGHT_HOLD` (`FIGHT_*`): high in a corner, low on
+  the floor, under the dongle's face, from behind it high and to one side, a cut to the hit.
+  It is darker while they stand (`show_dim`, in tones: all but the red
+  down, the red up; dim stars, no planet), with no fringe and no key
+  shadows (`show_upright`). Phases (`board_phase`, `ROBOT_*`): up after
+  `FIGHT_AFTER` of fast typing (`board_fast`), down after
+  `FIGHT_GIVE_UP` slow; a knockout (`hp`, `FIGHT_HIT_HP`) runs the end
+  (`END_*`, `board_end_step`): `board_carry` moves a whole mech, the
+  dongle's front legs' IK reaches for the winner, the glass cracks
+  (`board_crack_draw`) and stays falling after the board is reset. Build
+  the preview with `-DFIGHT_AFTER=240.0f` (8 s, not a minute) and
+  `-DFIGHT_HIT_HP=0.15f` to reach the fight and a knockout quickly.
+  Emulator (Forager): Board 28 ms, during strikes ~36 (`tools/fx_m4.py
+  --shortcuts 5 --frames 160 --from 70`), the fight ~34 (worst 43;
+  `--fight --frames 200 --from 50`, `--knockout 60` for the end): see
+  PERFORMANCE.md, Board's fight.
   Every shortcut strikes its key (`board_strikes`, two at a time):
   lightning from the sky above it, a flash a tone up, and keycap bits
   flying off, all in 3D from a seed, so nothing per bit is kept. Shortcuts

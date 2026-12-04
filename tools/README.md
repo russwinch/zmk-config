@@ -47,7 +47,12 @@ tools/fx_m4.py                          # Board on the Urchin, 100 frames
 tools/fx_m4.py --fx 7 --board waterfowl # Showroom on another board
 tools/fx_m4.py --compare origin/main    # main's code first, then yours
 tools/fx_m4.py --fx 7 --transition collapse --from 0  # the way into Showroom, over Typist
+tools/fx_m4.py --board forager --fight --frames 200 --from 50  # Board's fight (feature branch)
 ```
+
+`--fight` starts Board's fight at once (typing kept at 90 wpm); add
+`--knockout <frame>` for the end. `-D NAME=VALUE` builds with a define, to
+time the code with a part left out.
 
 With `--transition` it times a screensaver's way in (from `--base`, Typist
 by default, into `--fx`), its way out (`detune`, `tune`) or the panel going
