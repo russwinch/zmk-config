@@ -6124,9 +6124,11 @@ static void board_bone(uint8_t *fb, const float *a, const float *b, float r, int
 #define BOARD_EXPOSED 0.6f /* damage past which the cases are chrome and the dongle shows the face */
 #define ROBOT_RISE 75.0f   /* 30ths of a second standing up (and folding back) */
 #define FIGHT_FAST 0.65f   /* typing this fast (board_pace, about 45 wpm) */
-#define FIGHT_AFTER 240.0f /* for this long (30ths of a second) and they stand up to fight; */
-#define FIGHT_SLOW 0.45f   /* slower than this */
-#define FIGHT_GIVE_UP 90.0f /* for this long and they fold back down */
+#ifndef FIGHT_AFTER
+#define FIGHT_AFTER 1800.0f /* for this long (30ths of a second: a minute) and they stand up to fight; */
+#endif
+#define FIGHT_SLOW 0.3f    /* slower than this (about 20 wpm), */
+#define FIGHT_GIVE_UP 600.0f /* for this long (20 s) and they fold back down */
 /* the end, after a knockout (30ths of a second in): the loser blown apart; the dongle's front
  * legs reach for the winner, lift it to its face, and it throws it at the camera or lunges to
  * bite; the glass cracks, then falls away over the board as it was */
@@ -6747,7 +6749,7 @@ static void board_punch(int i, bool heavy) {
 
 /* How much a landed punch takes off: at 90 wpm a fight lasts about a minute. */
 #ifndef FIGHT_HIT_HP
-#define FIGHT_HIT_HP 0.022f
+#define FIGHT_HIT_HP 0.044f
 #endif
 #define FIGHT_BLOCKED 35 /* percent of punches blocked */
 
@@ -7097,13 +7099,14 @@ static void board_robot_step(const struct fx_input *in) {
         v.dist = 2000;
         v.roll = side * 3;
     } else {
-        /* over its shoulder, down onto the fight */
-        v.target[0] = 0;
-        v.target[1] = 0;
-        v.target[2] = 350;
-        v.yaw = 180 + side * 12;
-        v.pitch = 32;
-        v.dist = 2600;
+        /* from behind it, high and off to one side, down onto the fight: its
+         * shoulder and a leg in the corner, not across the picture */
+        v.target[0] = side * 150;
+        v.target[1] = -200;
+        v.target[2] = 300;
+        v.yaw = 180 + side * 52;
+        v.pitch = 50;
+        v.dist = 3000;
     }
     for (int c = 0; c < 3; c++) {
         v.target[c] += rndf() * 16 * shake;
@@ -7191,7 +7194,7 @@ static void board_frame(uint8_t *fb, const struct fx_input *in) {
         board_damage = clampf(board_damage + (powers ? 0.22f : 0.12f), 0, 1);
     }
     /* typing fast for a while: the halves stand up to fight */
-    board_fast = board_pace > FIGHT_FAST ? board_fast + in->step : fmaxf(board_fast - 2 * in->step, 0);
+    board_fast = board_pace > FIGHT_FAST ? board_fast + in->step : fmaxf(board_fast - in->step, 0);
     if (board_fast > FIGHT_AFTER && board_phase == ROBOT_OFF) {
         board_robot_begin();
     }

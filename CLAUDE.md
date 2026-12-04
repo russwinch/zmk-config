@@ -263,7 +263,7 @@ user's own computer: a cloud session can't see USB drives.
   (`bone_limb`) into `board_bones` (int16, rebuilt each frame), the
   dongle scaled up behind on spines (`board_bone` with ribs). Its camera
   has fixed shots held `FIGHT_HOLD` (`FIGHT_*`): high in a corner, low on
-  the floor, under the dongle's face, over its shoulder, a cut to the hit.
+  the floor, under the dongle's face, from behind it high and to one side, a cut to the hit.
   It is darker while they stand (`show_dim`, in tones: all but the red
   down, the red up; dim stars, no planet), with no fringe and no key
   shadows (`show_upright`). Phases (`board_phase`, `ROBOT_*`): up after
@@ -272,7 +272,8 @@ user's own computer: a cloud session can't see USB drives.
   (`END_*`, `board_end_step`): `board_carry` moves a whole mech, the
   dongle's front legs' IK reaches for the winner, the glass cracks
   (`board_crack_draw`) and stays falling after the board is reset. Build
-  the preview with `-DFIGHT_HIT_HP=0.15f` to reach a knockout quickly.
+  the preview with `-DFIGHT_AFTER=240.0f` (8 s, not a minute) and
+  `-DFIGHT_HIT_HP=0.15f` to reach the fight and a knockout quickly.
   Emulator (Forager): Board 28 ms, during strikes ~36 (`tools/fx_m4.py
   --shortcuts 5 --frames 160 --from 70`), the fight ~34 (worst 43;
   `--fight --frames 200 --from 50`, `--knockout 60` for the end): see

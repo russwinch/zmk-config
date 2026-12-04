@@ -11,12 +11,13 @@ notes) and the comments in `fx.c`; speed is in PERFORMANCE.md.
 - Damage builds with strikes: caps blown off (arcs back to their
   switches), then lost to space, bare chrome stems with a red core, the
   cases chrome; the dongle's screen turns into a face.
-- About 8 s of fast typing (45+ wpm): the halves stand up as mechs (keys
-  for a chest, chrome head, red visor, ribbed limbs) and fight. Typing on
-  a half throws its mech's punches, a shortcut a heavy one. Enough health
-  for about a minute at 90 wpm, so there is action whenever you look up.
-- Slow down for 3 s and they fold back. Fight on to a knockout: the loser
-  blown apart, the dongle grabs the winner and throws it at the camera or
+- About a minute of fast typing (45+ wpm): the halves stand up as mechs
+  (keys for a chest, chrome head, red visor, ribbed limbs) and fight.
+  Typing on a half throws its mech's punches, a shortcut a heavy one.
+  Enough health for about half a minute at 90 wpm, so there is action
+  whenever you look up.
+- Slow right down (under ~20 wpm) for 20 s and they fold back. Fight on
+  to a knockout: the loser blown apart, the dongle grabs the winner and throws it at the camera or
   lunges to bite, the glass cracks and falls away over the board as it
   was, healed.
 
@@ -35,7 +36,8 @@ notes) and the comments in `fx.c`; speed is in PERFORMANCE.md.
   the brightest things; space dim, a third of the stars, no planet. Fixed
   camera angles held ~6 s, as in a survival horror game: high in a
   corner, low on the floor with the mechs towering, under the dongle's
-  face, over its shoulder; a cut to a hit only on a heavy one (or 1 in
+  face, from behind it high and to one side (the dongle at the
+  edge, not across the picture); a cut to a hit only on a heavy one (or 1 in
   10). Only during the fight: the themes and plain Board stay as they
   are, and a light theme's space stays light (the mechs still darken).
 - Bold, matching colours within the theme; red is danger.
