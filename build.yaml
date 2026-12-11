@@ -60,8 +60,9 @@ include:
     # no deep sleep: no keys to wake it (overrides config/default.conf)
     cmake-args: -DCONFIG_ZMK_SLEEP=n
   - board: nice_nano//zmk
-    shield: waterfowl_left nice_view_adapter nice_view
-    # peripheral; the dongle sends its nice!view the output and the other battery
+    # TRIAL (branch only): no screen driver, so this half's firmware matches
+    # the right half's, to see whether the screen is what drains it
+    shield: waterfowl_left
     cmake-args: -DCONFIG_ZMK_SPLIT_ROLE_CENTRAL=n
     artifact-name: waterfowl_left_peripheral_for_dongle
 
