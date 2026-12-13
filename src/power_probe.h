@@ -7,18 +7,10 @@
 #include <zephyr/sys/util.h>
 #include <zephyr/bluetooth/uuid.h>
 
+#include "half_probe_draw.h" // the flags
+
 #define POWER_PROBE_SERVICE_UUID BT_UUID_128_ENCODE(0x7a1d0001, 0x5c3e, 0x4b8e, 0x9e2f, 0x2b6c1f0d9a01)
 #define POWER_PROBE_VALUE_UUID BT_UUID_128_ENCODE(0x7a1d0002, 0x5c3e, 0x4b8e, 0x9e2f, 0x2b6c1f0d9a01)
-
-#define POWER_PROBE_VALID BIT(0)
-#define POWER_PROBE_DCDC BIT(1)         // REG1 (1.3 V core) on its DC-DC converter
-#define POWER_PROBE_DCDC0 BIT(2)        // REG0 (VDDH to VDD) on its DC-DC converter
-#define POWER_PROBE_HIGH_VOLTAGE BIT(3) // powered through VDDH (REG0 in use)
-#define POWER_PROBE_VCC BIT(4)          // external power (P0.13) on
-#define POWER_PROBE_CPU_KNOWN BIT(5)
-
-#define POWER_PROBE_UNKNOWN 0xffff
-#define POWER_PROBE_NO_PIN 0xff
 
 // Shares in hundredths of a percent, little endian; 19 bytes.
 struct power_probe {

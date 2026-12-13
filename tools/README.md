@@ -61,8 +61,10 @@ transition's own rows apart from the animation's frame.
 
 ## half_status_preview.py
 
-Draws the left half's nice!view screen for a few made-up states, into
+Draws the halves' nice!view screen for a few made-up states, into
 `half_status_preview_out/half_status.png` (needs gcc, git and Pillow).
+`--probe` draws the power probe's page instead (`HALF_POWER_PROBE`), left
+and right, into `half_status_preview_out/probe.png`.
 
 ## boards.py
 

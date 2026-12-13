@@ -127,16 +127,19 @@ config DONGLE_HALF_INFO
       itself (no dongle), for the right half's bolt on its screen.
 
 config HALF_POWER_PROBE
-    bool "Profile the halves' power: each half measures, the dongle shows it"
+    bool "Profile the halves' power: each half measures it and shows it"
     depends on ZMK_SPLIT && SOC_SERIES_NRF52X
-    select THREAD_RUNTIME_STATS if !ZMK_SPLIT_ROLE_CENTRAL
+    select THREAD_RUNTIME_STATS if !SHIELD_PROSPECTOR_ADAPTER
     help
-      For finding what drains the halves; off normally. Each half that is
-      a peripheral samples, about 25 times a second, whether its radio and
-      crystal clock are on, and keeps the CPU's busy time
-      (src/half_power_probe.c); the dongle reads it once a minute and shows
-      it at the top of every screen but Debug and Keys
-      (src/dongle_power_probe.c):
+      For finding what drains the halves; off normally. Each half samples,
+      about 25 times a second, whether its radio and crystal clock are on
+      and whether it is connected, keeps the CPU's busy time, counts keys,
+      turns and links lost, and works out its draw from its battery's
+      voltage (src/half_power_probe.c). Its nice!view shows all of it, with
+      graphs of the last hour, in place of the status screen
+      (src/half_probe_draw.c says what each line is). The dongle reads each
+      half's shares once a minute and shows them at the top of every screen
+      but Debug and Keys (src/dongle_power_probe.c):
         CPU% RAD% HFX%  share of the time busy / on; ~MW an estimate
           L, R  since the half started; l, r  the last minute
         L 7.5MS L 30 DC11H V1  the link's interval and peripheral latency;
@@ -145,7 +148,8 @@ config HALF_POWER_PROBE
           SPIM/TWIM0-3, SAADC, USBD, PWM0-3, QSPI, I2S, PDM, COMP), pins
           whose pull fights their level and the first (port.pin), seconds
           since the read, the last read's error
-      The half's sampling costs it a few microamps.
+      The half's sampling costs it a few microamps, its screen a redraw a
+      minute.
 
 config HALF_BATTERY_MAH
     int "Capacity of each half's battery, mAh"

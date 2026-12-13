@@ -140,6 +140,13 @@ static uint32_t fine_tenths(uint16_t zmk_mv) {
 static uint32_t fine_tenths(uint16_t zmk_mv) { return 0; }
 #endif
 
+// ZMK's last battery reading, in tenths of a millivolt (finer on a nice!nano); 0 when there is none.
+uint32_t half_battery_tenths_mv(void) {
+    const uint16_t mv = last_millivolts();
+    const uint32_t fine = mv ? fine_tenths(mv) : 0;
+    return fine ? fine : mv * 10U;
+}
+
 static void voltage_cb(struct k_work *work);
 static K_WORK_DELAYABLE_DEFINE(voltage_work, voltage_cb);
 
