@@ -148,6 +148,11 @@ user's own computer: a cloud session can't see USB drives.
   unplugging, times the voltage now, and the charging estimate adds `CONFIG_HALF_CHARGE_MA`
   over `CONFIG_HALF_BATTERY_MAH` (per keyboard `.conf`) to the last level
   before plugging in.
+- The 32 MHz crystal: started with USB power (after flashing), the
+  bootloader hands over with it running, Zephyr's clock driver never sees it
+  start and keeps it on for good (~0.25 mA, a half's whole budget again).
+  `src/crystal_at_start.c` stops it before the driver starts. A stuck
+  crystal shows on the halves' power probe as `HF1S` (driver "starting").
 - `src/dongle_screen_fx.c` parks LVGL and writes frames straight to the panel
   (through its MIPI DBI bus, not `display_write`: a wire thread sends one half
   of the band buffer while the sending thread doubles the other);
