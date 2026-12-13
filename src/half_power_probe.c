@@ -45,6 +45,7 @@
 #include <zmk/event_manager.h>
 #include <zmk/events/position_state_changed.h>
 #include <zmk/events/sensor_event.h>
+#include <zmk/events/usb_conn_state_changed.h>
 #include <zmk/usb.h>
 
 #include "battery_curve.h"
@@ -79,9 +80,21 @@ __weak uint32_t half_battery_tenths_mv(void) { return 0; }
 /* --- counting ------------------------------------------------------------------- */
 
 static atomic_t keys, keys_minute, turns, drops, conns;
+static atomic_t usb_plugs, unplugged_ms; // times on USB power; uptime it last went (0: not yet)
 static uint32_t reset_reason;
 
 static int probe_listener(const zmk_event_t *eh) {
+    if (as_zmk_usb_conn_state_changed(eh) != NULL) {
+        static bool was;
+        const bool now = zmk_usb_is_powered();
+        if (now && !was) {
+            atomic_inc(&usb_plugs);
+        } else if (!now && was) {
+            atomic_set(&unplugged_ms, (atomic_val_t)MAX(k_uptime_get_32(), 1));
+        }
+        was = now;
+        return ZMK_EV_EVENT_BUBBLE;
+    }
     const struct zmk_position_state_changed *pos = as_zmk_position_state_changed(eh);
     if (pos != NULL) {
         if (pos->state) {
@@ -97,6 +110,7 @@ static int probe_listener(const zmk_event_t *eh) {
 ZMK_LISTENER(half_power_probe, probe_listener);
 ZMK_SUBSCRIPTION(half_power_probe, zmk_position_state_changed);
 ZMK_SUBSCRIPTION(half_power_probe, zmk_sensor_event);
+ZMK_SUBSCRIPTION(half_power_probe, zmk_usb_conn_state_changed);
 
 static void connected(struct bt_conn *conn, uint8_t err) {
     if (!err) {
@@ -154,7 +168,7 @@ static uint16_t enabled_peripherals(void) {
 }
 
 // Pins whose pull fights what they read: how many, and the first (port * 32 + pin).
-static void pull_leaks(uint8_t *count, uint8_t *first) {
+static void pull_leaks(uint8_t *count, uint8_t first[2]) {
     NRF_GPIO_Type *const ports[] = {
         NRF_P0,
 #if defined(NRF52840_XXAA)
@@ -163,7 +177,7 @@ static void pull_leaks(uint8_t *count, uint8_t *first) {
     };
     static const uint8_t pins[] = {32, 16};
     *count = 0;
-    *first = POWER_PROBE_NO_PIN;
+    first[0] = first[1] = POWER_PROBE_NO_PIN;
     for (size_t p = 0; p < ARRAY_SIZE(ports); p++) {
         const uint32_t in = ports[p]->IN;
         for (int i = 0; i < pins[p]; i++) {
@@ -173,8 +187,8 @@ static void pull_leaks(uint8_t *count, uint8_t *first) {
             const uint32_t pull = (cnf & GPIO_PIN_CNF_PULL_Msk) >> GPIO_PIN_CNF_PULL_Pos;
             const bool high = in & BIT(i);
             if (input && ((pull == GPIO_PIN_CNF_PULL_Pullup && !high) || (pull == GPIO_PIN_CNF_PULL_Pulldown && high))) {
-                if (*count == 0) {
-                    *first = (uint8_t)(p * 32 + i);
+                if (*count < 2) {
+                    first[*count] = (uint8_t)(p * 32 + i);
                 }
                 *count += *count < 255;
             }
@@ -333,7 +347,12 @@ static void publish(bool minute_done) {
     sys_put_le16(hfxo[1], v.hfxo_minute);
     const uint16_t peripherals = enabled_peripherals();
     sys_put_le16(peripherals, v.peripherals);
-    pull_leaks(&v.leaks, &v.leak_pin);
+    uint8_t leak_pins[2];
+    pull_leaks(&v.leaks, leak_pins);
+    v.leak_pin = leak_pins[0];
+    static const char lf_sources[] = {'R', 'X', 'S', '?'};
+    const bool hfclk_run = NRF_CLOCK->HFCLKRUN & CLOCK_HFCLKRUN_STATUS_Msk;
+    const char lfclk = lf_sources[NRF_CLOCK->LFCLKSRCCOPY & 3];
 
     const uint32_t tenths = half_battery_tenths_mv();
     const bool usb = zmk_usb_is_powered();
@@ -373,6 +392,12 @@ static void publish(bool minute_done) {
         s->peripherals = peripherals;
         s->leaks = v.leaks;
         s->leak_pin = v.leak_pin;
+        memcpy(s->leak_pins, leak_pins, sizeof(leak_pins));
+        s->hfclk_run = hfclk_run;
+        s->lfclk = lfclk;
+        s->usb_plugs = (uint16_t)MIN(atomic_get(&usb_plugs), UINT16_MAX);
+        const uint32_t off_ms = (uint32_t)atomic_get(&unplugged_ms);
+        s->unplugged_s = s->usb_plugs && !usb && off_ms ? (k_uptime_get_32() - off_ms) / 1000 : UINT32_MAX;
         if (minute_done) {
             push(s->hist_est, (uint16_t)MIN(est_minute, 0xfffe));
             push(s->hist_radio, radio[1]);
