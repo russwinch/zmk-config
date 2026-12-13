@@ -1,7 +1,9 @@
 /*
- * Every left half with a nice!view (Waterfowl, Aurora Corne): a screen
- * showing both halves' batteries and the keyboard's output (USB, or the
- * active Bluetooth profile), in place of ZMK's stock picture.
+ * Every half with a nice!view (the Waterfowl's and Aurora Corne's left
+ * halves, the Corne's right half too): a screen showing both halves'
+ * batteries and the keyboard's output (USB, or the active Bluetooth
+ * profile), in place of ZMK's stock picture. While the halves' power is
+ * profiled (HALF_POWER_PROBE), the half's probe instead.
  *
  * On its own the left half is the central and knows all of it: its own
  * battery, the right half's (which it fetches), whether the right half is on
@@ -228,6 +230,7 @@ static K_WORK_DELAYABLE_DEFINE(flash_work, flash_work_cb);
 static struct half_status_view current_view(void) {
     struct half_status_view v;
     memset(&v, 0, sizeof(v)); // padding too, for the memcmp in redraw()
+    v.right = HALF_IS_RIGHT;
 
     v.own_battery = zmk_battery_state_of_charge();
 #if IS_ENABLED(CONFIG_USB_DEVICE_STACK)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render the left half's nice!view screen behind the dongle on this computer.
+"""Render the halves' nice!view screen on this computer.
 
 The drawing (src/half_status_draw.c) is plain LVGL, so this compiles it with
 LVGL and tools/half_status_preview/main.c and saves what the panel would show,
@@ -27,7 +27,7 @@ TOOL_DIR = REPO / "tools" / "half_status_preview"
 LVGL_URL = "https://github.com/lvgl/lvgl"
 LVGL_VERSION = "v9.2.2"
 CASES = ["bluetooth", "paired", "free", "usb", "charging", "right_charging", "estimate", "estimate_off",
-         "right_estimate", "not_known", "waiting", "no_dongle"]
+         "right_estimate", "not_known", "waiting", "no_dongle", "right_half"]
 SCALE = 4
 
 

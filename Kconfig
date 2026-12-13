@@ -62,7 +62,7 @@ config WATERFOWL_DONGLE_HALF_STATUS_REFRESH_S
     depends on WATERFOWL_DONGLE_HALF_STATUS
 
 config WATERFOWL_HALF_STATUS_SCREEN
-    bool "nice!view screen for a left half: both batteries and the output"
+    bool "nice!view screen for a half: both batteries and the output"
     depends on SHIELD_NICE_VIEW && ZMK_DISPLAY && ZMK_SPLIT
     depends on !NICE_VIEW_WIDGET_STATUS
     imply ZMK_SPLIT_BLE_CENTRAL_BATTERY_LEVEL_FETCHING if ZMK_SPLIT_ROLE_CENTRAL
@@ -78,8 +78,9 @@ config WATERFOWL_HALF_STATUS_SCREEN
       left half (the central) knows all of it; behind the dongle the dongle
       sends what the half can't know, to the half_status behavior node
       (config/half_status.dtsi). Needs NICE_VIEW_WIDGET_STATUS=n (the stock
-      screen). Turned on for every left half with a nice!view in
-      config/nice_view.conf.
+      screen). Turned on for every half with a nice!view in
+      config/nice_view.conf. A right half (from its shield) shows its own
+      battery second, under the left's.
 
 # --- Whether each half is charging, and its battery's voltage and draw
 #     (src/half_charging.c, src/dongle_half_info.c, src/dongle_half_drain.c) ---
