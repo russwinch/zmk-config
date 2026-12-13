@@ -21,8 +21,9 @@
  *                      radio's), requests left after unplugging that were
  *                      let go, times on USB power, minutes since unplugged
  *
- * then four graphs of the last 64 minutes, newest on the right, each scaled
- * to its largest (said beside its name): the estimate in mW (with a dot
+ * Drawn once a minute, and a second after a knob stops turning. Then four
+ * graphs of the last 64 minutes, newest on the right, each scaled to its
+ * largest (said beside its name): the estimate in mW (with a dot
  * under each minute keys were pressed), the radio's and CPU's shares, and
  * the battery's millivolts (lowest to highest).
  */
