@@ -49,8 +49,8 @@ struct half_probe_view {
     bool hfclk_run;        // HFCLKSTART triggered: someone holds the crystal on
     uint8_t hf_refs;       // requests for the crystal held through Zephyr's clock control (USB's
                            // among them; not the radio's, which go their own way)
-    uint8_t hf_freed;      // holds left behind after unplugging, let go (HALF_POWER_PROBE)
-    bool hf_restored;      // the radio's hold, let go, was put back as the link dropped
+    bool hf_left_on;       // the crystal was found running at start-up, left on by the
+                           // bootloader, and stopped (src/crystal_at_start.c)
     char hf_status;        // clock control's driver: - off, S starting, N on, U unknown
     uint16_t usb_plugs;    // times on USB power since the start
     uint32_t unplugged_s;  // seconds since USB power last went; UINT32_MAX never
