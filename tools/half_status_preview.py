@@ -6,6 +6,8 @@ LVGL and tools/half_status_preview/main.c and saves what the panel would show,
 for a few made-up states, without flashing anything:
 
     tools/half_status_preview.py          # -> half_status_preview_out/half_status.png
+    tools/half_status_preview.py --probe  # -> half_status_preview_out/probe.png, the power
+                                          #    probe's page (HALF_POWER_PROBE), left and right
 
 LVGL is fetched once into half_status_preview_out/ (a few MB) and built there.
 It is the version Zephyr 4.1 ships, which is what the pinned ZMK uses; if ZMK
@@ -55,9 +57,13 @@ def lvgl_library(cache: Path) -> tuple[Path, Path]:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--out", type=Path, default=REPO / "half_status_preview_out")
+    parser.add_argument("--probe", action="store_true", help="the power probe's page instead")
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(exist_ok=True)
+    if args.probe:
+        probe(out)
+        return
 
     src, lib = lvgl_library(out)
     exe = out / "half_status_preview"
@@ -82,6 +88,24 @@ def main() -> None:
         draw.text((x, gap // 2), case, fill=(255, 255, 255))
         sheet.paste(tile, (x, gap + label_h))
     path = out / "half_status.png"
+    sheet.save(path)
+    print(path)
+
+
+def probe(out: Path) -> None:
+    """The power probe's page, left and right, side by side (no LVGL needed)."""
+    exe = out / "probe_preview"
+    subprocess.run(["gcc", "-O1", "-Wall", f"-I{REPO / 'src'}", str(TOOL_DIR / "probe_main.c"),
+                    str(REPO / "src" / "half_probe_draw.c"), "-lm", "-o", str(exe)], check=True)
+    subprocess.run([str(exe), str(out)], check=True)
+    pages = [Image.open(out / f"probe_{side}.pgm") for side in ("left", "right")]
+    w, h = pages[0].size
+    gap = 8
+    sheet = Image.new("L", (2 * w + 3 * gap, h + 2 * gap), 90)
+    for i, page in enumerate(pages):
+        sheet.paste(page, (gap + i * (w + gap), gap))
+    sheet = sheet.resize((sheet.width * SCALE, sheet.height * SCALE), Image.NEAREST)
+    path = out / "probe.png"
     sheet.save(path)
     print(path)
 

@@ -47,10 +47,17 @@
 #endif
 
 #include "battery_refresh.h"
+
+// While the halves' power is profiled, the screen shows this half's probe instead
+#define HALF_PROBE_SCREEN IS_ENABLED(CONFIG_HALF_POWER_PROBE)
 #include "half_status.h"
 #include "half_status_draw.h"
 #if IS_ENABLED(CONFIG_DONGLE_HALF_INFO)
 #include "dongle_half_info.h"
+#endif
+#if HALF_PROBE_SCREEN
+#include "half_power_probe.h"
+BUILD_ASSERT(HALF_PROBE_W == HALF_STATUS_DRAW_W && HALF_PROBE_H == HALF_STATUS_DRAW_H);
 #endif
 
 LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
@@ -283,6 +290,13 @@ static void redraw(void) {
     if (upright_canvas == NULL) {
         return; // screen not built yet
     }
+#if HALF_PROBE_SCREEN
+    static struct half_probe_view probe; // off the display thread's stack
+    half_power_probe_view(&probe);
+    const uint8_t fg = IS_ENABLED(CONFIG_NICE_VIEW_WIDGET_INVERTED) ? 0xff : 0x00;
+    half_probe_draw(lv_canvas_get_draw_buf(upright_canvas)->data,
+                    lv_draw_buf_width_to_stride(HALF_STATUS_DRAW_W, CANVAS_COLOR_FORMAT), fg, (uint8_t)~fg, &probe);
+#else
     struct half_status_view v = current_view();
     // a bolt beside an estimated level flashes: drawn again for each change
     if ((v.charging && v.estimate) || (v.other_charging && v.other_estimate)) {
@@ -298,6 +312,7 @@ static void redraw(void) {
     drawn = true;
 
     half_status_draw(upright_canvas, &v, FG, BG);
+#endif
     const uint32_t src_stride =
         lv_draw_buf_width_to_stride(HALF_STATUS_DRAW_W, CANVAS_COLOR_FORMAT);
     const uint32_t dst_stride =

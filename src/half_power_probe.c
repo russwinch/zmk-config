@@ -1,25 +1,35 @@
 /*
- * A half's power probe (HALF_POWER_PROBE): what keeps it awake, for the
- * dongle to read and show (src/dongle_power_probe.c). For profiling only:
- * it wakes the half about 25 times a second to sample, a few microamps.
+ * A half's power probe (HALF_POWER_PROBE): what keeps it awake. Shown on
+ * its own nice!view (src/half_probe_draw.c, through
+ * src/half_status_screen.c) and read by the dongle (src/dongle_power_probe.c).
+ * For profiling only: it wakes the half about 25 times a second to sample,
+ * a few microamps, and its screen is redrawn once a minute.
  *
  * Sampled at random moments (20-60 ms apart, so as not to beat with the
  * radio's connection events): whether the radio is on (any state but
- * disabled, ramping up included) and whether the crystal clock (HFXO) is
- * running. The share of samples each was on is the share of the time.
- * The CPU's share is Zephyr's thread usage: all but the idle thread's time.
- * Interrupts that run while idle (the radio's) count as idle, so it is low
- * by those.
+ * disabled, ramping up included), whether the crystal clock (HFXO) is
+ * running and whether the half is connected. The share of samples each was
+ * on is the share of the time. The CPU's share is Zephyr's thread usage: all
+ * but the idle thread's time. Interrupts that run while idle (the radio's)
+ * count as idle, so it is low by those.
  *
- * And as it is now: the link's interval and peripheral latency, as the
- * dongle set them; which peripherals are switched on; the regulators;
- * whether VCC (P0.13, the external power) is on; and the pins whose pull
- * resistor is fighting what they read (pulled up but low, or down but
- * high), each ~0.25 mA through the nRF's ~13 kOhm.
+ * Once a minute, as it is then: the link's interval and peripheral latency,
+ * which peripherals are switched on, the regulators, whether VCC (P0.13,
+ * the external power) is on, the pins whose pull resistor is fighting what
+ * they read (pulled up but low, or down but high: each ~0.25 mA through
+ * the nRF's ~13 kOhm); the battery, and the draw worked out from its
+ * voltage falling (a line through a reading a minute, as the dongle does:
+ * src/dongle_half_drain.c), and an estimate from the shares with the
+ * nRF52840's datasheet currents. And counted: keys pressed, knob turns,
+ * links lost, and why the half last started (RESETREAS: OFF is waking from
+ * sleep). The last HALF_PROBE_HISTORY minutes of the estimate, the radio's
+ * and CPU's shares, the battery's voltage and the keys are kept for graphs.
  *
- * All in one characteristic of a service of its own, 19 bytes (fits a read
- * by UUID at the smallest MTU), updated once a minute.
+ * For the dongle: one characteristic of a service of its own, 19 bytes
+ * (fits a read by UUID at the smallest MTU), updated once a minute.
  */
+
+#include <string.h>
 
 #include <zephyr/kernel.h>
 #include <zephyr/init.h>
@@ -31,9 +41,19 @@
 #include <zephyr/sys/util.h>
 #include <nrfx.h>
 
+#include <zmk/battery.h>
+#include <zmk/event_manager.h>
+#include <zmk/events/position_state_changed.h>
+#include <zmk/events/sensor_event.h>
+#include <zmk/usb.h>
+
+#include "battery_curve.h"
+#include "half_power_probe.h"
+#include "half_status.h"
 #include "power_probe.h"
 
-static struct power_probe value; // under lock
+static struct power_probe value;     // under lock: for the dongle
+static struct half_probe_view shown; // under lock: for the screen
 static struct k_spinlock lock;
 
 static ssize_t read_value(struct bt_conn *conn, const struct bt_gatt_attr *attr, void *buf, uint16_t len,
@@ -47,42 +67,54 @@ BT_GATT_SERVICE_DEFINE(power_probe_svc, BT_GATT_PRIMARY_SERVICE(BT_UUID_DECLARE_
                        BT_GATT_CHARACTERISTIC(BT_UUID_DECLARE_128(POWER_PROBE_VALUE_UUID), BT_GATT_CHRC_READ,
                                               BT_GATT_PERM_READ, read_value, NULL, NULL));
 
-/* --- sampling ------------------------------------------------------------------ */
+void half_power_probe_view(struct half_probe_view *out) {
+    K_SPINLOCK(&lock) { *out = shown; }
+}
 
-#define MINUTE_MS 60000
+// For the screen; a left half's nice!view without the status screen has none.
+__weak void half_status_screen_redraw(void) {}
+// For the battery; builds without src/half_charging.c have none.
+__weak uint32_t half_battery_tenths_mv(void) { return 0; }
 
-struct counts {
-    uint32_t samples, radio, hfxo;
-    uint64_t cycles, busy; // the CPU's: all, and not idle
+/* --- counting ------------------------------------------------------------------- */
+
+static atomic_t keys, keys_minute, turns, drops, conns;
+static uint32_t reset_reason;
+
+static int probe_listener(const zmk_event_t *eh) {
+    const struct zmk_position_state_changed *pos = as_zmk_position_state_changed(eh);
+    if (pos != NULL) {
+        if (pos->state) {
+            atomic_inc(&keys);
+            atomic_inc(&keys_minute);
+        }
+    } else if (as_zmk_sensor_event(eh) != NULL) {
+        atomic_inc(&turns);
+    }
+    return ZMK_EV_EVENT_BUBBLE;
+}
+
+ZMK_LISTENER(half_power_probe, probe_listener);
+ZMK_SUBSCRIPTION(half_power_probe, zmk_position_state_changed);
+ZMK_SUBSCRIPTION(half_power_probe, zmk_sensor_event);
+
+static void connected(struct bt_conn *conn, uint8_t err) {
+    if (!err) {
+        atomic_inc(&conns);
+    }
+}
+
+static void disconnected(struct bt_conn *conn, uint8_t reason) {
+    atomic_dec(&conns);
+    atomic_inc(&drops);
+}
+
+BT_CONN_CB_DEFINE(half_power_probe_cb) = {
+    .connected = connected,
+    .disconnected = disconnected,
 };
 
-static struct counts all, minute;
-static uint32_t minute_from_ms;
-static uint32_t last_cycles;
-static uint64_t last_idle;
-
-static uint16_t share(uint64_t part, uint64_t whole) { // in hundredths of a percent
-    return whole ? (uint16_t)MIN(part * 10000 / whole, 10000) : POWER_PROBE_UNKNOWN;
-}
-
-static void cpu_take(void) {
-#if IS_ENABLED(CONFIG_SCHED_THREAD_USAGE_ALL)
-    k_thread_runtime_stats_t stats;
-    if (k_thread_runtime_stats_all_get(&stats) != 0) {
-        return;
-    }
-    const uint32_t now = k_cycle_get_32();
-    const uint32_t cycles = now - last_cycles;
-    const uint64_t idle = stats.idle_cycles - last_idle;
-    last_cycles = now;
-    last_idle = stats.idle_cycles;
-    const uint64_t busy = idle < cycles ? cycles - idle : 0;
-    all.cycles += cycles;
-    all.busy += busy;
-    minute.cycles += cycles;
-    minute.busy += busy;
-#endif
-}
+/* --- what is switched on --------------------------------------------------------- */
 
 struct link_find {
     uint8_t interval, latency;
@@ -163,46 +195,230 @@ static uint8_t flags_now(void) {
     return f;
 }
 
-static void publish(void) {
+/* --- the shares ------------------------------------------------------------------ */
+
+struct counts {
+    uint32_t samples, radio, hfxo, linked;
+    uint64_t cycles, busy; // the CPU's: all, and not idle
+};
+
+static struct counts all, minute;
+static uint32_t last_cycles;
+static uint64_t last_idle;
+
+static uint16_t share(uint64_t part, uint64_t whole) { // in hundredths of a percent
+    return whole ? (uint16_t)MIN(part * 10000 / whole, 10000) : POWER_PROBE_UNKNOWN;
+}
+
+static void cpu_take(void) {
+#if IS_ENABLED(CONFIG_SCHED_THREAD_USAGE_ALL)
+    k_thread_runtime_stats_t stats;
+    if (k_thread_runtime_stats_all_get(&stats) != 0) {
+        return;
+    }
+    const uint32_t now = k_cycle_get_32();
+    const uint32_t cycles = now - last_cycles;
+    const uint64_t idle = stats.idle_cycles - last_idle;
+    last_cycles = now;
+    last_idle = stats.idle_cycles;
+    const uint64_t busy = idle < cycles ? cycles - idle : 0;
+    all.cycles += cycles;
+    all.busy += busy;
+    minute.cycles += cycles;
+    minute.busy += busy;
+#endif
+}
+
+/* --- the draw from the battery's voltage (as src/dongle_half_drain.c) -------------- */
+
+#define SETTLE_MIN 20 // settling after unplugging (or starting) while it falls SETTLE_FALL_MV in this
+#define SETTLE_FALL_MV 8
+#define TREND_N (SETTLE_MIN + 1)
+#define ROUGH_UNDER_MIN 60 // a limit (<) until the line spans this long
+
+struct fit {
+    uint32_t n;
+    double t, e, tt, te; // hours and mAh, from the first reading
+    double e0;
+    uint32_t last_tenths;
+};
+
+static struct fit fit;
+static bool settling = true;
+static uint16_t trend[TREND_N]; // a reading a minute (0.1 mV)
+static int trend_at;
+
+static double charge_mah(uint32_t tenths) {
+    return battery_curve_percent(tenths) / 100.0 * CONFIG_HALF_BATTERY_MAH;
+}
+
+static void drain_take(uint32_t tenths, bool usb) {
+    trend[trend_at] = (uint16_t)MIN(tenths, UINT16_MAX);
+    const uint16_t before = trend[(trend_at + 1) % TREND_N]; // SETTLE_MIN ago
+    trend_at = (trend_at + 1) % TREND_N;
+    if (usb || tenths == 0) {
+        settling = true;
+        fit = (struct fit){0};
+        return;
+    }
+    if (settling) {
+        if (before != 0) {
+            settling = before >= tenths + SETTLE_FALL_MV * 10;
+        }
+        fit = (struct fit){0};
+    }
+    const double e = charge_mah(tenths);
+    if (fit.n == 0) {
+        fit.e0 = e;
+    }
+    const double t = fit.n / 60.0; // a reading a minute
+    fit.n++;
+    fit.t += t;
+    fit.e += e - fit.e0;
+    fit.tt += t * t;
+    fit.te += t * (e - fit.e0);
+    fit.last_tenths = tenths;
+}
+
+// Hundredths of a mW, or -1 while there is too little.
+static int32_t drain_hmw(bool *rough) {
+    *rough = settling || fit.n < ROUGH_UNDER_MIN;
+    if (fit.n < 10) {
+        return -1;
+    }
+    const double sxx = fit.tt - fit.t * fit.t / fit.n;
+    if (sxx <= 0) {
+        return -1;
+    }
+    const double ma = -(fit.te - fit.t * fit.e / fit.n) / sxx;
+    return (int32_t)CLAMP(ma * fit.last_tenths / 10000.0 * 100 + 0.5, 0, 99999);
+}
+
+/* --- the minute's figures ---------------------------------------------------------- */
+
+// Estimated draw, hundredths of a mW, from shares in hundredths of a percent.
+static uint32_t estimate(uint16_t cpu, uint16_t radio, uint16_t hfxo, uint8_t leaks, bool dcdc, uint32_t tenths) {
+    uint32_t ma = 0; // hundredths of a mA
+    ma += cpu == POWER_PROBE_UNKNOWN ? 0 : cpu * (dcdc ? 33u : 63u) / 1000;
+    ma += radio == POWER_PROBE_UNKNOWN ? 0 : radio * (dcdc ? 64u : 130u) / 1000;
+    ma += hfxo == POWER_PROBE_UNKNOWN ? 0 : hfxo * 25u / 10000;
+    ma += leaks * 25u;
+    return ma * tenths / 10000;
+}
+
+static void push(uint16_t *h, uint16_t v) {
+    memmove(h, h + 1, (HALF_PROBE_HISTORY - 1) * sizeof(*h));
+    h[HALF_PROBE_HISTORY - 1] = v;
+}
+
+static void publish(bool minute_done) {
     struct link_find link = {0, 0};
     bt_conn_foreach(BT_CONN_TYPE_LE, link_cb, &link);
+    const bool cpu_known = IS_ENABLED(CONFIG_SCHED_THREAD_USAGE_ALL);
+
     struct power_probe v = {
         .flags = flags_now(),
         .interval = link.interval,
         .latency = link.latency,
     };
-    const bool cpu = IS_ENABLED(CONFIG_SCHED_THREAD_USAGE_ALL);
-    sys_put_le16(cpu ? share(all.busy, all.cycles) : POWER_PROBE_UNKNOWN, v.cpu_all);
-    sys_put_le16(share(all.radio, all.samples), v.radio_all);
-    sys_put_le16(share(all.hfxo, all.samples), v.hfxo_all);
-    sys_put_le16(cpu ? share(minute.busy, minute.cycles) : POWER_PROBE_UNKNOWN, v.cpu_minute);
-    sys_put_le16(share(minute.radio, minute.samples), v.radio_minute);
-    sys_put_le16(share(minute.hfxo, minute.samples), v.hfxo_minute);
-    sys_put_le16(enabled_peripherals(), v.peripherals);
+    const uint16_t cpu[2] = {cpu_known ? share(all.busy, all.cycles) : POWER_PROBE_UNKNOWN,
+                             cpu_known ? share(minute.busy, minute.cycles) : POWER_PROBE_UNKNOWN};
+    const uint16_t radio[2] = {share(all.radio, all.samples), share(minute.radio, minute.samples)};
+    const uint16_t hfxo[2] = {share(all.hfxo, all.samples), share(minute.hfxo, minute.samples)};
+    sys_put_le16(cpu[0], v.cpu_all);
+    sys_put_le16(radio[0], v.radio_all);
+    sys_put_le16(hfxo[0], v.hfxo_all);
+    sys_put_le16(cpu[1], v.cpu_minute);
+    sys_put_le16(radio[1], v.radio_minute);
+    sys_put_le16(hfxo[1], v.hfxo_minute);
+    const uint16_t peripherals = enabled_peripherals();
+    sys_put_le16(peripherals, v.peripherals);
     pull_leaks(&v.leaks, &v.leak_pin);
-    K_SPINLOCK(&lock) { value = v; }
+
+    const uint32_t tenths = half_battery_tenths_mv();
+    const bool usb = zmk_usb_is_powered();
+    if (minute_done) {
+        drain_take(tenths, usb);
+    }
+    const bool dcdc = v.flags & POWER_PROBE_DCDC;
+    const uint32_t est_all = estimate(cpu[0], radio[0], hfxo[0], v.leaks, dcdc, tenths);
+    const uint32_t est_minute = estimate(cpu[1], radio[1], hfxo[1], v.leaks, dcdc, tenths);
+    const uint32_t keys_in_minute = minute_done ? (uint32_t)atomic_set(&keys_minute, 0) : 0;
+
+    K_SPINLOCK(&lock) {
+        value = v;
+        struct half_probe_view *s = &shown;
+        s->right = HALF_IS_RIGHT;
+        s->uptime_s = k_uptime_get_32() / 1000;
+        s->reset_reason = reset_reason;
+        s->drops = (uint16_t)MIN(atomic_get(&drops), UINT16_MAX);
+        s->linked = share(all.linked, all.samples);
+        s->tenths_mv = tenths;
+        s->level = zmk_battery_state_of_charge();
+        s->capacity_mah = CONFIG_HALF_BATTERY_MAH;
+        s->charging = usb;
+        s->drain_hmw = drain_hmw(&s->drain_rough);
+        s->drain_minutes = (uint16_t)fit.n;
+        s->est_hmw[0] = est_all;
+        s->est_hmw[1] = est_minute;
+        memcpy(s->cpu, cpu, sizeof(cpu));
+        memcpy(s->radio, radio, sizeof(radio));
+        memcpy(s->hfxo, hfxo, sizeof(hfxo));
+        s->interval = link.interval;
+        s->latency = link.latency;
+        s->keys = (uint32_t)atomic_get(&keys);
+        s->turns = (uint32_t)atomic_get(&turns);
+        s->keys_minute = (uint16_t)MIN(keys_in_minute, UINT16_MAX);
+        s->flags = v.flags;
+        s->peripherals = peripherals;
+        s->leaks = v.leaks;
+        s->leak_pin = v.leak_pin;
+        if (minute_done) {
+            push(s->hist_est, (uint16_t)MIN(est_minute, 0xfffe));
+            push(s->hist_radio, radio[1]);
+            push(s->hist_cpu, cpu[1]);
+            push(s->hist_mv, (uint16_t)((tenths + 5) / 10));
+            memmove(s->hist_keys, s->hist_keys + 1, HALF_PROBE_HISTORY - 1);
+            s->hist_keys[HALF_PROBE_HISTORY - 1] = (uint8_t)MIN(keys_in_minute, 255);
+            s->history += s->history < HALF_PROBE_HISTORY;
+        }
+    }
+    half_status_screen_redraw();
 }
+
+/* --- sampling ------------------------------------------------------------------- */
+
+#define MINUTE_MS 60000
+
+static uint32_t minute_from_ms;
+static uint32_t rand_state = 0x2545f491;
 
 static void sample_cb(struct k_work *work);
 static K_WORK_DELAYABLE_DEFINE(sample_work, sample_cb);
-
-static uint32_t rand_state = 0x2545f491;
 
 static void sample_cb(struct k_work *work) {
     const bool radio = NRF_RADIO->STATE != RADIO_STATE_STATE_Disabled;
     const uint32_t hf = NRF_CLOCK->HFCLKSTAT;
     const bool hfxo = (hf & CLOCK_HFCLKSTAT_STATE_Msk) && (hf & CLOCK_HFCLKSTAT_SRC_Msk);
+    const bool linked = atomic_get(&conns) > 0;
     all.samples++;
     all.radio += radio;
     all.hfxo += hfxo;
+    all.linked += linked;
     minute.samples++;
     minute.radio += radio;
     minute.hfxo += hfxo;
+    minute.linked += linked;
 
     const uint32_t now = k_uptime_get_32();
+    static bool first = true;
+    if (first) { // something on the screen before the first minute is up
+        first = false;
+        publish(false);
+    }
     if (now - minute_from_ms >= MINUTE_MS) {
         cpu_take();
-        publish();
+        publish(true);
         minute = (struct counts){0};
         minute_from_ms = now;
     }
@@ -211,6 +427,8 @@ static void sample_cb(struct k_work *work) {
 }
 
 static int power_probe_init(void) {
+    reset_reason = NRF_POWER->RESETREAS;
+    NRF_POWER->RESETREAS = reset_reason; // cleared (by writing its bits), so the next start says its own
     last_cycles = k_cycle_get_32();
 #if IS_ENABLED(CONFIG_SCHED_THREAD_USAGE_ALL)
     k_thread_runtime_stats_t stats;
@@ -219,7 +437,9 @@ static int power_probe_init(void) {
     }
 #endif
     minute_from_ms = k_uptime_get_32();
-    publish();
+    for (int i = 0; i < HALF_PROBE_HISTORY; i++) {
+        shown.hist_est[i] = shown.hist_radio[i] = shown.hist_cpu[i] = POWER_PROBE_UNKNOWN;
+    }
     k_work_schedule(&sample_work, K_MSEC(1000));
     return 0;
 }

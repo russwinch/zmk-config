@@ -61,3 +61,7 @@ void half_status_screen_redraw(void);
 // A half: tell the dongle its charging state again (src/half_charging.c),
 // e.g. once the battery has been read after unplugging (src/battery_refresh.c).
 void half_charging_update(void);
+
+// The half's battery as ZMK last read it, in tenths of a millivolt; 0 when
+// not known (src/half_charging.c).
+uint32_t half_battery_tenths_mv(void);

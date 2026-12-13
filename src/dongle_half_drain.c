@@ -50,6 +50,7 @@
 
 #include <zmk/split/central.h>
 
+#include "battery_curve.h"
 #include "dongle_half_info.h"
 
 #define SAMPLE_EVERY_S 60
@@ -61,33 +62,9 @@
 #define TREND_N (SETTLE_MIN + 1) // the readings back to SETTLE_MIN ago
 #define TAPER_PERCENT 80    // charging at half the rate above this
 
-// A typical lithium polymer cell resting: millivolts, and the percent of its
-// charge left there. Above the first, full; below the last, empty.
-static const struct {
-    uint16_t mv;
-    uint8_t percent;
-} curve[] = {
-    {4200, 100}, {4150, 95}, {4110, 90}, {4080, 85}, {4020, 80}, {3980, 75}, {3950, 70},
-    {3910, 65},  {3870, 60}, {3850, 55}, {3840, 50}, {3820, 45}, {3800, 40}, {3790, 35},
-    {3770, 30},  {3750, 25}, {3730, 20}, {3710, 15}, {3690, 10}, {3610, 5},  {3270, 0},
-};
-
 // Charge left at `tenths` of a millivolt, in mAh.
 static double charge_mah(uint32_t tenths) {
-    const double mv = tenths / 10.0;
-    double percent = 0;
-    if (mv >= curve[0].mv) {
-        percent = 100;
-    } else {
-        for (size_t i = 1; i < ARRAY_SIZE(curve); i++) {
-            if (mv >= curve[i].mv) {
-                const double span = curve[i - 1].mv - curve[i].mv;
-                percent = curve[i].percent + (curve[i - 1].percent - curve[i].percent) * (mv - curve[i].mv) / span;
-                break;
-            }
-        }
-    }
-    return percent / 100.0 * CONFIG_HALF_BATTERY_MAH;
+    return battery_curve_percent(tenths) / 100.0 * CONFIG_HALF_BATTERY_MAH;
 }
 
 // A least-squares line through (hours, mAh from the first), as running sums.
