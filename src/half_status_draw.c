@@ -1,12 +1,14 @@
 /*
- * The left half's nice!view behind the dongle, drawn upright (68x160):
+ * A half's nice!view (the left half's, and the right's where it has one),
+ * drawn upright (68x160):
  *
  *   ┌──────────┐
  *   │    85%   │  this half's battery, big (the % half the size)
  *   │ L [████ ]│  and as a bar; just a big bolt on USB power, or the
  *   │    60%   │  dongle's estimate with a bolt flashing in place of the L
  *   │ R [███  ]│  other half's battery, from the dongle (-- = unknown),
- *                 the same while it is on USB power
+ *                 the same while it is on USB power (on a right half
+ *                 the same, the left's first and its own second)
  *   ├──────────┤
  *   │  ᛒ (2)   │  dongle's output: Bluetooth and its active profile
  *   └──────────┘  (filled = connected, dashed = paired, plain = free),
@@ -196,9 +198,12 @@ void half_status_draw(lv_obj_t *canvas, const struct half_status_view *view, lv_
     bg = bg_color;
     lv_canvas_fill_bg(canvas, bg, LV_OPA_COVER);
 
-    battery(canvas, 0, "L", view->own_battery, view->charging, view->estimate, view->bolt_off);
+    // the left half's battery on top, the right's under it, whichever this is
     const bool other = view->linked && view->valid;
-    battery(canvas, BATTERY_H, "R", other ? view->other_battery : HALF_STATUS_DRAW_UNKNOWN,
+    const int32_t own_y = view->right ? BATTERY_H : 0;
+    battery(canvas, own_y, view->right ? "R" : "L", view->own_battery, view->charging, view->estimate,
+            view->bolt_off);
+    battery(canvas, BATTERY_H - own_y, view->right ? "L" : "R", other ? view->other_battery : HALF_STATUS_DRAW_UNKNOWN,
             other && view->other_charging, other && view->other_estimate, view->bolt_off);
 
     rect(canvas, 0, DIVIDER_Y, W, 2, fg);

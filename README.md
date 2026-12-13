@@ -7,7 +7,7 @@ each board's own file only adds its extras.
 | Keyboard | Controller | Display / LEDs | Extras |
 | --- | --- | --- | --- |
 | Urchin | nice!nano v2 | RGB LED widget (no screens) | optional Prospector dongle |
-| splitkb Aurora Corne | nice!nano v2 | nice!view on the left half, RGB LED widget | 2 encoders, outer thumb keys, an outer column per side; optional Prospector dongle |
+| splitkb Aurora Corne | nice!nano v2 | nice!view on each half, RGB LED widget | 2 encoders, outer thumb keys, an outer column per side; optional Prospector dongle |
 | Waterfowl | nice!nano v2 | nice!view on the left half, RGB LED widget | 4 encoders, an extra thumb key per side; optional Prospector dongle |
 | Forager | Seeed XIAO nRF52840 | onboard RGB LED widget | optional Prospector dongle |
 
@@ -128,11 +128,14 @@ The screens that draw the board, on each board's dongle:
 | Aurora Corne | <img src="docs/screens/1_debug_corne.png" width="150" alt="Debug, Aurora Corne"> | <img src="docs/screens/2_status_corne.png" width="150" alt="Status, Aurora Corne"> | <img src="docs/screens/3_typist_corne.png" width="150" alt="Typist, Aurora Corne"> | <img src="docs/screens/4_board_corne.png" width="150" alt="Board, Aurora Corne"> | <img src="docs/screens/8_showroom_corne.png" width="150" alt="Showroom, Aurora Corne"> |
 | Waterfowl | <img src="docs/screens/1_debug_waterfowl.png" width="150" alt="Debug, Waterfowl"> | <img src="docs/screens/2_status_waterfowl.png" width="150" alt="Status, Waterfowl"> | <img src="docs/screens/3_typist_waterfowl.png" width="150" alt="Typist, Waterfowl"> | <img src="docs/screens/4_board_waterfowl.png" width="150" alt="Board, Waterfowl"> | <img src="docs/screens/8_showroom_waterfowl.png" width="150" alt="Showroom, Waterfowl"> |
 
-### The left half's nice!view
+### The halves' nice!views
+
+On the left half (and the Aurora Corne's right half, with the two batteries
+the same way round):
 
 | Part | Shows |
 | --- | --- |
-| Top: `L` | this half's battery. While charging, a bolt: behind the dongle with the dongle's estimate of the level, on its own alone (the reading is the charger's) |
+| Top: `L` | the left half's battery. While charging, a bolt: behind the dongle with the dongle's estimate of the level, on its own alone (the reading is the charger's) |
 | Middle: `R` | the right half's battery (`--` until heard from), or a bolt while it charges |
 | Bottom | the output: USB, or Bluetooth and the profile (filled: connected; dashed: paired; plain: free). ↻ waiting for the dongle, ✕ not connected to it |
 

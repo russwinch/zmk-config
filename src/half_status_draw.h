@@ -21,6 +21,7 @@
 // Everything the screen shows. Compared byte for byte to skip redraws that
 // would change nothing, so zero it (memset) before filling it in.
 struct half_status_view {
+    bool right;            // this is the right half: its own battery is R, under the left's
     uint8_t own_battery;   // this (left) half, 0-100 or HALF_STATUS_DRAW_UNKNOWN
     uint8_t other_battery; // right half, from the dongle
     bool charging;         // this half is on USB power

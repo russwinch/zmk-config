@@ -34,6 +34,7 @@ static struct half_status_view make(const char *name) {
     if (!strcmp(name, "paired")) { v.profile = 2; v.profile_connected = false; v.own_battery = 9; }
     if (!strcmp(name, "free")) { v.profile = 4; v.profile_connected = false; v.profile_bonded = false; }
     if (!strcmp(name, "waiting")) { v.valid = false; }
+    if (!strcmp(name, "right_half")) { v.right = true; }
     if (!strcmp(name, "no_dongle")) { v.linked = false; v.valid = false; v.own_battery = 100; }
     return v;
 }

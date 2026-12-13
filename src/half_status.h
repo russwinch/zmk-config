@@ -44,6 +44,11 @@
 
 #define HALF_STATUS_PROFILE_COUNT 5
 
+// A half's own build: whether it is a right half, from its shield.
+#define HALF_IS_RIGHT                                                                              \
+    (IS_ENABLED(CONFIG_SHIELD_SPLITKB_AURORA_CORNE_RIGHT) || IS_ENABLED(CONFIG_SHIELD_WATERFOWL_RIGHT) ||          \
+     IS_ENABLED(CONFIG_SHIELD_URCHIN_RIGHT))
+
 // The dongle: send the halves their status soon (src/dongle_half_status.c),
 // e.g. when a half's charging state changes (src/dongle_half_info.c).
 void dongle_half_status_send_soon(void);
