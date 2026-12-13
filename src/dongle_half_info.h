@@ -10,6 +10,10 @@ struct bt_conn;
 // On USB power, as last heard. False when not known.
 bool dongle_half_charging(int half);
 
+// Its 32 MHz crystal held on for good (~0.25 mA), as the half last said
+// (src/crystal.c). False when not known.
+bool dongle_half_crystal_stuck(int half);
+
 // The battery's millivolts, as last heard (the charger's while on USB
 // power). 0 when not known: not connected, or the half's firmware is from
 // before it sent them.

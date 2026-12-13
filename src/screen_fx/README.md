@@ -105,7 +105,7 @@ Laid out like a racing car's steering wheel display.
 | signals along the top | each link's dBm (`--` in red when down, a half's `SLEEP` in grey or `UPDATE` in green when it said why); in the middle the waves and the profile number (coloured as on Typist) and the computer's dBm, or over USB `USB` (green when ready, amber when the computer sleeps); after you switch profile, the new one flashes there for 3 s |
 | connection strips | under each Bluetooth link (none for the computer over USB), its last 40 minutes, a minute a step, each the minute's average signal in the same colours as the number: a dim line while all was well, and only trouble in colour, taller the worse: a short amber line for a weak signal, a taller red one for a red signal, a full-height red one where the link was down; a gap where the keyboard was idle (the halves may have been asleep) or a half was asleep or updating |
 | the keys | as they are on the board, lit as on Typist |
-| between the halves | only if something has gone wrong, one a line, worst at the top: `HANG` or `CRSH` (the dongle restarted), `CH` charging state failed, `UE` USB reports not taken, `DR` the computer's link dropped, the dongle's temperature from 60 °C |
+| between the halves | only if something has gone wrong, one a line, worst at the top: `HANG` or `CRSH` (the dongle restarted), `CH` charging state failed, `XT` a half's crystal stuck on, `UE` USB reports not taken, `DR` the computer's link dropped, the dongle's temperature from 60 °C |
 | over each battery | `DR` and how often that half's link has dropped, if it has |
 | batteries | each half's level, volts and average draw in mW (`<` and the most it is likely to be, while still unsure), and a bar, which fills step by step while that half charges; between the bars a bolt while either half is on USB power |
 
@@ -134,7 +134,7 @@ speed is on Typist, the battery levels on Typist and Status.
 | `V` | the battery's volts, to the millivolt (dim while charging: the charger's); the dongle's own 3.3 V supply |
 | chart under `V` | the last 30 minutes of them, a column a minute, scaled to fit (at least 60 mV top to bottom) |
 | `mW` | each half's average draw (`<` and the most it is likely to be, while still unsure) |
-| `CHG` | the dongle's charging-state subscription: `OK`; amber `WT`, `Q`, `R`, `S` on the way; `NF` the half's firmware lacks it; red `E`+code or `TO`. For the dongle, its temperature |
+| `CHG` | the dongle's charging-state subscription: `OK`; amber `WT`, `Q`, `R`, `S` on the way; `NF` the half's firmware lacks it; red `E`+code or `TO`; red `XT` the half's 32 MHz crystal is stuck on (about 1 mW: reset the half). For the dongle, its temperature |
 
 The draw (mW) is coloured by how long a full battery would last: green four
 weeks or more, plain a week or more, amber under a week, red under two days.

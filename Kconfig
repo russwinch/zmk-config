@@ -134,7 +134,17 @@ config CRYSTAL_OFF_AT_START
       Started with USB power (after flashing), the bootloader hands over
       with the crystal running, Zephyr's clock driver never sees it start
       and never stops it: ~0.25 mA all the time until the next start on
-      battery (src/crystal_at_start.c).
+      battery (src/crystal.c).
+
+config CRYSTAL_WATCH
+    bool "Tell the dongle when this half's 32 MHz crystal is held on"
+    default y
+    depends on HALF_CHARGING_STATUS && SOC_NRF52840
+    help
+      Once a minute, checks whether Zephyr's clock driver is stuck starting
+      the crystal while it runs (as when the bootloader left it on), which
+      keeps it on for good, ~0.25 mA. If so, the dongle's Debug screen shows
+      XT in red for this half (src/crystal.c).
 
 config ENCODER_REST_PULLS_OFF
     bool "Encoders at rest draw no current through their pull-ups"

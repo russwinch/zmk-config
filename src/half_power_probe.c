@@ -51,7 +51,7 @@
 #include <zmk/usb.h>
 
 #include "battery_curve.h"
-#include "crystal_at_start.h"
+#include "crystal.h"
 #include "half_power_probe.h"
 #include "half_status.h"
 #include "power_probe.h"

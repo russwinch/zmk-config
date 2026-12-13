@@ -1533,8 +1533,12 @@ static void debug_frame(uint8_t *fb, const struct fx_input *in) {
          * NF (firmware without it) dim, E and its error or TO in red; a
          * bolt after it while on USB power */
         const char *reads = d->half_reads[half];
-        const bool bad = reads[0] == 'E' || reads[0] == 'T';
-        if (reads[0] == 'E' && d->half_err[half]) {
+        const bool bad = reads[0] == 'E' || reads[0] == 'T' || d->half_crystal[half];
+        if (d->half_crystal[half]) {
+            /* the half's crystal held on for good (src/crystal.c), ~0.25 mA:
+             * it said so through this same characteristic */
+            strcpy(buf, "XT");
+        } else if (reads[0] == 'E' && d->half_err[half]) {
             snprintf(buf, sizeof(buf), "E%02X", d->half_err[half]);
         } else {
             snprintf(buf, sizeof(buf), "%s", reads[0] ? reads : "--");
@@ -2274,13 +2278,13 @@ static void status_frame(uint8_t *fb, const struct fx_input *in) {
     }
 
     /* what else has gone wrong, if anything, worst first: a restart that
-     * hung or crashed, a half's charging state that failed, USB reports the
-     * computer didn't take, the computer's link dropping, the dongle
+     * hung or crashed, a half's charging state that failed, a half's crystal
+     * held on (XT), USB reports the computer didn't take, the computer's link dropping, the dongle
      * running hot. */
     struct {
         char text[6];
         uint8_t color;
-    } trouble[5];
+    } trouble[6];
     int n = 0;
     if (d->crash == FX_CRASH_HANG || d->crash == FX_CRASH_FAULT) {
         strcpy(trouble[n].text, d->crash == FX_CRASH_HANG ? "HANG" : "CRSH");
@@ -2289,6 +2293,10 @@ static void status_frame(uint8_t *fb, const struct fx_input *in) {
     if (d->half_reads[0][0] == 'E' || d->half_reads[0][0] == 'T' || d->half_reads[1][0] == 'E' ||
         d->half_reads[1][0] == 'T') {
         strcpy(trouble[n].text, "CH");
+        trouble[n++].color = DBG_BAD;
+    }
+    if (d->half_crystal[0] || d->half_crystal[1]) {
+        strcpy(trouble[n].text, "XT");
         trouble[n++].color = DBG_BAD;
     }
     if (d->usb_errors) {

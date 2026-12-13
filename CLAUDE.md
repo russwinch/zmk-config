@@ -151,8 +151,12 @@ user's own computer: a cloud session can't see USB drives.
 - The 32 MHz crystal: started with USB power (after flashing), the
   bootloader hands over with it running, Zephyr's clock driver never sees it
   start and keeps it on for good (~0.25 mA, a half's whole budget again).
-  `src/crystal_at_start.c` stops it before the driver starts. A stuck
-  crystal shows on the halves' power probe as `HF1S` (driver "starting").
+  `src/crystal.c` stops it before the driver starts, and checks once a
+  minute that the driver isn't stuck "starting"; if it is, the half sets
+  Battery Level Status's charging fault "other" and the dongle's Debug
+  screen shows `XT`. For more, turn on `CONFIG_HALF_POWER_PROBE` (off
+  normally, in the board's `.conf`): each half's nice!view becomes a power
+  page and the dongle shows both at the top of its screens.
 - `src/dongle_screen_fx.c` parks LVGL and writes frames straight to the panel
   (through its MIPI DBI bus, not `display_write`: a wire thread sends one half
   of the band buffer while the sending thread doubles the other);
