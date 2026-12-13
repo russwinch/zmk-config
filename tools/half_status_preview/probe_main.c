@@ -44,7 +44,7 @@ int main(int argc, char **argv) {
         v.leak_pins[1] = right ? POWER_PROBE_NO_PIN : 2;
         v.leaks = right ? 1 : 2;
         v.hfclk_run = !right;
-        v.lfclk = 'X';
+        v.hf_refs = !right;
         v.usb_plugs = 1;
         v.unplugged_s = 58 * 60;
         v.history = 50;

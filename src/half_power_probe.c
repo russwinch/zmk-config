@@ -40,6 +40,8 @@
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/sys/util.h>
 #include <nrfx.h>
+#include <zephyr/drivers/clock_control/nrf_clock_control.h>
+#include <zephyr/sys/onoff.h>
 
 #include <zmk/battery.h>
 #include <zmk/event_manager.h>
@@ -209,6 +211,16 @@ static uint8_t flags_now(void) {
     return f;
 }
 
+/* --- the crystal ---------------------------------------------------------------- */
+
+// Zephyr's requests for the 32 MHz crystal (USB's among them; the Bluetooth
+// controller's go through z_nrf_clock_bt_ctlr_hf_request, not counted here).
+static struct onoff_manager *hf_manager(void) {
+    return z_nrf_clock_control_get_onoff(CLOCK_CONTROL_NRF_SUBSYS_HF);
+}
+
+static uint8_t hf_freed;
+
 /* --- the shares ------------------------------------------------------------------ */
 
 struct counts {
@@ -350,9 +362,8 @@ static void publish(bool minute_done) {
     uint8_t leak_pins[2];
     pull_leaks(&v.leaks, leak_pins);
     v.leak_pin = leak_pins[0];
-    static const char lf_sources[] = {'R', 'X', 'S', '?'};
     const bool hfclk_run = NRF_CLOCK->HFCLKRUN & CLOCK_HFCLKRUN_STATUS_Msk;
-    const char lfclk = lf_sources[NRF_CLOCK->LFCLKSRCCOPY & 3];
+    const uint8_t hf_refs = (uint8_t)MIN(hf_manager()->refs, 255);
 
     const uint32_t tenths = half_battery_tenths_mv();
     const bool usb = zmk_usb_is_powered();
@@ -394,7 +405,8 @@ static void publish(bool minute_done) {
         s->leak_pin = v.leak_pin;
         memcpy(s->leak_pins, leak_pins, sizeof(leak_pins));
         s->hfclk_run = hfclk_run;
-        s->lfclk = lfclk;
+        s->hf_refs = hf_refs;
+        s->hf_freed = hf_freed;
         s->usb_plugs = (uint16_t)MIN(atomic_get(&usb_plugs), UINT16_MAX);
         const uint32_t off_ms = (uint32_t)atomic_get(&unplugged_ms);
         s->unplugged_s = s->usb_plugs && !usb && off_ms ? (k_uptime_get_32() - off_ms) / 1000 : UINT32_MAX;
