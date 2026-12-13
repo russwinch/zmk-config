@@ -7,3 +7,13 @@
 
 /* USB serial port for the Keyboard Writer app (keyboard-writer module). */
 #include <keyboard_writer.dtsi>
+
+/* The nRF52840's high-voltage stage (REG0, battery to 3.3 V) on its LDO, not
+ * its DC-DC. ZMK's nice!nano v2 devicetree turns the DC-DC on (&reg0 okay),
+ * which on Zephyr 4.1 undoes ZMK's own fix for zmkfirmware/zmk#2990: at a
+ * keyboard's small currents the LDO is the more efficient (~40 vs 45 uA idle
+ * on a genuine nice!nano, 0.08 vs 1.4 mA on a clone). REG1, the low-voltage
+ * stage, keeps its DC-DC. On a XIAO (the dongles) REG0 isn't used off USB. */
+&reg0 {
+    status = "disabled";
+};
