@@ -387,8 +387,8 @@ static void read_keys(struct fx_debug *d);
 
 /* The build, for the Debug screen: CI's run number (CMakeLists.txt), the
  * one in its release's name, build-149; DEV when built anywhere else. */
-#ifdef DONGLE_BUILD_NUMBER
-#define FIRMWARE_BUILD "B" STRINGIFY(DONGLE_BUILD_NUMBER)
+#ifdef FIRMWARE_BUILD_NUMBER
+#define FIRMWARE_BUILD "B" STRINGIFY(FIRMWARE_BUILD_NUMBER)
 #else
 #define FIRMWARE_BUILD "DEV"
 #endif
@@ -693,6 +693,7 @@ static struct {
     char half_reads[2][3];
     uint8_t half_err[2];
     bool half_crystal[2];
+    int32_t half_build[2];
     int8_t signal_log[3][FX_HISTORY];
     uint8_t wpm_log[FX_HISTORY];
     int8_t conn_log[3][FX_CONN_HISTORY];
@@ -727,8 +728,10 @@ static void readings_cb(struct k_work *work) {
     dongle_half_info_progress(0, half_reads[0], &half_err[0]);
     dongle_half_info_progress(1, half_reads[1], &half_err[1]);
     const bool half_crystal[2] = {dongle_half_crystal_stuck(0), dongle_half_crystal_stuck(1)};
+    const int32_t half_build[2] = {dongle_half_build(0), dongle_half_build(1)};
 #else
     const bool half_crystal[2] = {false, false};
+    const int32_t half_build[2] = {-1, -1};
 #endif
     const bool usb_out = zmk_endpoint_get_selected().transport == ZMK_TRANSPORT_USB;
     /* while the keyboard is idle the panel is off and the halves go on to
@@ -748,6 +751,7 @@ static void readings_cb(struct k_work *work) {
         memcpy(readings.half_reads, half_reads, sizeof(half_reads));
         memcpy(readings.half_err, half_err, sizeof(half_err));
         memcpy(readings.half_crystal, half_crystal, sizeof(half_crystal));
+        memcpy(readings.half_build, half_build, sizeof(half_build));
         /* this second in the histories */
         /* a half away (asleep, updating) is a gap in them, not trouble */
         const bool away[3] = {half_away[0] && !link[0].up, half_away[1] && !link[1].up, false};
@@ -890,6 +894,7 @@ static void read_debug(void) {
         memcpy(d->half_reads, readings.half_reads, sizeof(d->half_reads));
         memcpy(d->half_err, readings.half_err, sizeof(d->half_err));
         memcpy(d->half_crystal, readings.half_crystal, sizeof(d->half_crystal));
+        memcpy(d->half_build, readings.half_build, sizeof(d->half_build));
         memcpy(d->signal_log, readings.signal_log, sizeof(d->signal_log));
         memcpy(d->wpm_log, readings.wpm_log, sizeof(d->wpm_log));
         memcpy(d->conn_log, readings.conn_log, sizeof(d->conn_log));

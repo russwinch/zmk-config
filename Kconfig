@@ -126,6 +126,16 @@ config DONGLE_HALF_INFO
       charging. Also on a left half with a nice!view that is the central
       itself (no dongle), for the right half's bolt on its screen.
 
+config HALF_BUILD_NUMBER
+    bool "Tell the dongle which build this half runs"
+    default y
+    depends on ZMK_SPLIT && !ZMK_SPLIT_ROLE_CENTRAL && BT
+    help
+      A readable characteristic of its own with the CI run that built this
+      half (0 when built elsewhere). The dongle reads it once each time the
+      half connects and its Debug screen shows it over the half's column
+      (src/half_build.c, src/dongle_half_info.c).
+
 # --- Workarounds for ZMK, Zephyr and the bootloader ---
 #     Each is its own setting, on by default, with the upstream issue it
 #     works round. After bumping ZMK (config/west.yml), check each: set it
