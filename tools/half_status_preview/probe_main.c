@@ -43,11 +43,10 @@ int main(int argc, char **argv) {
         v.leak_pins[0] = right ? 2 : 22;
         v.leak_pins[1] = right ? POWER_PROBE_NO_PIN : 2;
         v.leaks = right ? 1 : 2;
-        v.hfclk_run = !right;
+        v.hfclk_run = false;
         v.hf_refs = 0;
         v.hf_status = right ? '-' : 'N';
-        v.hf_freed = 1;
-        v.hf_restored = !right;
+        v.hf_left_on = true;
         v.usb_plugs = 1;
         v.unplugged_s = 58 * 60;
         v.history = 50;

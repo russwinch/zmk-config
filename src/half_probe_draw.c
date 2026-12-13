@@ -16,12 +16,11 @@
  *   ON99.9% K1234 T12  share of the time connected, keys pressed, knob turns
  *   DC11H VCC1 P0000   DC-DC on REG1, REG0; H through VDDH; VCC; peripherals on
  *   LEAK2 0.22 0.02    pins whose pull fights them (port.pin, the first two)
- *   HF1- R0 F1 U1 58M  crystal started (HFCLKSTART) and clock control's
+ *   HF0- R0 B1 U1 58M  crystal started (HFCLKSTART) and clock control's
  *                      driver's status (- off, S starting, N on), requests
  *                      held through clock control (USB's, not the radio's),
- *                      holds left after unplugging that were let go (X: the
- *                      radio's, put back as the link dropped), times on USB
- *                      power, minutes since unplugged (99 at most)
+ *                      crystal found left on at start-up and stopped, times
+ *                      on USB power, minutes since unplugged (99 at most)
  *
  * Drawn once a minute, and a second after a knob stops turning. Then four
  * graphs of the last 64 minutes, newest on the right, each scaled to its
@@ -259,14 +258,13 @@ void half_probe_draw(uint8_t *px, uint32_t stride, uint8_t fg, uint8_t bg, const
     snprintf(s, sizeof(s), "LEAK%u %s %s%s", v->leaks > 9 ? 9 : v->leaks, v->leaks ? pins[0] : "--", pins[1],
              v->leaks > 2 ? "+" : "");
     line(s);
-    char freed = v->hf_restored ? 'X' : (char)('0' + (v->hf_freed > 9 ? 9 : v->hf_freed));
     if (v->usb_plugs == 0 || v->unplugged_s == UINT32_MAX) {
-        snprintf(s, sizeof(s), "HF%u%c R%u F%c U%u", v->hfclk_run, v->hf_status ? v->hf_status : '-',
-                 v->hf_refs > 9 ? 9 : v->hf_refs, freed, v->usb_plugs > 9 ? 9 : v->usb_plugs);
+        snprintf(s, sizeof(s), "HF%u%c R%u B%u U%u", v->hfclk_run, v->hf_status ? v->hf_status : '-',
+                 v->hf_refs > 9 ? 9 : v->hf_refs, v->hf_left_on, v->usb_plugs > 9 ? 9 : v->usb_plugs);
     } else {
         const unsigned m = v->unplugged_s / 60 > 99 ? 99 : v->unplugged_s / 60; // 17 characters at most
-        snprintf(s, sizeof(s), "HF%u%c R%u F%c U%u %uM", v->hfclk_run, v->hf_status ? v->hf_status : '-',
-                 v->hf_refs > 9 ? 9 : v->hf_refs, freed, v->usb_plugs > 9 ? 9 : v->usb_plugs, m);
+        snprintf(s, sizeof(s), "HF%u%c R%u B%u U%u %uM", v->hfclk_run, v->hf_status ? v->hf_status : '-',
+                 v->hf_refs > 9 ? 9 : v->hf_refs, v->hf_left_on, v->usb_plugs > 9 ? 9 : v->usb_plugs, m);
     }
     line(s);
     line_y += 1;

@@ -51,6 +51,7 @@
 #include <zmk/usb.h>
 
 #include "battery_curve.h"
+#include "crystal_at_start.h"
 #include "half_power_probe.h"
 #include "half_status.h"
 #include "power_probe.h"
@@ -128,12 +129,9 @@ static void connected(struct bt_conn *conn, uint8_t err) {
     }
 }
 
-static void hf_watch_drop(void);
-
 static void disconnected(struct bt_conn *conn, uint8_t reason) {
     atomic_dec(&conns);
     atomic_inc(&drops);
-    hf_watch_drop();
 }
 
 BT_CONN_CB_DEFINE(half_power_probe_cb) = {
@@ -230,9 +228,7 @@ static struct onoff_manager *hf_manager(void) {
     return z_nrf_clock_control_get_onoff(CLOCK_CONTROL_NRF_SUBSYS_HF);
 }
 
-static uint8_t hf_freed;
-static bool hf_restored; // the radio's hold was let go, the link dropped, so it was put back
-
+// Clock control's driver's view of the crystal: - off, S starting, N on.
 static char hf_driver_status(void) {
     switch (clock_control_get_status(DEVICE_DT_GET_ONE(nordic_nrf_clock), CLOCK_CONTROL_NRF_SUBSYS_HF)) {
     case CLOCK_CONTROL_STATUS_OFF:
@@ -246,82 +242,12 @@ static char hf_driver_status(void) {
     }
 }
 
-/* After being on USB power the crystal stays on (99.99% of the time,
- * ~0.25 mA): seen on both halves after flashing or charging, never on a half
- * started without USB. Build 565 let go of a request left in clock control,
- * but there was none (R0): USB lets go of its own. So it is held either by
- * clock control's driver itself (its status, shown, is still on) or by the
- * radio's hold (z_nrf_clock_bt_ctlr_hf_request), which the Bluetooth
- * controller normally takes and lets go each connection event.
- *
- * Once the half has been off USB power for HF_FREE_AFTER_MIN with the USB
- * controller off, at most once each time it is unplugged:
- *  - a request left in clock control is let go (as in 565);
- *  - else, if the driver still has the crystal on, it is switched off through
- *    the driver;
- *  - else, the crystal still running, the radio's hold is let go between
- *    radio events. If the controller still takes and lets go its hold each
- *    event, it keeps working and the crystal then only runs for events. If
- *    its own count of holds was stuck it never asks again and the radio runs
- *    on the inaccurate internal clock, so the link drops: then the hold is
- *    put back (shown as FX) and the link comes back. */
-#define HF_FREE_AFTER_MIN 2
-#define HF_WATCH_MS 60000 // a drop this soon after letting the radio's hold go puts it back
-
-static atomic_t hf_bt_let_go_ms; // uptime the radio's hold was let go (0: not watching)
-
-static void hf_watch_drop(void) {
-    const uint32_t at = (uint32_t)atomic_set(&hf_bt_let_go_ms, 0);
-    if (at && k_uptime_get_32() - at < HF_WATCH_MS) {
-        z_nrf_clock_bt_ctlr_hf_request();
-        hf_restored = true;
-    }
-}
-
-static void hf_free_left_behind(bool usb, uint32_t off_ms) {
-    static uint32_t freed_for; // the unplugging (its uptime) already dealt with
-    struct onoff_manager *mgr = hf_manager();
-    if (usb || off_ms == 0 || off_ms == freed_for || k_uptime_get_32() - off_ms < HF_FREE_AFTER_MIN * 60000U) {
-        return;
-    }
-#if defined(NRF52840_XXAA)
-    if (NRF_USBD->ENABLE) {
-        return; // still in use
-    }
+static bool hf_left_on_at_start(void) {
+#if IS_ENABLED(CONFIG_CRYSTAL_OFF_AT_START)
+    return crystal_left_on_at_start;
+#else
+    return false;
 #endif
-    if (!(NRF_CLOCK->HFCLKRUN & CLOCK_HFCLKRUN_STATUS_Msk)) {
-        freed_for = off_ms; // nothing holds it
-        return;
-    }
-    if (mgr->refs > 0) {
-        freed_for = off_ms;
-        if (onoff_release(mgr) >= 0) {
-            hf_freed++;
-        }
-        return;
-    }
-    if (hf_driver_status() != '-') {
-        freed_for = off_ms;
-        if (clock_control_off(DEVICE_DT_GET_ONE(nordic_nrf_clock), CLOCK_CONTROL_NRF_SUBSYS_HF) == 0) {
-            hf_freed++;
-        }
-        return;
-    }
-    if (atomic_get(&conns) <= 0) {
-        return; // try again next minute, with the link up to show whether the radio still works
-    }
-    // Between radio events only: tried again next minute if one is under way.
-    const unsigned int key = irq_lock();
-    const bool idle = NRF_RADIO->STATE == RADIO_STATE_STATE_Disabled;
-    if (idle) {
-        atomic_set(&hf_bt_let_go_ms, (atomic_val_t)MAX(k_uptime_get_32(), 1));
-        z_nrf_clock_bt_ctlr_hf_release();
-    }
-    irq_unlock(key);
-    if (idle) {
-        freed_for = off_ms;
-        hf_freed++;
-    }
 }
 
 /* --- the shares ------------------------------------------------------------------ */
@@ -471,9 +397,6 @@ static void publish(bool minute_done) {
     const uint32_t tenths = half_battery_tenths_mv();
     const bool usb = zmk_usb_is_powered();
     if (minute_done) {
-        hf_free_left_behind(usb, (uint32_t)atomic_get(&unplugged_ms));
-    }
-    if (minute_done) {
         drain_take(tenths, usb);
     }
     const bool dcdc = v.flags & POWER_PROBE_DCDC;
@@ -512,8 +435,7 @@ static void publish(bool minute_done) {
         memcpy(s->leak_pins, leak_pins, sizeof(leak_pins));
         s->hfclk_run = hfclk_run;
         s->hf_refs = hf_refs;
-        s->hf_freed = hf_freed;
-        s->hf_restored = hf_restored;
+        s->hf_left_on = hf_left_on_at_start();
         s->hf_status = hf_driver_status();
         s->usb_plugs = (uint16_t)MIN(atomic_get(&usb_plugs), UINT16_MAX);
         const uint32_t off_ms = (uint32_t)atomic_get(&unplugged_ms);
