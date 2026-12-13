@@ -40,6 +40,13 @@ int main(int argc, char **argv) {
         v.peripherals = 0x0004;
         v.leaks = right;
         v.leak_pin = right ? 39 : POWER_PROBE_NO_PIN;
+        v.leak_pins[0] = right ? 2 : 22;
+        v.leak_pins[1] = right ? POWER_PROBE_NO_PIN : 2;
+        v.leaks = right ? 1 : 2;
+        v.hfclk_run = !right;
+        v.lfclk = 'X';
+        v.usb_plugs = 1;
+        v.unplugged_s = 58 * 60;
         v.history = 50;
         for (int i = 0; i < HALF_PROBE_HISTORY; i++) {
             v.hist_est[i] = (uint16_t)(100 + 60 * sin(i / 5.0));

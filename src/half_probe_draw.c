@@ -13,9 +13,12 @@
  *   RAD  3.10   3.00%  radio on,
  *   HFX  5.20   5.10%  crystal clock running
  *   LINK 7.5MS LAT 30  the link's interval and peripheral latency
- *   ON 99.9% KEY 1234  share of the time connected, keys pressed
+ *   ON99.9% K1234 T12  share of the time connected, keys pressed, knob turns
  *   DC11H VCC1 P0000   DC-DC on REG1, REG0; H through VDDH; VCC; peripherals on
- *   LEAK 0 --  TRN 12  pins whose pull fights them (first port.pin), turns
+ *   LEAK2 0.22 0.02    pins whose pull fights them (port.pin, the first two)
+ *   HF1 LFX USB1 58M   crystal requested (HFCLKSTART), 32 kHz clock's source
+ *                      (R RC, X crystal, S from the 32 MHz), times on USB
+ *                      power, minutes since it was last unplugged
  *
  * then four graphs of the last 64 minutes, newest on the right, each scaled
  * to its largest (said beside its name): the estimate in mW (with a dot
@@ -32,7 +35,7 @@
 #define H HALF_PROBE_H
 #define COLS 17
 #define LINE 6
-#define GRAPH_H 11
+#define GRAPH_H 10
 
 static uint8_t *buf;
 static uint32_t pitch;
@@ -181,7 +184,7 @@ static void graph(const char *name, const uint16_t *values, const uint8_t *keys,
             dot(x, bottom + 2);
         }
     }
-    line_y += LINE + GRAPH_H + 3;
+    line_y += LINE + GRAPH_H + 2;
 }
 
 void half_probe_draw(uint8_t *px, uint32_t stride, uint8_t fg, uint8_t bg, const struct half_probe_view *v) {
@@ -237,18 +240,27 @@ void half_probe_draw(uint8_t *px, uint32_t stride, uint8_t fg, uint8_t bg, const
         snprintf(s, sizeof(s), "LINK NONE");
     }
     line(s);
-    snprintf(s, sizeof(s), "ON%3u.%u%% KEY%u", (unsigned)(v->linked / 100), (unsigned)(v->linked % 100 / 10),
-             (unsigned)(v->keys > 99999 ? 99999 : v->keys));
+    snprintf(s, sizeof(s), "ON%u.%u%% K%u T%u", (unsigned)(v->linked / 100), (unsigned)(v->linked % 100 / 10),
+             (unsigned)(v->keys > 99999 ? 99999 : v->keys), (unsigned)(v->turns > 999 ? 999 : v->turns));
     line(s);
     snprintf(s, sizeof(s), "DC%u%u%c VCC%u P%04X", !!(v->flags & POWER_PROBE_DCDC), !!(v->flags & POWER_PROBE_DCDC0),
              v->flags & POWER_PROBE_HIGH_VOLTAGE ? 'H' : ' ', !!(v->flags & POWER_PROBE_VCC), v->peripherals);
     line(s);
-    char pin[8] = "--";
-    if (v->leak_pin != POWER_PROBE_NO_PIN) {
-        snprintf(pin, sizeof(pin), "%u.%02u", v->leak_pin / 32, v->leak_pin % 32);
+    char pins[2][8] = {"", ""};
+    for (int i = 0; i < 2; i++) {
+        if (v->leak_pins[i] != POWER_PROBE_NO_PIN) {
+            snprintf(pins[i], sizeof(pins[i]), "%u.%02u", v->leak_pins[i] / 32, v->leak_pins[i] % 32);
+        }
     }
-    snprintf(s, sizeof(s), "LEAK%u %-5s TRN%u", v->leaks > 9 ? 9 : v->leaks, pin,
-             (unsigned)(v->turns > 999 ? 999 : v->turns));
+    snprintf(s, sizeof(s), "LEAK%u %s %s%s", v->leaks > 9 ? 9 : v->leaks, v->leaks ? pins[0] : "--", pins[1],
+             v->leaks > 2 ? "+" : "");
+    line(s);
+    if (v->usb_plugs == 0 || v->unplugged_s == UINT32_MAX) {
+        snprintf(s, sizeof(s), "HF%u LF%c USB%u", v->hfclk_run, v->lfclk, v->usb_plugs > 9 ? 9 : v->usb_plugs);
+    } else {
+        snprintf(s, sizeof(s), "HF%u LF%c USB%u %uM", v->hfclk_run, v->lfclk, v->usb_plugs > 9 ? 9 : v->usb_plugs,
+                 (unsigned)(v->unplugged_s / 60 > 999 ? 999 : v->unplugged_s / 60));
+    }
     line(s);
     line_y += 1;
 
