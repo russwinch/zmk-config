@@ -47,7 +47,9 @@ struct half_probe_view {
     uint8_t leaks, leak_pin;
     uint8_t leak_pins[2];  // the first two (POWER_PROBE_NO_PIN for none)
     bool hfclk_run;        // HFCLKSTART triggered: someone holds the crystal on
-    char lfclk;            // the 32 kHz clock's source: R(C), X(tal), S(ynthesised from the crystal)
+    uint8_t hf_refs;       // requests for the crystal held through Zephyr's clock control (USB's
+                           // among them; not the radio's, which go their own way)
+    uint8_t hf_freed;      // requests left behind after unplugging, let go (HALF_POWER_PROBE)
     uint16_t usb_plugs;    // times on USB power since the start
     uint32_t unplugged_s;  // seconds since USB power last went; UINT32_MAX never
     uint8_t history; // minutes in each graph, newest last

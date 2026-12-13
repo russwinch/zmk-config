@@ -16,9 +16,10 @@
  *   ON99.9% K1234 T12  share of the time connected, keys pressed, knob turns
  *   DC11H VCC1 P0000   DC-DC on REG1, REG0; H through VDDH; VCC; peripherals on
  *   LEAK2 0.22 0.02    pins whose pull fights them (port.pin, the first two)
- *   HF1 LFX USB1 58M   crystal requested (HFCLKSTART), 32 kHz clock's source
- *                      (R RC, X crystal, S from the 32 MHz), times on USB
- *                      power, minutes since it was last unplugged
+ *   HF1 R1 F0 U1 58M   crystal started (HFCLKSTART), requests held for it
+ *                      through Zephyr's clock control (USB's, not the
+ *                      radio's), requests left after unplugging that were
+ *                      let go, times on USB power, minutes since unplugged
  *
  * then four graphs of the last 64 minutes, newest on the right, each scaled
  * to its largest (said beside its name): the estimate in mW (with a dot
@@ -256,9 +257,11 @@ void half_probe_draw(uint8_t *px, uint32_t stride, uint8_t fg, uint8_t bg, const
              v->leaks > 2 ? "+" : "");
     line(s);
     if (v->usb_plugs == 0 || v->unplugged_s == UINT32_MAX) {
-        snprintf(s, sizeof(s), "HF%u LF%c USB%u", v->hfclk_run, v->lfclk, v->usb_plugs > 9 ? 9 : v->usb_plugs);
+        snprintf(s, sizeof(s), "HF%u R%u F%u U%u", v->hfclk_run, v->hf_refs > 9 ? 9 : v->hf_refs,
+                 v->hf_freed > 9 ? 9 : v->hf_freed, v->usb_plugs > 9 ? 9 : v->usb_plugs);
     } else {
-        snprintf(s, sizeof(s), "HF%u LF%c USB%u %uM", v->hfclk_run, v->lfclk, v->usb_plugs > 9 ? 9 : v->usb_plugs,
+        snprintf(s, sizeof(s), "HF%u R%u F%u U%u %uM", v->hfclk_run, v->hf_refs > 9 ? 9 : v->hf_refs,
+                 v->hf_freed > 9 ? 9 : v->hf_freed, v->usb_plugs > 9 ? 9 : v->usb_plugs,
                  (unsigned)(v->unplugged_s / 60 > 999 ? 999 : v->unplugged_s / 60));
     }
     line(s);
