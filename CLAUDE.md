@@ -63,6 +63,14 @@ commit's subject, so write that line for the person picking a build:
     frame;
   - render it with `tools/fx_preview.py` and look before pushing, and keep
     the Debug tables in `src/screen_fx/README.md` in step.
+- When bumping ZMK (`config/west.yml`), check the workarounds (Kconfig,
+  "Workarounds for ZMK, Zephyr and the bootloader"), each a setting on by
+  default with the upstream issue in its help: `CRYSTAL_OFF_AT_START`,
+  `REG0_LDO`, `ENCODER_REST_PULLS_OFF`. For each, build with it `=n` in
+  `config/default.conf` and see if the trouble is back (its help says how:
+  `XT` on the dongle's Debug screen, `DC11H` or a `LEAK` on the halves'
+  power page with `CONFIG_HALF_POWER_PROBE=y`); drop the ones upstream has
+  fixed. Also recheck the VDDH driver struct (Implementation notes).
 - `tools/flash.py`'s `TARGETS` mirrors `build.yaml`: when a build is added,
   renamed or gets an `artifact-name`, update both (and `--dry-run` it). The
   Keyboard Writer app (russwinch/keyboard-writer) has its own copy in
@@ -151,7 +159,8 @@ user's own computer: a cloud session can't see USB drives.
 - The 32 MHz crystal: started with USB power (after flashing), the
   bootloader hands over with it running, Zephyr's clock driver never sees it
   start and keeps it on for good (~0.25 mA, a half's whole budget again).
-  `src/crystal.c` stops it before the driver starts, and checks once a
+  `src/crystal.c` stops it before the driver starts (a workaround, see
+  "When bumping ZMK"), and checks once a
   minute that the driver isn't stuck "starting"; if it is, the half sets
   Battery Level Status's charging fault "other" and the dongle's Debug
   screen shows `XT`. For more, turn on `CONFIG_HALF_POWER_PROBE` (off

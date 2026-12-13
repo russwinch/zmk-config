@@ -126,28 +126,40 @@ config DONGLE_HALF_INFO
       charging. Also on a left half with a nice!view that is the central
       itself (no dongle), for the right half's bolt on its screen.
 
+# --- Workarounds for ZMK, Zephyr and the bootloader ---
+#     Each is its own setting, on by default, with the upstream issue it
+#     works round. After bumping ZMK (config/west.yml), check each: set it
+#     to n in config/default.conf, build, and see whether the trouble is
+#     back (CLAUDE.md, "When bumping ZMK"). Drop the ones that aren't needed.
+
 config CRYSTAL_OFF_AT_START
-    bool "Stop the 32 MHz crystal if the bootloader left it running"
+    bool "Workaround: stop the 32 MHz crystal if the bootloader left it running"
     default y
     depends on SOC_NRF52840
     help
       Started with USB power (after flashing), the bootloader hands over
-      with the crystal running, Zephyr's clock driver never sees it start
-      and never stops it: ~0.25 mA all the time until the next start on
-      battery (src/crystal.c).
+      with the crystal running; Zephyr's clock driver (4.1) never sees it
+      start and never stops it: ~0.25 mA all the time until the next start
+      on battery (src/crystal.c). Not reported upstream that we know of.
+      Still needed if, with this off, a half flashed and then unplugged
+      shows XT on the dongle's Debug screen within two minutes.
 
-config CRYSTAL_WATCH
-    bool "Tell the dongle when this half's 32 MHz crystal is held on"
+config REG0_LDO
+    bool "Workaround: battery-side regulator (REG0) on its LDO, not DC-DC"
     default y
-    depends on HALF_CHARGING_STATUS && SOC_NRF52840
+    depends on SOC_NRF52840
     help
-      Once a minute, checks whether Zephyr's clock driver is stuck starting
-      the crystal while it runs (as when the bootloader left it on), which
-      keeps it on for good, ~0.25 mA. If so, the dongle's Debug screen shows
-      XT in red for this half (src/crystal.c).
+      ZMK's nice!nano v2 devicetree turns REG0's DC-DC on (&reg0 okay),
+      which on Zephyr 4.1 undoes ZMK's own fix for zmkfirmware/zmk#2990: at
+      a keyboard's small currents the LDO draws less (~40 vs 45 uA idle on
+      a genuine nice!nano, 0.08 vs 1.4 mA on one clone). This turns it off
+      again at start-up (src/reg0_ldo.c). Still needed while ZMK's
+      app/boards/nicekeyboards/nice_nano/nice_nano_nrf52840_zmk_2_0_0.overlay
+      sets &reg0 to "okay". Harmless where REG0 isn't used (a XIAO on its
+      battery).
 
 config ENCODER_REST_PULLS_OFF
-    bool "Encoders at rest draw no current through their pull-ups"
+    bool "Workaround: encoders at rest draw no current through their pull-ups"
     default y
     depends on EC11 && DT_HAS_ALPS_EC11_ENABLED && SOC_SERIES_NRF52X
     help
@@ -157,7 +169,20 @@ config ENCODER_REST_PULLS_OFF
       their pull-up and interrupt, and are checked every 20 ms with a
       moment's pull-up; when one opens, everything is put back and ZMK's
       encoder driver reads the change (src/encoder_rest.c). The first
-      movement is noticed up to 20 ms late, not lost.
+      movement is noticed up to 20 ms late, not lost. Upstream:
+      zmkfirmware/zmk#1050 (open since 2021); still needed until ZMK's EC11
+      driver does this itself.
+
+config CRYSTAL_WATCH
+    bool "Tell the dongle when this half's 32 MHz crystal is held on"
+    default y
+    depends on HALF_CHARGING_STATUS && SOC_NRF52840
+    help
+      Not a workaround: a check, worth keeping. Once a minute, checks
+      whether Zephyr's clock driver is stuck starting the crystal while it
+      runs (as when the bootloader left it on), which keeps it on for good,
+      ~0.25 mA. If so, the dongle's Debug screen shows XT in red for this
+      half (src/crystal.c).
 
 config HALF_POWER_PROBE
     bool "Profile the halves' power: each half measures it and shows it"

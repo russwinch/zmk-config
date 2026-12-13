@@ -8,6 +8,7 @@ target_sources_ifdef(CONFIG_HALF_CHARGING_STATUS app PRIVATE src/half_charging.c
 if(CONFIG_CRYSTAL_OFF_AT_START OR CONFIG_CRYSTAL_WATCH)
   target_sources(app PRIVATE src/crystal.c)
 endif()
+target_sources_ifdef(CONFIG_REG0_LDO app PRIVATE src/reg0_ldo.c)
 target_sources_ifdef(CONFIG_ENCODER_REST_PULLS_OFF app PRIVATE src/encoder_rest.c)
 target_sources_ifdef(CONFIG_BATTERY_REFRESH_ON_UNPLUG app PRIVATE src/battery_refresh.c)
 target_sources_ifdef(CONFIG_DONGLE_HALF_INFO app PRIVATE src/dongle_half_info.c)
