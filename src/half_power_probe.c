@@ -85,6 +85,13 @@ static atomic_t keys, keys_minute, turns, drops, conns;
 static atomic_t usb_plugs, unplugged_ms; // times on USB power; uptime it last went (0: not yet)
 static uint32_t reset_reason;
 
+// A second after a knob stops turning the page is drawn again, so whether
+// its contacts rest closed (LEAK) shows at once, not at the next minute.
+#define TURNED_REDRAW_MS 1000
+static void publish(bool minute_done);
+static void turned_cb(struct k_work *work) { publish(false); }
+static K_WORK_DELAYABLE_DEFINE(turned_work, turned_cb);
+
 static int probe_listener(const zmk_event_t *eh) {
     if (as_zmk_usb_conn_state_changed(eh) != NULL) {
         static bool was;
@@ -105,6 +112,7 @@ static int probe_listener(const zmk_event_t *eh) {
         }
     } else if (as_zmk_sensor_event(eh) != NULL) {
         atomic_inc(&turns);
+        k_work_reschedule(&turned_work, K_MSEC(TURNED_REDRAW_MS));
     }
     return ZMK_EV_EVENT_BUBBLE;
 }
