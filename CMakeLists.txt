@@ -5,6 +5,7 @@
 target_sources_ifdef(CONFIG_WATERFOWL_DONGLE_IDLE_BACKLIGHT app PRIVATE src/dongle_idle_backlight.c)
 target_sources_ifdef(CONFIG_WATERFOWL_DONGLE_HALF_STATUS app PRIVATE src/dongle_half_status.c)
 target_sources_ifdef(CONFIG_HALF_CHARGING_STATUS app PRIVATE src/half_charging.c)
+target_sources_ifdef(CONFIG_HALF_BUILD_NUMBER app PRIVATE src/half_build.c)
 if(CONFIG_CRYSTAL_OFF_AT_START OR CONFIG_CRYSTAL_WATCH)
   target_sources(app PRIVATE src/crystal.c)
 endif()
@@ -55,10 +56,11 @@ target_sources_ifdef(CONFIG_DONGLE_SCREEN_FX app PRIVATE
 if(CONFIG_DONGLE_SCREEN_FX)
   set_source_files_properties(src/dongle_screen_fx.c src/screen_fx/fx.c PROPERTIES COMPILE_OPTIONS -O2)
 endif()
-# the CI run that built it, as the Debug screen shows it: the release Keyboard
-# Writer lists for it is build-<that number>
+# the CI run that built it, as the dongle's Debug screen shows it (a half's
+# too, src/half_build.c): the release Keyboard Writer lists for it is
+# build-<that number>
 if(DEFINED ENV{GITHUB_RUN_NUMBER})
-  target_compile_definitions(app PRIVATE DONGLE_BUILD_NUMBER=$ENV{GITHUB_RUN_NUMBER})
+  target_compile_definitions(app PRIVATE FIRMWARE_BUILD_NUMBER=$ENV{GITHUB_RUN_NUMBER})
 endif()
 # On CI, a dongle's zmk.elf goes into the build's artifacts folder beside its
 # .uf2, for the release's dongle-elf.tar.gz: the address beside CRSH on the Debug

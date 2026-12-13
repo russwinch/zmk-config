@@ -13,6 +13,7 @@
 #include "colors.h"
 
 #include <math.h>
+#include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -1445,7 +1446,24 @@ static void debug_frame(uint8_t *fb, const struct fx_input *in) {
             *c = *c >= 'a' && *c <= 'z' ? *c - 32 : *c;
         }
     }
-    const char *titles[3] = {"LEFT", name, "RIGHT"};
+    /* the halves' columns under the build each runs, L or R and its CI run
+     * number (as the dongle's, top left), DEV built elsewhere, -- not known
+     * (not read yet, or firmware from before it); amber when it isn't the
+     * dongle's build */
+    const int dongle_build = d->firmware && d->firmware[0] == 'B' ? atoi(d->firmware + 1) : -1;
+    char half_titles[2][8];
+    bool other_build[2];
+    for (int half = 0; half < 2; half++) {
+        const int32_t b = d->half_build[half];
+        const char side = half ? 'R' : 'L';
+        if (b > 0) {
+            snprintf(half_titles[half], sizeof(half_titles[half]), "%c%u", side, (unsigned)(b > 99999 ? 99999 : b));
+        } else {
+            snprintf(half_titles[half], sizeof(half_titles[half]), "%c%s", side, b == 0 ? "DEV" : "--");
+        }
+        other_build[half] = b >= 0 && dongle_build >= 0 && b != dongle_build;
+    }
+    const char *titles[3] = {half_titles[0], name, half_titles[1]};
     const int title_y = 21;
     for (int col = 0; col < 3; col++) {
         /* the halves' out to their sides, to leave the name room */
@@ -1453,7 +1471,8 @@ static void debug_frame(uint8_t *fb, const struct fx_input *in) {
         const int left = col == 0 ? DBG_COL_X(0) : col == 2 ? DBG_COL_X(2) + DBG_COL_W - wide
                                                             : DBG_COL_X(1) + (DBG_COL_W - wide) / 2;
         const uint8_t down = col == 1 ? (links[col]->up || usb_out ? DBG_BG : DBG_BAD) : half_down(in, col == 2);
-        put(fb, left, title_y, titles[col], down ? down : DBG_BRIGHT);
+        const uint8_t color = col != 1 && other_build[col / 2] ? DBG_WARN : DBG_BRIGHT;
+        put(fb, left, title_y, titles[col], down ? down : color);
     }
     static const char *const labels[] = {"dBm", "DROPS", "%", "V", "mW", "CHG"};
     static const int label_y[] = {DBG_ROW_DBM, DBG_ROW_DROPS, DBG_ROW_LEVEL, DBG_ROW_V, DBG_ROW_MW, DBG_ROW_CHG};

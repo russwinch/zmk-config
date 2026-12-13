@@ -10,6 +10,12 @@ struct bt_conn;
 // On USB power, as last heard. False when not known.
 bool dongle_half_charging(int half);
 
+// Which build the half runs: the CI run number that built it (0: built
+// elsewhere), as read once it connected (src/half_build.c); or one of these.
+#define DONGLE_HALF_BUILD_UNKNOWN (-1) // not read (yet): not connected, or no answer
+#define DONGLE_HALF_BUILD_NONE (-2)    // the half's firmware is from before it
+int32_t dongle_half_build(int half);
+
 // Its 32 MHz crystal held on for good (~0.25 mA), as the half last said
 // (src/crystal.c). False when not known.
 bool dongle_half_crystal_stuck(int half);

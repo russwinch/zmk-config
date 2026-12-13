@@ -243,6 +243,7 @@ struct fx_debug {
                             * dongle_half_info_progress), "" when not connected */
     uint8_t half_err[2];   /* and the last error: ATT error code, or 0x80 | errno; 0 for none */
     bool half_crystal[2];  /* left, right: its 32 MHz crystal held on for good (src/crystal.c) */
+    int32_t half_build[2]; /* left, right: the CI run that built it, 0 elsewhere; negative not known */
     uint16_t half_mv[2];   /* left, right: the battery's millivolts; 0 when not known */
     int32_t drain_hundredths_mw[2]; /* and its average draw, hundredths of a milliwatt; -1 until known */
     bool drain_rough[2];            /* and whether that may still be well out: then it is an upper limit */

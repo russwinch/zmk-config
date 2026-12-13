@@ -35,6 +35,9 @@
  * answers or the link goes, so they can't be used again before), and the
  * other half's goes on. Where each half got to stays on the Debug screen
  * (dongle_half_info_progress), so a half that never shows a bolt says why.
+ *
+ * Then, in the same queue, one read of which build the half runs
+ * (src/half_build.c), once a connection, for the Debug screen.
  */
 
 #include <string.h>
@@ -55,6 +58,7 @@
 #include <zmk/events/battery_state_changed.h>
 
 #include "dongle_half_info.h"
+#include "half_build.h"
 #include "half_status.h"
 
 LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
@@ -95,6 +99,7 @@ enum stage {
 struct half {
     struct bt_gatt_read_params read;
     struct bt_gatt_subscribe_params sub;
+    struct bt_gatt_read_params build_read;
 };
 
 static struct half halves[2];
@@ -108,7 +113,14 @@ static atomic_t charging;      // bit per half
 static atomic_t crystal;       // bit per half: its crystal held on
 static atomic_t tenths_mv[2]; // the half's battery, as last heard; 0 when not known
 #define IDLE (-1)
+#define BUILD_READ 2 // added to a half in inflight: the request out is its build's read
 static atomic_t inflight = ATOMIC_INIT(IDLE); // the half whose request is out, or IDLE
+
+/* Which build each half runs (src/half_build.c), read once it is set up (its
+ * charging state done, however that went), one try a connection. */
+static const struct bt_uuid_128 build_uuid = BT_UUID_INIT_128(HALF_BUILD_VALUE_UUID);
+static atomic_t build[2] = {ATOMIC_INIT(DONGLE_HALF_BUILD_UNKNOWN), ATOMIC_INIT(DONGLE_HALF_BUILD_UNKNOWN)};
+static atomic_t build_asked; // bit per half: its build's read has been sent this connection
 
 bool dongle_half_charging(int half) {
     return half >= 0 && half < 2 && atomic_test_bit(&charging, half);
@@ -116,6 +128,10 @@ bool dongle_half_charging(int half) {
 
 bool dongle_half_crystal_stuck(int half) {
     return half >= 0 && half < 2 && atomic_test_bit(&crystal, half);
+}
+
+int32_t dongle_half_build(int half) {
+    return half >= 0 && half < 2 ? (int32_t)atomic_get(&build[half]) : DONGLE_HALF_BUILD_UNKNOWN;
 }
 
 uint32_t dongle_half_tenths_mv(int half) {
@@ -152,6 +168,9 @@ bool dongle_half_info_quiet(void) {
         const atomic_val_t s = atomic_get(&stage[half]);
         if (s == WAITING || s == QUEUED || s == READING || s == SUBSCRIBING) {
             return false;
+        }
+        if (s != NOT_CONNECTED && !atomic_test_bit(&build_asked, half)) {
+            return false; // its build still to read
         }
     }
     return atomic_get(&inflight) == IDLE;
@@ -222,6 +241,12 @@ static void finish(int half, enum stage final, bool retry) {
 static void timeout_cb(struct k_work *work) {
     const atomic_val_t half = atomic_get(&inflight);
     if (half == IDLE || !atomic_cas(&inflight, half, IDLE)) {
+        return;
+    }
+    if (half >= BUILD_READ) {
+        // the build's read: left unknown. Zephyr still owns its parameters
+        // until the link goes, and it is asked once a connection anyway.
+        step_soon();
         return;
     }
     atomic_set(&stage[half], TIMED_OUT);
@@ -333,6 +358,59 @@ static uint8_t read_cb(struct bt_conn *conn, uint8_t err, struct bt_gatt_read_pa
     return BT_GATT_ITER_STOP;
 }
 
+static uint8_t build_read_cb(struct bt_conn *conn, uint8_t err, struct bt_gatt_read_params *params,
+                             const void *data, uint16_t length) {
+    const int half = params == &halves[1].build_read ? 1 : 0;
+    if (!atomic_cas(&inflight, BUILD_READ + half, IDLE)) {
+        return BT_GATT_ITER_STOP; // timed out, or its half went
+    }
+    k_work_cancel_delayable(&timeout_work);
+    if (!err && data != NULL && length >= 2) {
+        atomic_set(&build[half], sys_get_le16(data));
+    } else {
+        atomic_set(&build[half], err == BT_ATT_ERR_ATTRIBUTE_NOT_FOUND || (!err && data == NULL)
+                                     ? DONGLE_HALF_BUILD_NONE // firmware from before it
+                                     : DONGLE_HALF_BUILD_UNKNOWN);
+    }
+    step_soon();
+    return BT_GATT_ITER_STOP;
+}
+
+// Read a set-up half's build, if one is still to read: true if a request went out.
+static bool read_a_build(void) {
+    for (int half = 0; half < 2; half++) {
+        const atomic_val_t s = atomic_get(&stage[half]);
+        if (s != SUBSCRIBED && s != NOT_FOUND && s != FAILED && s != TIMED_OUT) {
+            continue;
+        }
+        if (atomic_test_and_set_bit(&build_asked, half)) {
+            continue;
+        }
+        struct bt_conn *conn = dongle_half_info_conn(half);
+        if (conn == NULL) {
+            continue;
+        }
+        struct bt_gatt_read_params *p = &halves[half].build_read;
+        memset(p, 0, sizeof(*p));
+        p->func = build_read_cb;
+        p->handle_count = 0; // read by UUID
+        p->by_uuid.uuid = &build_uuid.uuid;
+        p->by_uuid.start_handle = BT_ATT_FIRST_ATTRIBUTE_HANDLE;
+        p->by_uuid.end_handle = BT_ATT_LAST_ATTRIBUTE_HANDLE;
+        atomic_set(&inflight, BUILD_READ + half);
+        k_work_reschedule(&timeout_work, K_SECONDS(REQUEST_TIMEOUT_S));
+        const int err = bt_gatt_read(conn, p);
+        bt_conn_unref(conn);
+        if (err) {
+            atomic_set(&inflight, IDLE);
+            k_work_cancel_delayable(&timeout_work);
+            continue;
+        }
+        return true;
+    }
+    return false;
+}
+
 // On the system work queue: send the next request, if none is out.
 static void step_cb(struct k_work *work) {
     if (atomic_get(&inflight) != IDLE) {
@@ -371,6 +449,9 @@ static void step_cb(struct k_work *work) {
             note_err(half, err);
             finish(half, FAILED, true);
         }
+        return; // one at a time
+    }
+    if (read_a_build()) {
         return; // one at a time
     }
     if (wait_ms > 0) {
@@ -420,6 +501,7 @@ static void connected(struct bt_conn *conn, uint8_t err) {
         conns[half] = bt_conn_ref(conn);
     }
     atomic_clear(&last_err[half]);
+    atomic_clear_bit(&build_asked, half);
     atomic_set(&stage[half], WAITING);
     k_work_reschedule(&ready_work[half], K_SECONDS(READY_AT_MOST_S));
 }
@@ -442,11 +524,12 @@ static void disconnected(struct bt_conn *conn, uint8_t reason) {
     atomic_set(&stage[half], NOT_CONNECTED);
     atomic_clear(&tenths_mv[half]);
     atomic_clear_bit(&crystal, half);
+    atomic_set_bit(&build_asked, half); // nothing to read until it is back
     if (atomic_test_and_clear_bit(&charging, half)) {
         charging_changed();
     }
     // a request out to it won't be answered: let the other half's go
-    if (atomic_cas(&inflight, half, IDLE)) {
+    if (atomic_cas(&inflight, half, IDLE) || atomic_cas(&inflight, BUILD_READ + half, IDLE)) {
         k_work_cancel_delayable(&timeout_work);
     }
     step_soon();
