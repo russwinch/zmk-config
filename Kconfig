@@ -125,6 +125,27 @@ config DONGLE_HALF_INFO
       charging. Also on a left half with a nice!view that is the central
       itself (no dongle), for the right half's bolt on its screen.
 
+config HALF_POWER_PROBE
+    bool "Profile the halves' power: each half measures, the dongle shows it"
+    depends on ZMK_SPLIT && SOC_SERIES_NRF52X
+    select THREAD_RUNTIME_STATS if !ZMK_SPLIT_ROLE_CENTRAL
+    help
+      For finding what drains the halves; off normally. Each half that is
+      a peripheral samples, about 25 times a second, whether its radio and
+      crystal clock are on, and keeps the CPU's busy time
+      (src/half_power_probe.c); the dongle reads it once a minute and shows
+      it at the top of every screen but Debug and Keys
+      (src/dongle_power_probe.c):
+        CPU% RAD% HFX%  share of the time busy / on; ~MW an estimate
+          L, R  since the half started; l, r  the last minute
+        L 7.5MS L 30 DC11H V1  the link's interval and peripheral latency;
+          DC-DC on REG1 and REG0, H powered through VDDH; V1 VCC on
+        LP0000 LK0 -- 12S 00  peripherals on (bits: UARTE0, UARTE1,
+          SPIM/TWIM0-3, SAADC, USBD, PWM0-3, QSPI, I2S, PDM, COMP), pins
+          whose pull fights their level and the first (port.pin), seconds
+          since the read, the last read's error
+      The half's sampling costs it a few microamps.
+
 config HALF_BATTERY_MAH
     int "Capacity of each half's battery, mAh"
     default 110

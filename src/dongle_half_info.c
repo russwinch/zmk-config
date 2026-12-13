@@ -139,6 +139,26 @@ void dongle_half_info_progress(int half, char code[3], uint8_t *err) {
     *err = (uint8_t)atomic_get(&last_err[half]);
 }
 
+bool dongle_half_info_quiet(void) {
+    for (int half = 0; half < 2; half++) {
+        const atomic_val_t s = atomic_get(&stage[half]);
+        if (s == WAITING || s == QUEUED || s == READING || s == SUBSCRIBING) {
+            return false;
+        }
+    }
+    return atomic_get(&inflight) == IDLE;
+}
+
+struct bt_conn *dongle_half_info_conn(int half) {
+    struct bt_conn *conn = NULL;
+    if (half >= 0 && half < 2) {
+        K_SPINLOCK(&lock) {
+            conn = conns[half] != NULL ? bt_conn_ref(conns[half]) : NULL;
+        }
+    }
+    return conn;
+}
+
 static void note_err(int half, int err) {
     if (err != 0) {
         atomic_set(&last_err[half], err < 0 ? 0x80 | MIN(-err, 0x7f) : MIN(err, 0x7f));

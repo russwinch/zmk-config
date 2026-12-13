@@ -5,6 +5,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+struct bt_conn;
+
 // On USB power, as last heard. False when not known.
 bool dongle_half_charging(int half);
 
@@ -43,3 +45,11 @@ uint8_t dongle_half_charge_estimate(int half, bool *estimate);
 // and in `err` the last error: an ATT error code, or 0x80 | a Zephyr errno;
 // 0 for none.
 void dongle_half_info_progress(int half, char code[3], uint8_t *err);
+
+// No half is being set up (by ZMK or by this): another request to a half
+// can't get in ZMK's way. src/dongle_half_info.c.
+bool dongle_half_info_quiet(void);
+
+// A reference to the half's link (bt_conn_unref it), or NULL when it isn't
+// connected. src/dongle_half_info.c.
+struct bt_conn *dongle_half_info_conn(int half);

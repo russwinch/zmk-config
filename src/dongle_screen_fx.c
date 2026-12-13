@@ -106,6 +106,9 @@
 #include "half_goodbye.h"
 #if IS_ENABLED(CONFIG_DONGLE_HALF_INFO)
 #include "dongle_half_info.h"
+#if IS_ENABLED(CONFIG_HALF_POWER_PROBE)
+#include "dongle_power_probe.h"
+#endif
 #endif
 #if IS_ENABLED(CONFIG_ZMK_USB)
 #include "dongle_usb_count.h"
@@ -1790,6 +1793,16 @@ static void frame_cb(struct k_work *work) {
             }
             snprintf(text[0], sizeof(text[0]), "%c %4s %5s %4s %3s", half ? 'R' : 'L', mv, mw, ms, lat);
             fx_draw_rate(frame, 3 + half, 2, true, text[0]);
+        }
+    }
+#endif
+#if IS_ENABLED(CONFIG_HALF_POWER_PROBE) && IS_ENABLED(CONFIG_DONGLE_HALF_INFO)
+    if (!plain) {
+        /* the halves' power probe, at the top (src/dongle_power_probe.c) */
+        static char probe[9][DONGLE_POWER_PROBE_COLS]; /* off the drawing thread's stack */
+        const int lines = dongle_power_probe_text(probe, ARRAY_SIZE(probe));
+        for (int line = 0; line < lines; line++) {
+            fx_draw_rate(frame, line, lines, true, probe[line]);
         }
     }
 #endif
