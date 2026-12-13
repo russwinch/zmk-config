@@ -126,6 +126,19 @@ config DONGLE_HALF_INFO
       charging. Also on a left half with a nice!view that is the central
       itself (no dongle), for the right half's bolt on its screen.
 
+config ENCODER_REST_PULLS_OFF
+    bool "Encoders at rest draw no current through their pull-ups"
+    default y
+    depends on EC11 && DT_HAS_ALPS_EC11_ENABLED && SOC_SERIES_NRF52X
+    help
+      A knob that stops with a contact closed draws ~0.25 mA through that
+      contact's pull-up for as long as it rests (about 7% a day of a 90 mAh
+      battery). Once a knob has been still for 2 s its closed contacts lose
+      their pull-up and interrupt, and are checked every 20 ms with a
+      moment's pull-up; when one opens, everything is put back and ZMK's
+      encoder driver reads the change (src/encoder_rest.c). The first
+      movement is noticed up to 20 ms late, not lost.
+
 config HALF_POWER_PROBE
     bool "Profile the halves' power: each half measures it and shows it"
     depends on ZMK_SPLIT && SOC_SERIES_NRF52X
