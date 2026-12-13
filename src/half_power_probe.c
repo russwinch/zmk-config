@@ -221,6 +221,33 @@ static struct onoff_manager *hf_manager(void) {
 
 static uint8_t hf_freed;
 
+/* After being on USB power, a request for the crystal is left behind once
+ * unplugged (seen on both halves after flashing or charging: the crystal
+ * on 99.99% of the time, ~0.25 mA), most likely USB's, made twice when
+ * the half starts with USB power already there and let go only once. Once
+ * the half has been off USB power for HF_FREE_AFTER_MIN with the USB
+ * controller off and a request still held, it is let go: nothing else here
+ * holds the crystal through clock control (the radio's requests go their own
+ * way). At most once each time it is unplugged. */
+#define HF_FREE_AFTER_MIN 2
+
+static void hf_free_left_behind(bool usb, uint32_t off_ms) {
+    static uint32_t freed_for; // the unplugging (its uptime) already dealt with
+    struct onoff_manager *mgr = hf_manager();
+    if (usb || off_ms == 0 || off_ms == freed_for || k_uptime_get_32() - off_ms < HF_FREE_AFTER_MIN * 60000U) {
+        return;
+    }
+#if defined(NRF52840_XXAA)
+    if (NRF_USBD->ENABLE) {
+        return; // still in use
+    }
+#endif
+    freed_for = off_ms;
+    if (mgr->refs > 0 && onoff_release(mgr) >= 0) {
+        hf_freed++;
+    }
+}
+
 /* --- the shares ------------------------------------------------------------------ */
 
 struct counts {
@@ -367,6 +394,9 @@ static void publish(bool minute_done) {
 
     const uint32_t tenths = half_battery_tenths_mv();
     const bool usb = zmk_usb_is_powered();
+    if (minute_done) {
+        hf_free_left_behind(usb, (uint32_t)atomic_get(&unplugged_ms));
+    }
     if (minute_done) {
         drain_take(tenths, usb);
     }
