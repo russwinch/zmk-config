@@ -375,6 +375,8 @@ static void read_link(struct bt_conn *conn, void *data) {
     }
     struct fx_link *link = reading->link[which];
     link->up = true;
+    link->interval = info.le.interval;
+    link->latency = info.le.latency;
     reading->found[which] = bt_hci_get_conn_handle(conn, &reading->handle[which]) == 0;
 }
 
@@ -817,6 +819,8 @@ static struct fx_link mix_link(struct fx_link kept, struct fx_link read) {
     kept.rssi_known = read.rssi_known;
     kept.rssi = read.rssi;
     kept.rssi_err = read.rssi_err;
+    kept.interval = read.interval;
+    kept.latency = read.latency;
     return kept;
 }
 
@@ -1745,6 +1749,47 @@ static void frame_cb(struct k_work *work) {
                  st[FX_STACK_WIRE], st[FX_STACK_READ], st[FX_STACK_MV], st[FX_STACK_TEMP]);
         for (int line = 0; line < 2; line++) {
             fx_draw_rate(frame, line, 2, true, text[line]);
+        }
+        /* under them, each half, for its drain: the battery's mV and its
+         * average draw in mW (< while it may still be well out: an upper
+         * limit), and its link's connection interval (ms) and peripheral
+         * latency (events it may skip); -- not known or not connected */
+        struct fx_link links[2];
+        K_SPINLOCK(&debug_lock) {
+            links[0] = readings.link[0];
+            links[1] = readings.link[1];
+        }
+        snprintf(text[0], sizeof(text[0]), "  %4s %5s %4s %3s", "MV", "MW", "INT", "LAT");
+        fx_draw_rate(frame, 2, 2, true, text[0]);
+        for (int half = 0; half < 2; half++) {
+            char mv[6] = "--", mw[7] = "--", ms[6] = "--", lat[6] = "--";
+#if IS_ENABLED(CONFIG_DONGLE_HALF_INFO)
+            const uint16_t half_mv = dongle_half_millivolts(half);
+            if (half_mv) {
+                snprintf(mv, sizeof(mv), "%u", (unsigned)half_mv);
+            }
+            bool rough = false;
+            const int32_t h = dongle_half_drain_hundredths_mw(half, &rough);
+            const char *const lt = rough ? "<" : "";
+            if (h >= 10000) {
+                snprintf(mw, sizeof(mw), "%s%d", lt, (int)(h / 100));
+            } else if (h >= 1000) {
+                snprintf(mw, sizeof(mw), "%s%d.%d", lt, (int)(h / 100), (int)(h / 10 % 10));
+            } else if (h >= 0) {
+                snprintf(mw, sizeof(mw), "%s%d.%02d", lt, (int)(h / 100), (int)(h % 100));
+            }
+#endif
+            if (links[half].up && links[half].interval) {
+                const unsigned tenths = links[half].interval * 125U / 10; /* 1.25 ms steps */
+                if (tenths % 10) {
+                    snprintf(ms, sizeof(ms), "%u.%u", tenths / 10, tenths % 10);
+                } else {
+                    snprintf(ms, sizeof(ms), "%u", tenths / 10);
+                }
+                snprintf(lat, sizeof(lat), "%u", (unsigned)MIN(links[half].latency, 999));
+            }
+            snprintf(text[0], sizeof(text[0]), "%c %4s %5s %4s %3s", half ? 'R' : 'L', mv, mw, ms, lat);
+            fx_draw_rate(frame, 3 + half, 2, true, text[0]);
         }
     }
 #endif
