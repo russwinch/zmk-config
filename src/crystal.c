@@ -19,7 +19,7 @@
  * it came about. The half then says so to the dongle, which shows XT in red
  * on its Debug screen: in Battery Level Status's charging fault reason
  * ("other"), which the halves have no other use for (src/half_charging.c,
- * src/dongle_half_info.c). Turn on CONFIG_HALF_POWER_PROBE to see more.
+ * src/dongle_half_info.c). The power-probe snippet (HALF_POWER_PROBE) shows more.
  */
 
 #include <zephyr/kernel.h>

@@ -5,6 +5,9 @@
 # nice_view.conf every left half's nice!view, <keyboard>.conf one keyboard's.
 # ZMK merges default.conf last, so to make an exception for one build put
 # `cmake-args: -DCONFIG_...=...` on its entry here (that beats every file).
+# Diagnostics go on per build too: `snippet: power-probe` on a keyboard's
+# halves and dongle turns on the halves' power probe (README.md, "Measuring
+# the halves' battery drain"; snippets/).
 ---
 include:
   # --- Urchin (nice!nano v2, no screens, RGB LED widget) ---

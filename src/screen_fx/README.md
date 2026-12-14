@@ -141,3 +141,18 @@ weeks or more, plain a week or more, amber under a week, red under two days.
 It is worked out from the voltage falling, which takes a while: first it is
 an upper limit (`<4.0`, no more than 4 mW), which a half drawing far too
 much never gets low; after a few hours, a figure.
+
+## Power probe
+
+With the `power-probe` snippet (README, "Measuring the halves' battery
+drain") the dongle reads each half's figures once a minute and shows them
+at the top of every screen but Debug and Keys:
+
+| Line | Shows |
+| --- | --- |
+| `CPU% RAD% HFX%` then `~MW` | the share of time each half's CPU is busy, its radio on and its 32 MHz crystal running, and an estimate of its draw in mW. `L`, `R`: since the half started; `l`, `r`: the last minute |
+| `L 7.5MS L 30 DC11H V1` | the link's connection interval and peripheral latency (events the half may skip); the regulators: `DC` then REG1 and REG0, `1` on DC-DC, `H` powered through VDDH; `V1` VCC on |
+| `LP0000 LK0 -- 12S 00` | the half's peripherals left on (hex bits: UARTE0, UARTE1, SPIM/TWIM0-3, SAADC, USBD, PWM0-3, QSPI, I2S, PDM, COMP); `LK` pins whose pull fights their level, and the first (port.pin); seconds since the read; the last read's error |
+
+Each half's own nice!view shows the same for that half, with graphs of the
+last hour.

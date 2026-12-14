@@ -139,6 +139,20 @@ the same way round):
 | Middle: `R` | the right half's battery (`--` until heard from), or a bolt while it charges |
 | Bottom | the output: USB, or Bluetooth and the profile (filled: connected; dashed: paired; plain: free). ↻ waiting for the dongle, ✕ not connected to it |
 
+### Measuring the halves' battery drain
+
+The power probe shows what keeps each half awake. Each half's nice!view
+becomes a power page with graphs of the last hour, and the dongle shows
+both halves' figures at the top of every screen but Debug and Keys
+([what they mean](src/screen_fx/README.md#power-probe)).
+
+To turn it on, add `snippet: power-probe` to the keyboard's builds in
+`build.yaml`: both halves and the dongle (it reads the halves). Then flash
+all three from that build; no settings reset. Turn it off again
+afterwards: sampling costs each half a few microamps and wakes it about 25
+times a second. Halves without a screen (Urchin, Forager) show nothing
+themselves, so only the dongle has their figures.
+
 ## Adding a keyboard
 
 1. Add its modules to `config/west.yml`, its builds to `build.yaml` and to

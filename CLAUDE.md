@@ -192,9 +192,12 @@ user's own computer: a cloud session can't see USB drives.
   "When bumping ZMK"), and checks once a
   minute that the driver isn't stuck "starting"; if it is, the half sets
   Battery Level Status's charging fault "other" and the dongle's Debug
-  screen shows `XT`. For more, turn on `CONFIG_HALF_POWER_PROBE` (off
-  normally, in the board's `.conf`): each half's nice!view becomes a power
-  page and the dongle shows both at the top of its screens.
+  screen shows `XT`. For more, the `power-probe` snippet
+  (`snippets/power-probe`, `snippet: power-probe` on a keyboard's builds in
+  `build.yaml`) turns on `CONFIG_HALF_POWER_PROBE`: each half's nice!view
+  becomes a power page and the dongle shows both at the top of its screens.
+  Diagnostics like it sit in Kconfig's "Diagnostics" menu; turn them on with
+  a snippet or a build's `cmake-args`, not in the shared `.conf` files.
 - `src/dongle_screen_fx.c` parks LVGL and writes frames straight to the panel
   (through its MIPI DBI bus, not `display_write`: a wire thread sends one half
   of the band buffer while the sending thread doubles the other);

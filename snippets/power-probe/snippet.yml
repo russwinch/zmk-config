@@ -1,0 +1,8 @@
+# The halves' power probe (HALF_POWER_PROBE in Kconfig): each half's
+# nice!view becomes a power page, and the dongle shows both halves' figures
+# at the top of its screens. Give it to a keyboard's halves and its dongle
+# together in build.yaml (`snippet: power-probe`); README.md, "Measuring the
+# halves' battery drain".
+name: power-probe
+append:
+  EXTRA_CONF_FILE: power-probe.conf

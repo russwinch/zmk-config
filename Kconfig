@@ -1,3 +1,5 @@
+menu "zmk-config: this repo's keyboards, dongles and screens"
+
 # Options for this repo's own code (see CMakeLists.txt).
 
 config WATERFOWL_DONGLE_IDLE_BACKLIGHT
@@ -136,11 +138,12 @@ config HALF_BUILD_NUMBER
       half connects and its Debug screen shows it over the half's column
       (src/half_build.c, src/dongle_half_info.c).
 
-# --- Workarounds for ZMK, Zephyr and the bootloader ---
-#     Each is its own setting, on by default, with the upstream issue it
-#     works round. After bumping ZMK (config/west.yml), check each: set it
-#     to n in config/default.conf, build, and see whether the trouble is
-#     back (CLAUDE.md, "When bumping ZMK"). Drop the ones that aren't needed.
+menu "Workarounds for ZMK, Zephyr and the bootloader"
+
+# Each is its own setting, on by default, with the upstream issue it works
+# round. After bumping ZMK (config/west.yml), check each: set it to n in
+# config/default.conf, build, and see whether the trouble is back
+# (CLAUDE.md, "When bumping ZMK"). Drop the ones that aren't needed.
 
 config CRYSTAL_OFF_AT_START
     bool "Workaround: stop the 32 MHz crystal if the bootloader left it running"
@@ -184,42 +187,7 @@ config ENCODER_REST_PULLS_OFF
       zmkfirmware/zmk#1050 (open since 2021); still needed until ZMK's EC11
       driver does this itself.
 
-config CRYSTAL_WATCH
-    bool "Tell the dongle when this half's 32 MHz crystal is held on"
-    default y
-    depends on HALF_CHARGING_STATUS && SOC_NRF52840
-    help
-      Not a workaround: a check, worth keeping. Once a minute, checks
-      whether Zephyr's clock driver is stuck starting the crystal while it
-      runs (as when the bootloader left it on), which keeps it on for good,
-      ~0.25 mA. If so, the dongle's Debug screen shows XT in red for this
-      half (src/crystal.c).
-
-config HALF_POWER_PROBE
-    bool "Profile the halves' power: each half measures it and shows it"
-    depends on ZMK_SPLIT && SOC_SERIES_NRF52X
-    select THREAD_RUNTIME_STATS if !SHIELD_PROSPECTOR_ADAPTER
-    select SCHED_THREAD_USAGE_ALL if !SHIELD_PROSPECTOR_ADAPTER
-    help
-      For finding what drains the halves; off normally. Each half samples,
-      about 25 times a second, whether its radio and crystal clock are on
-      and whether it is connected, keeps the CPU's busy time, counts keys,
-      turns and links lost, and works out its draw from its battery's
-      voltage (src/half_power_probe.c). Its nice!view shows all of it, with
-      graphs of the last hour, in place of the status screen
-      (src/half_probe_draw.c says what each line is). The dongle reads each
-      half's shares once a minute and shows them at the top of every screen
-      but Debug and Keys (src/dongle_power_probe.c):
-        CPU% RAD% HFX%  share of the time busy / on; ~MW an estimate
-          L, R  since the half started; l, r  the last minute
-        L 7.5MS L 30 DC11H V1  the link's interval and peripheral latency;
-          DC-DC on REG1 and REG0, H powered through VDDH; V1 VCC on
-        LP0000 LK0 -- 12S 00  peripherals on (bits: UARTE0, UARTE1,
-          SPIM/TWIM0-3, SAADC, USBD, PWM0-3, QSPI, I2S, PDM, COMP), pins
-          whose pull fights their level and the first (port.pin), seconds
-          since the read, the last read's error
-      The half's sampling costs it a few microamps, its screen a redraw a
-      minute.
+endmenu
 
 config HALF_BATTERY_MAH
     int "Capacity of each half's battery, mAh"
@@ -303,21 +271,6 @@ config DONGLE_SCREEN_FX_SAVE_DELAY_MS
       Stepping through the screens, or the themes, doesn't write each one
       to flash, only the one that is left showing.
 
-config DONGLE_SCREEN_FX_FRAME_RATE
-    bool "Show the frame rate over the animations"
-    help
-      Bottom left, over every animation: frames a second, how long a frame
-      takes to draw, and how long it then waits for the frame before it
-      to finish sending, in ms. Under it, for a screen that times them
-      (Board), each stage's ms; then a frame's sending (which runs while
-      the next frame is drawn): all of it, the CPU's part and the wait on
-      SPI. Each is averaged over a second and changes once a second. Top
-      left: the build, the RAM never used (fixed when built), LVGL's
-      memory in use; under it each of the dongle's threads' stack at its
-      deepest yet, percent: D drawing, S sending, W the wire, R the
-      readings, M and T the dongle's supply and temperature.
-      For seeing what the hardware can do.
-
 config DONGLE_SCREEN_FX_WPM_REFERENCE
     int "Words per minute at which the animations run flat out"
     default 60
@@ -356,3 +309,64 @@ config BEHAVIOR_WHEEL
     depends on DT_HAS_ZMK_BEHAVIOR_WHEEL_ENABLED
     # the mouse report it sends, which only the central has
     depends on ZMK_POINTING && (!ZMK_SPLIT || ZMK_SPLIT_ROLE_CENTRAL)
+
+menu "Diagnostics"
+
+# For finding out what a board does, not for everyday use: the power probe
+# is turned on by the power-probe snippet (snippets/power-probe), the rest
+# in config/*.conf. Each says in its help what it shows and what it costs.
+
+config CRYSTAL_WATCH
+    bool "Tell the dongle when this half's 32 MHz crystal is held on"
+    default y
+    depends on HALF_CHARGING_STATUS && SOC_NRF52840
+    help
+      Not a workaround: a check, worth keeping. Once a minute, checks
+      whether Zephyr's clock driver is stuck starting the crystal while it
+      runs (as when the bootloader left it on), which keeps it on for good,
+      ~0.25 mA. If so, the dongle's Debug screen shows XT in red for this
+      half (src/crystal.c).
+
+
+config HALF_POWER_PROBE
+    bool "Profile the halves' power: each half measures it and shows it"
+    depends on ZMK_SPLIT && SOC_SERIES_NRF52X
+    select THREAD_RUNTIME_STATS if !SHIELD_PROSPECTOR_ADAPTER
+    select SCHED_THREAD_USAGE_ALL if !SHIELD_PROSPECTOR_ADAPTER
+    help
+      For finding what drains the halves; off normally. Turn it on with
+      the power-probe snippet (README.md, "Measuring the halves' battery
+      drain"), for a keyboard's halves and its dongle together. Each half samples,
+      about 25 times a second, whether its radio and crystal clock are on
+      and whether it is connected, keeps the CPU's busy time, counts keys,
+      turns and links lost, and works out its draw from its battery's
+      voltage (src/half_power_probe.c). Its nice!view shows all of it, with
+      graphs of the last hour, in place of the status screen
+      (src/half_probe_draw.c says what each line is). The dongle reads each
+      half's shares once a minute and shows them at the top of every screen
+      but Debug and Keys (src/dongle_power_probe.c; what each figure is:
+      src/screen_fx/README.md, "Power probe").
+      The half's sampling costs it a few microamps, its screen a redraw a
+      minute.
+
+
+config DONGLE_SCREEN_FX_FRAME_RATE
+    bool "Show the frame rate over the animations"
+    depends on DONGLE_SCREEN_FX
+    help
+      Bottom left, over every animation: frames a second, how long a frame
+      takes to draw, and how long it then waits for the frame before it
+      to finish sending, in ms. Under it, for a screen that times them
+      (Board), each stage's ms; then a frame's sending (which runs while
+      the next frame is drawn): all of it, the CPU's part and the wait on
+      SPI. Each is averaged over a second and changes once a second. Top
+      left: the build, the RAM never used (fixed when built), LVGL's
+      memory in use; under it each of the dongle's threads' stack at its
+      deepest yet, percent: D drawing, S sending, W the wire, R the
+      readings, M and T the dongle's supply and temperature.
+      For seeing what the hardware can do. They take the place of the
+      status text (batteries and output) at the bottom.
+
+endmenu
+
+endmenu
