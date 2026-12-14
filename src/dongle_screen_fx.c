@@ -3,12 +3,14 @@
  * "screens" next to the Prospector module's own (src/screen_fx/fx.c draws
  * them; the &scr_next and &scr_prev keys step through them, see config/keymap.dtsi).
  *
- * Screen 0 is the module's status screen, untouched; the keys only step to
- * it with DONGLE_SCREEN_FX_MODULE_SCREEN. For the others LVGL is
- * shown an empty screen, so it has nothing to redraw, and the frames are
- * written straight to the panel from here. Everything runs on ZMK's display
- * work queue, the same thread LVGL draws from, so the two never talk to the
- * panel at once.
+ * The Prospector module's own status screen is only shown with
+ * DONGLE_SCREEN_FX_MODULE_SCREEN; for ours LVGL is parked on an empty
+ * screen, so it has nothing to redraw, and the frames are written straight
+ * to the panel from here. Frames are drawn on ZMK's display work queue, the
+ * thread LVGL draws from; they are sent from the sending and wire threads
+ * (below), which everything else that touches the panel waits for
+ * (wait_sent). Readings that wait on hardware or a half run on queues of
+ * their own (readings_q, dongle_readings_q).
  *
  * A frame is 140x120 palette indexes, sent doubled (280x240) in bands of 16
  * panel rows: as 2x2 blocks, or for the 3D screens smoothed (fx_smooths). Only the part of a band that changed since the last frame is

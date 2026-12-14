@@ -90,7 +90,7 @@ enum stage {
     WAITING,     // for ZMK to finish with the half
     QUEUED,      // ready, behind the other half's request, or waiting to retry
     READING,     // the read is out
-    SUBSCRIBING, // the subscription (finding the CCC, writing it) is out
+    SUBSCRIBING, // the subscription (one write to the CCC) is out
     SUBSCRIBED,  // done: the half sends changes
     NOT_FOUND,   // done: the half has no Battery Level Status (older firmware)
     FAILED,      // done: RETRIES tries failed, the last error kept

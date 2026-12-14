@@ -3,7 +3,7 @@
 config WATERFOWL_DONGLE_IDLE_BACKLIGHT
     bool "Dim, then switch off, the Prospector screen backlight when idle"
     default y
-    depends on SHIELD_WATERFOWL_DONGLE || SHIELD_URCHIN_DONGLE || SHIELD_SPLITKB_AURORA_CORNE_DONGLE || SHIELD_FORAGER_DONGLE
+    depends on SHIELD_PROSPECTOR_ADAPTER
     depends on ZMK_DISPLAY && !PROSPECTOR_USE_AMBIENT_LIGHT_SENSOR
     help
       After CONFIG_ZMK_IDLE_TIMEOUT without a key press the backlight fades to
@@ -112,7 +112,7 @@ config HALF_GOODBYE
       as a dropped link.
 
 config DONGLE_HALF_INFO
-    bool "Hear whether each half is on USB power"
+    bool "Hear what each half says beyond ZMK: USB power, battery mV, its build"
     default y
     depends on SHIELD_PROSPECTOR_ADAPTER || WATERFOWL_HALF_STATUS_SCREEN
     depends on ZMK_SPLIT_ROLE_CENTRAL && BT_GATT_CLIENT
@@ -158,6 +158,7 @@ config REG0_LDO
     bool "Workaround: battery-side regulator (REG0) on its LDO, not DC-DC"
     default y
     depends on SOC_NRF52840
+    depends on $(dt_nodelabel_enabled,reg0)
     help
       ZMK's nice!nano v2 devicetree turns REG0's DC-DC on (&reg0 okay),
       which on Zephyr 4.1 undoes ZMK's own fix for zmkfirmware/zmk#2990: at
@@ -165,8 +166,8 @@ config REG0_LDO
       a genuine nice!nano, 0.08 vs 1.4 mA on one clone). This turns it off
       again at start-up (src/reg0_ldo.c). Still needed while ZMK's
       app/boards/nicekeyboards/nice_nano/nice_nano_nrf52840_zmk_2_0_0.overlay
-      sets &reg0 to "okay". Harmless where REG0 isn't used (a XIAO on its
-      battery).
+      sets &reg0 to "okay": it turns itself off once that stops (and on
+      boards that don't, such as the XIAO).
 
 config ENCODER_REST_PULLS_OFF
     bool "Workaround: encoders at rest draw no current through their pull-ups"
@@ -198,6 +199,7 @@ config HALF_POWER_PROBE
     bool "Profile the halves' power: each half measures it and shows it"
     depends on ZMK_SPLIT && SOC_SERIES_NRF52X
     select THREAD_RUNTIME_STATS if !SHIELD_PROSPECTOR_ADAPTER
+    select SCHED_THREAD_USAGE_ALL if !SHIELD_PROSPECTOR_ADAPTER
     help
       For finding what drains the halves; off normally. Each half samples,
       about 25 times a second, whether its radio and crystal clock are on
