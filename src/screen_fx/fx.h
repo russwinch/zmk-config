@@ -189,8 +189,6 @@ struct fx_link {
     uint8_t rssi_err;  /* up, but its signal couldn't be read: why (fx.c's debug_link), else 0 */
     uint16_t drops;    /* times it has been lost since power-up */
     uint8_t reason;    /* Bluetooth's reason for the last loss (0: none yet) */
-    uint16_t interval; /* up: the connection interval, 1.25 ms steps */
-    uint16_t latency;  /* and the peripheral latency: connection events the other end may skip */
 };
 
 struct fx_event {

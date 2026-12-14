@@ -313,10 +313,7 @@ config DONGLE_SCREEN_FX_FRAME_RATE
       left: the build, the RAM never used (fixed when built), LVGL's
       memory in use; under it each of the dongle's threads' stack at its
       deepest yet, percent: D drawing, S sending, W the wire, R the
-      readings, M and T the dongle's supply and temperature. Under those,
-      each half: its battery's mV, average draw in mW (< while it may
-      still be well out), and its link's connection interval in ms and
-      peripheral latency (events it may skip), for its drain.
+      readings, M and T the dongle's supply and temperature.
       For seeing what the hardware can do.
 
 config DONGLE_SCREEN_FX_WPM_REFERENCE
