@@ -147,8 +147,14 @@ both halves' figures at the top of every screen but Debug and Keys
 ([what they mean](src/screen_fx/README.md#power-probe)).
 
 To turn it on, add `snippet: power-probe` to the keyboard's builds in
-`build.yaml`: both halves and the dongle (it reads the halves). Then flash
-all three from that build; no settings reset. Turn it off again
+`build.yaml`: both halves and the dongle (it reads the halves). With a
+dongle the halves are `<keyboard>_left_peripheral_for_dongle` and the
+keyboard's plain right-half build, which is already a peripheral; that
+right-half build is shared with the keyboard used without the dongle, so
+there its right half shows the power page too. Then flash all three (the
+dongle, `<keyboard>_left_peripheral_for_dongle`, `<keyboard>_right`) from
+that build; no settings reset. The release's title is the only sign a
+build has it, so say so in the commit's subject. Turn it off again
 afterwards: sampling costs each half a few microamps and wakes it about 25
 times a second. Halves without a screen (Urchin, Forager) show nothing
 themselves, so only the dongle has their figures.

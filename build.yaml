@@ -38,6 +38,8 @@ include:
     snippet: power-probe
 
   # --- splitkb Aurora Corne via Prospector dongle ---
+  # The right half's normal build above is already a peripheral, and pairs
+  # with the dongle too.
   - board: xiao_ble//zmk
     shield: splitkb_aurora_corne_dongle prospector_adapter
     cmake-args: -DCONFIG_ZMK_SLEEP=n
