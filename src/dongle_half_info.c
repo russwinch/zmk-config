@@ -163,6 +163,14 @@ void dongle_half_info_progress(int half, char code[3], uint8_t *err) {
     *err = (uint8_t)atomic_get(&last_err[half]);
 }
 
+bool dongle_half_info_set_up(int half) {
+    if (half < 0 || half >= 2) {
+        return false;
+    }
+    const atomic_val_t s = atomic_get(&stage[half]);
+    return s != NOT_CONNECTED && s != WAITING;
+}
+
 bool dongle_half_info_quiet(void) {
     for (int half = 0; half < 2; half++) {
         const atomic_val_t s = atomic_get(&stage[half]);
@@ -469,6 +477,9 @@ static void ready_cb(struct k_work *work) {
         atomic_clear(&tries[half]);
         atomic_clear(&not_before[half]);
         step_soon();
+#if IS_ENABLED(CONFIG_WATERFOWL_DONGLE_HALF_STATUS)
+        dongle_half_status_send_soon(); // held back from it until now
+#endif
     }
 }
 

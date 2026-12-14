@@ -138,8 +138,11 @@ user's own computer: a cloud session can't see USB drives.
   Status) one request at a time, only after ZMK has finished setting the link
   up: ZMK can't wait for a free request while it subscribes to a half's keys,
   and when it couldn't, the half connected and showed its battery but typed
-  nothing. Reading the halves' temperature or transmit power never worked, so
-  don't add those back.
+  nothing. The same goes for anything else the dongle sends a half: its
+  nice!view status (`src/dongle_half_status.c`, a write through ZMK's split
+  link) waits for `dongle_half_info_set_up` (a right half that typed nothing
+  after flashing until the dongle restarted, build 574). Reading the halves'
+  temperature or transmit power never worked, so don't add those back.
 - Battery volts come from each half in tenths of a millivolt: ZMK's own
   reading, sent when it changes, each minute for 5 minutes after start-up
   or USB power changing, then at most every 5 (`src/half_charging.c`):

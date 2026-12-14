@@ -6,8 +6,14 @@
  * Sent shortly after anything relevant changes (profile, output, either
  * half's battery, which also fires when a half connects, or whether a half
  * is charging, from src/dongle_half_info.c), and again every
- * WATERFOWL_DONGLE_HALF_STATUS_REFRESH_S as a catch-all (e.g. a write that
- * went out before a just-connected half was ready for it).
+ * WATERFOWL_DONGLE_HALF_STATUS_REFRESH_S as a catch-all.
+ *
+ * Not to a half ZMK is still setting up: each send is a write to it, and
+ * one out while ZMK subscribes to its keys (from Bluetooth's receive path,
+ * which can't wait for a free request) left the half connected and showing
+ * its battery but typing nothing until the dongle restarted, often after
+ * flashing it. The half gets its status once ZMK is done with it
+ * (src/dongle_half_info.c).
  */
 
 #include <zephyr/kernel.h>
@@ -103,6 +109,11 @@ static void send_status(struct k_work *work) {
             .timestamp = k_uptime_get(),
             .source = source,
         };
+#if IS_ENABLED(CONFIG_DONGLE_HALF_INFO)
+        if (!dongle_half_info_set_up(source)) {
+            continue; // not connected, or ZMK not done with it: sent once it is
+        }
+#endif
         // Only a "press" is sent; a half that isn't connected is skipped by ZMK.
         int err = zmk_split_central_invoke_behavior(source, &binding, event, true);
         if (err < 0) {
