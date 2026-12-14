@@ -1,6 +1,13 @@
-# This repo is also a Zephyr module (zephyr/module.yml): it adds the
-# waterfowl_dongle shield, the half_status behavior binding (dts/) and the small
-# bits of C below.
+# This repo is also a Zephyr module (zephyr/module.yml): it adds the dongle
+# shields (boards/), the half_status behavior binding (dts/), the power-probe
+# snippet (snippets/) and the small bits of C below.
+#
+# Some of it leans on ZMK's or Zephyr's insides (link-time wraps, a driver's
+# private data, registers): CLAUDE.md, "When bumping ZMK", lists each and how
+# to check it. Written against Zephyr 4.1: a warning when that moves.
+if(DEFINED KERNEL_VERSION_STRING AND NOT KERNEL_VERSION_STRING MATCHES "^4\\.1\\.")
+  message(WARNING "zmk-config: Zephyr is ${KERNEL_VERSION_STRING}, not 4.1: go through CLAUDE.md, \"When bumping ZMK\"")
+endif()
 
 target_sources_ifdef(CONFIG_WATERFOWL_DONGLE_IDLE_BACKLIGHT app PRIVATE src/dongle_idle_backlight.c)
 target_sources_ifdef(CONFIG_WATERFOWL_DONGLE_HALF_STATUS app PRIVATE src/dongle_half_status.c)
@@ -13,6 +20,9 @@ target_sources_ifdef(CONFIG_REG0_LDO app PRIVATE src/reg0_ldo.c)
 target_sources_ifdef(CONFIG_ENCODER_REST_PULLS_OFF app PRIVATE src/encoder_rest.c)
 target_sources_ifdef(CONFIG_BATTERY_REFRESH_ON_UNPLUG app PRIVATE src/battery_refresh.c)
 target_sources_ifdef(CONFIG_DONGLE_HALF_INFO app PRIVATE src/dongle_half_info.c)
+# The --wrap options below don't hold with CONFIG_LTO (calls inside one
+# object, or inlined, bypass them): keep LTO off.
+#
 # A half's goodbye before sleep or its bootloader: sys_reboot is wrapped at
 # link time (src/half_goodbye.c).
 if(CONFIG_HALF_GOODBYE)

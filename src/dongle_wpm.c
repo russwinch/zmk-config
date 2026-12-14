@@ -31,6 +31,7 @@
 #define MIN_WINDOW_S 3
 
 int __real_raise_zmk_wpm_state_changed(struct zmk_wpm_state_changed ev);
+int __real_zmk_wpm_get_state(void);
 
 static atomic_t this_second; /* characters, less backspaces, since the last tick */
 static atomic_t speed;
@@ -73,6 +74,10 @@ int __wrap_raise_zmk_wpm_state_changed(struct zmk_wpm_state_changed ev) {
 int __wrap_zmk_wpm_get_state(void) { return (int)atomic_get(&speed); }
 
 static int dongle_wpm_init(void) {
+    /* ZMK's own reading, unused: called once so that if ZMK renames the
+     * function the wrap stops linking, rather than every reader quietly
+     * getting ZMK's figure again */
+    (void)__real_zmk_wpm_get_state();
     k_work_schedule(&tick_work, K_SECONDS(1));
     return 0;
 }

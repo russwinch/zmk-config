@@ -63,14 +63,40 @@ commit's subject, so write that line for the person picking a build:
     frame;
   - render it with `tools/fx_preview.py` and look before pushing, and keep
     the Debug tables in `src/screen_fx/README.md` in step.
-- When bumping ZMK (`config/west.yml`), check the workarounds (Kconfig,
-  "Workarounds for ZMK, Zephyr and the bootloader"), each a setting on by
-  default with the upstream issue in its help: `CRYSTAL_OFF_AT_START`,
-  `REG0_LDO`, `ENCODER_REST_PULLS_OFF`. For each, build with it `=n` in
-  `config/default.conf` and see if the trouble is back (its help says how:
-  `XT` on the dongle's Debug screen, `DC11H` or a `LEAK` on the halves'
-  power page with `CONFIG_HALF_POWER_PROBE=y`); drop the ones upstream has
-  fixed. Also recheck the VDDH driver struct (Implementation notes).
+- When bumping ZMK (`config/west.yml`, and the same commit in
+  `.github/workflows/build.yml`'s `uses:`), go through what leans on ZMK's,
+  Zephyr's or LVGL's insides. CMake warns once Zephyr isn't 4.1.
+  - The workarounds (Kconfig, "Workarounds"), each on by default with the
+    upstream issue in its help: `CRYSTAL_OFF_AT_START`, `REG0_LDO`,
+    `ENCODER_REST_PULLS_OFF`. Build with each `=n` in `config/default.conf`
+    and see if the trouble is back (`XT` on the dongle's Debug screen,
+    `DC11H` or a `LEAK` on the power page: the `power-probe` snippet);
+    drop the ones upstream has fixed.
+  - The dongle's Bluetooth controller settings in
+    `config/prospector_adapter.conf` (zero-latency IRQs, the assert
+    overhead), against a controller crash: see if it still needs them, and
+    that Kconfig still takes them (it once said "assigned n but got y").
+  - `&temp` disabled in `config/prospector_adapter.overlay` (Zephyr's driver
+    hung after a flash; the dongle reads the register itself), and the
+    `zephyr,sram` / crash-spot RAM there against the bootloader's RAM map.
+  - Link-time wraps (CMakeLists.txt): `sys_reboot` (`half_goodbye.c`), ZMK's
+    two USB HID send functions (`dongle_usb_count.c`), `zmk_wpm_get_state`
+    and `raise_zmk_wpm_state_changed` (`dongle_wpm.c`). Each calls its
+    `__real_` so a rename fails the link; check they still mean the same.
+    No `CONFIG_LTO`: it bypasses `--wrap`.
+  - ZMK's VDDH driver's private data, read on the halves
+    (`half_charging.c`, Implementation notes): compare the struct.
+  - The halves' Battery Level Status CCC taken as the value's handle + 1
+    (`dongle_half_info.c`): still Zephyr's `bas.c` attribute order?
+  - `zmk_ble_put_peripheral_addr` used to find a link's half
+    (`dongle_half_info.c`, `dongle_screen_fx.c`): it stores an address it
+    doesn't know, so it relies on ZMK's central having stored it first.
+  - LVGL's private display struct (`lv_display_private.h`, `buf_1`/`buf_2`
+    in `dongle_screen_fx.c`), and the fonts taken from the Prospector
+    module (`status_overlay.c`); the forager and prospector modules' pins in
+    `config/west.yml`.
+  - The power probe only: `z_nrf_clock_control_get_onoff()` and its `refs`
+    (`half_power_probe.c`). Build with the snippet to check it still links.
 - `tools/flash.py`'s `TARGETS` mirrors `build.yaml`: when a build is added,
   renamed or gets an `artifact-name`, update both (and `--dry-run` it). The
   Keyboard Writer app (russwinch/keyboard-writer) has its own copy in

@@ -56,6 +56,7 @@
 #include <zmk/ble.h>
 #include <zmk/event_manager.h>
 #include <zmk/events/battery_state_changed.h>
+#include <zmk/split/central.h>
 
 #include "dongle_half_info.h"
 #include "half_build.h"
@@ -101,6 +102,9 @@ struct half {
     struct bt_gatt_subscribe_params sub;
     struct bt_gatt_read_params build_read;
 };
+
+// Two halves, as ZMK's peripheral slots (half_of): the arrays below.
+BUILD_ASSERT(ZMK_SPLIT_CENTRAL_PERIPHERAL_COUNT <= 2, "written for at most two halves");
 
 static struct half halves[2];
 static struct k_spinlock lock;
