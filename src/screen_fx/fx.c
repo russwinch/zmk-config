@@ -1366,18 +1366,43 @@ static void debug_frame(uint8_t *fb, const struct fx_input *in) {
 
     memset(fb, DBG_BG, PIXELS);
 
-    /* the dongle: which build, how long up, active, idle or asleep, and the
-     * ms this screen takes a frame. The top line is in the corners' curve, so it starts
-     * further in and ends as far from the right */
+    /* the keyboard: its name, how long the dongle has been up, active, idle
+     * or asleep, and the ms this screen takes a frame. The top line is in
+     * the corners' curve, so it starts further in and ends as far from the
+     * right. A name too long loses words from the front (AURORA CORNE:
+     * CORNE), then the uptime its seconds, then the name letters */
     const int top_inset = fx_corner_inset(4, 10);
-    int x = put(fb, top_inset, 4, d->firmware ? d->firmware : "DEV", DBG_BRIGHT) + 4;
-    snprintf(buf, sizeof(buf), "%u:%02u:%02u", (unsigned)(d->uptime_s / 3600), (unsigned)(d->uptime_s / 60 % 60),
-             (unsigned)(d->uptime_s % 60));
-    x = put(fb, x, 4, buf, DBG_TEXT) + 4;
-    put(fb, x, 4, d->activity == 0 ? "ACT" : d->activity == 1 ? "IDLE" : "SLEEP", d->activity ? DBG_WARN : DBG_GOOD);
     snprintf(buf, sizeof(buf), "%u", d->frame_ms);
-    put_right(fb, FX_W - top_inset - 10 - 1, 4, buf, DBG_TEXT);
+    const int ms_x = put_right(fb, FX_W - top_inset - 10 - 1, 4, buf, DBG_TEXT);
     put_right(fb, FX_W - top_inset, 4, "ms", DBG_LABEL);
+    char uptime[16];
+    snprintf(uptime, sizeof(uptime), "%u:%02u:%02u", (unsigned)(d->uptime_s / 3600), (unsigned)(d->uptime_s / 60 % 60),
+             (unsigned)(d->uptime_s % 60));
+    const char *const activity = d->activity == 0 ? "ACT" : d->activity == 1 ? "IDLE" : "SLEEP";
+    char name[12] = "DONGLE";
+    if (d->keyboard) {
+        const char *from = d->keyboard;
+        while (strlen(from) > sizeof(name) - 1 && strchr(from, ' ') != NULL) {
+            from = strchr(from, ' ') + 1;
+        }
+        snprintf(name, sizeof(name), "%s", from);
+        for (char *c = name; *c; c++) {
+            *c = *c >= 'a' && *c <= 'z' ? *c - 32 : *c;
+        }
+    }
+    int name_room = (ms_x - 4 - top_inset - 5 * (int)(strlen(uptime) + strlen(activity)) - 8) / 5;
+    if ((int)strlen(name) > name_room) {
+        /* hours and minutes, the seconds' room for the name */
+        snprintf(uptime, sizeof(uptime), "%uh%02u", (unsigned)(d->uptime_s / 3600), (unsigned)(d->uptime_s / 60 % 60));
+        name_room = (ms_x - 4 - top_inset - 5 * (int)(strlen(uptime) + strlen(activity)) - 8) / 5;
+    }
+    if ((int)strlen(name) > name_room) {
+        name_room = name_room < 0 ? 0 : name_room;
+        name[name_room] = '\0';
+    }
+    int x = put(fb, top_inset, 4, name, DBG_BRIGHT) + (name[0] ? 4 : 0);
+    x = put(fb, x, 4, uptime, DBG_TEXT) + 4;
+    put(fb, x, 4, activity, d->activity ? DBG_WARN : DBG_GOOD);
 
     /* why it last restarted, a hang or crash in red with its code (and where);
      * then the quickest a key has come back down after going up: a switch
@@ -1432,25 +1457,16 @@ static void debug_frame(uint8_t *fb, const struct fx_input *in) {
     const bool usb_out = in->status && in->status->usb;
     const struct fx_link *links[3] = {&d->half[0], &d->host, &d->half[1]};
     const int8_t *logs[3] = {d->conn_log[0], d->conn_log[2], d->conn_log[1]};
-    /* the dongle's column under the keyboard's name (it is that keyboard's
-     * dongle), with room either side of it for up to 11 letters; a name too
-     * long loses words from the front (AURORA CORNE: CORNE), then letters */
-    char name[12] = "DONGLE";
-    if (d->keyboard) {
-        const char *from = d->keyboard;
-        while (strlen(from) > sizeof(name) - 1 && strchr(from, ' ') != NULL) {
-            from = strchr(from, ' ') + 1;
-        }
-        snprintf(name, sizeof(name), "%s", from);
-        for (char *c = name; *c; c++) {
-            *c = *c >= 'a' && *c <= 'z' ? *c - 32 : *c;
-        }
-    }
-    /* the halves' columns under the build each runs, L or R and its CI run
-     * number (as the dongle's, top left), DEV built elsewhere, -- not known
-     * (not read yet, or firmware from before it); amber when it isn't the
-     * dongle's build */
+    /* each column under the build it runs: L, D (the dongle) or R and its
+     * CI run number, DEV built elsewhere; a half's -- not known (not read
+     * yet, or firmware from before it), amber when it isn't the dongle's */
     const int dongle_build = d->firmware && d->firmware[0] == 'B' ? atoi(d->firmware + 1) : -1;
+    char dongle_title[8];
+    if (dongle_build >= 0) {
+        snprintf(dongle_title, sizeof(dongle_title), "D%u", (unsigned)(dongle_build > 99999 ? 99999 : dongle_build));
+    } else {
+        strcpy(dongle_title, "DDEV");
+    }
     char half_titles[2][8];
     bool other_build[2];
     for (int half = 0; half < 2; half++) {
@@ -1463,10 +1479,10 @@ static void debug_frame(uint8_t *fb, const struct fx_input *in) {
         }
         other_build[half] = b >= 0 && dongle_build >= 0 && b != dongle_build;
     }
-    const char *titles[3] = {half_titles[0], name, half_titles[1]};
+    const char *titles[3] = {half_titles[0], dongle_title, half_titles[1]};
     const int title_y = 21;
     for (int col = 0; col < 3; col++) {
-        /* the halves' out to their sides, to leave the name room */
+        /* the halves' out to their sides, the dongle's between them */
         const int wide = 5 * (int)strlen(titles[col]) - 1;
         const int left = col == 0 ? DBG_COL_X(0) : col == 2 ? DBG_COL_X(2) + DBG_COL_W - wide
                                                             : DBG_COL_X(1) + (DBG_COL_W - wide) / 2;
