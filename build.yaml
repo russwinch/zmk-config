@@ -34,16 +34,20 @@ include:
     # a nice!view on the right half too: the same status screen, its own
     # battery under the left's
     shield: splitkb_aurora_corne_right nice_view_adapter nice_view
+    # also the right half with the dongle below: power probe on for it
+    snippet: power-probe
 
   # --- splitkb Aurora Corne via Prospector dongle ---
   - board: xiao_ble//zmk
     shield: splitkb_aurora_corne_dongle prospector_adapter
     cmake-args: -DCONFIG_ZMK_SLEEP=n
+    snippet: power-probe
   - board: nice_nano//zmk
     # peripheral; the dongle sends its nice!view the output and the other battery
     shield: splitkb_aurora_corne_left nice_view_adapter nice_view
     cmake-args: -DCONFIG_ZMK_SPLIT_ROLE_CENTRAL=n
     artifact-name: splitkb_aurora_corne_left_peripheral_for_dongle
+    snippet: power-probe
 
   # --- Waterfowl (nice!nano v2, nice!view on left, encoders) ---
   - board: nice_nano//zmk
