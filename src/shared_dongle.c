@@ -16,10 +16,13 @@
  *
  * Keys. Each half sends its own board's key positions and encoder numbers.
  * ZMK's handler for a half's events is wrapped at link time
- * (CMakeLists.txt) to move them onto the dongle's one keymap, by the slot's
- * board (canonical_position, canonical_sensor). The Urchin's and the
- * Forager's are the keymap's own; the Waterfowl's and the Aurora's tables
- * are still to come, so their extra keys and encoders aren't right yet.
+ * (CMakeLists.txt) to move them onto the dongle's one keymap
+ * (config/shared_dongle.keymap: the 34 core keys, then the Aurora's eight
+ * more), by the slot's board (canonical_position, canonical_sensor). The
+ * Urchin's and the Forager's are the keymap's own, the Aurora's come from
+ * its layout's CORNE macro; the Waterfowl's table is still to come, so its
+ * extra keys and encoders aren't right yet. The screens go by the board in
+ * use's own numbers (shared_dongle_local_position).
  *
  * Pairing. zmk_ble_put_peripheral_addr, where ZMK takes a slot for a half it
  * has found, is wrapped too: an address the dongle has no bond with gets a
@@ -59,6 +62,8 @@
 #include <zmk/split/transport/central.h>
 
 #include "half_build.h"
+#include "half_status.h"
+#include "../config/splitkb_aurora_corne_layout.h"
 #include "shared_dongle.h"
 
 LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
@@ -193,6 +198,8 @@ int shared_dongle_half(int slot) {
     return id.board == board ? SIDE(id) : -1;
 }
 
+int shared_dongle_slot_board(int slot) { return id_of(slot).board; }
+
 int shared_dongle_partner(int slot) {
     const struct slot_id id = id_of(slot);
     if (id.board == HALF_BOARD_UNKNOWN) {
@@ -220,6 +227,9 @@ void shared_dongle_identify(int slot, uint8_t board, uint8_t side) {
     if (changed) {
         LOG_INF("shared dongle: slot %d is board %d's %s half", slot, board, side & 1 ? "right" : "left");
         k_work_reschedule(&save_work, K_SECONDS(1));
+#if IS_ENABLED(CONFIG_WATERFOWL_DONGLE_HALF_STATUS)
+        dongle_half_status_send_soon(); // its nice!view, now it is known to have one
+#endif
     }
     use_a_connected_board();
 }
@@ -245,17 +255,77 @@ ZMK_SUBSCRIPTION(shared_dongle, zmk_split_central_status_changed);
 
 /* --- keys: each board's onto the one keymap ------------------------------------ */
 
+// The Aurora's 42 positions on the dongle's keymap: CORNE() with each of
+// its arguments' place in config/shared_dongle.keymap (the core keys 0-33,
+// then the outer columns and the thumbs' outer keys, 34-41).
+#define AT(n) n,
+static const uint8_t corne_positions[] = {CORNE(AT(34), AT(35), AT(36), AT(37), AT(38), AT(39), AT(40), AT(41),
+    AT(0), AT(1), AT(2), AT(3), AT(4), AT(5), AT(6), AT(7), AT(8), AT(9), AT(10), AT(11),
+    AT(12), AT(13), AT(14), AT(15), AT(16), AT(17), AT(18), AT(19), AT(20), AT(21), AT(22),
+    AT(23), AT(24), AT(25), AT(26), AT(27), AT(28), AT(29), AT(30), AT(31), AT(32), AT(33))};
+#undef AT
+BUILD_ASSERT(ARRAY_SIZE(corne_positions) == 42, "the Aurora's 42 keys");
+
 // A key position as the half sends it, on the dongle's keymap. The Urchin's
-// and the Forager's 34 are already the keymap's (keymap.dtsi's core order);
-// the others' tables are still to come and pass through as they are.
+// and the Forager's 34 are already the keymap's (keymap.dtsi's core order).
+// The Waterfowl's table is still to come: it passes through as it is.
 static uint8_t canonical_position(struct slot_id id, uint8_t position) {
     switch (id.board) {
+    case HALF_BOARD_CORNE:
+        return position < ARRAY_SIZE(corne_positions) ? corne_positions[position] : position;
     default:
         return position;
     }
 }
 
-// An encoder's number as the half sends it, on the dongle's keymap.
+int shared_dongle_local_position(uint32_t position) {
+    switch (shared_dongle_board()) {
+    case HALF_BOARD_CORNE:
+        for (int local = 0; local < ARRAY_SIZE(corne_positions); local++) {
+            if (corne_positions[local] == position) {
+                return local;
+            }
+        }
+        return -1;
+    case HALF_BOARD_URCHIN:
+    case HALF_BOARD_FORAGER:
+        return position < 34 ? (int)position : -1;
+    default:
+        return (int)position;
+    }
+}
+
+// Each board's battery and charger, as in its config/<keyboard>.conf (the
+// dongle reads none of those).
+int shared_dongle_battery_mah(int slot) {
+    switch (id_of(slot).board) {
+    case HALF_BOARD_URCHIN:
+    case HALF_BOARD_WATERFOWL:
+        return 200;
+    case HALF_BOARD_FORAGER:
+        return 120;
+    case HALF_BOARD_CORNE:
+        return 90;
+    default:
+        return CONFIG_HALF_BATTERY_MAH;
+    }
+}
+
+int shared_dongle_charge_ma(int slot) {
+    switch (id_of(slot).board) {
+    case HALF_BOARD_URCHIN:
+    case HALF_BOARD_WATERFOWL:
+    case HALF_BOARD_CORNE:
+        return 100;
+    case HALF_BOARD_FORAGER:
+        return 50;
+    default:
+        return CONFIG_HALF_CHARGE_MA;
+    }
+}
+
+// An encoder's number as the half sends it, on the dongle's keymap. The
+// Aurora's two are the keymap's first two (config/shared_dongle.keymap).
 static uint8_t canonical_sensor(struct slot_id id, uint8_t sensor_index) {
     switch (id.board) {
     default:

@@ -1,0 +1,28 @@
+# The shared dongle: one keyless split central for every board, a half in a
+# slot of its own (src/shared_dongle.c, README "One dongle for every board").
+
+if SHIELD_SHARED_DONGLE
+
+config ZMK_KEYBOARD_NAME
+    default "Prospector"
+
+config ZMK_SPLIT
+    default y
+
+config ZMK_SPLIT_ROLE_CENTRAL
+    default y
+
+# up to eight halves (four boards), each in a slot of its own, kept for good;
+# a connection is only made while a half is on, and BT_MAX_CONN stays 6
+config ZMK_SPLIT_BLE_CENTRAL_PERIPHERALS
+    default 8
+
+# a bond for each half, and one Bluetooth profile left for a computer (ZMK's
+# profiles are the bonds left over): the dongle types over USB
+config BT_MAX_PAIRED
+    default 9
+
+config SHARED_DONGLE
+    default y
+
+endif

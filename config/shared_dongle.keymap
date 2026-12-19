@@ -1,0 +1,45 @@
+/*
+ * The shared dongle: one keymap for every board (src/shared_dongle.c moves
+ * each half's key positions onto it). Layers: keymap.dtsi.
+ *
+ *    0  1  2  3  4      5  6  7  8  9     the 34 core keys, as every board
+ *   10 11 12 13 14     15 16 17 18 19     has them (the Urchin's and the
+ *   20 21 22 23 24     25 26 27 28 29     Forager's own positions)
+ *            30 31     32 33
+ *
+ *   34 35 36  the Aurora's left outer column, top to bottom
+ *   37 38 39  its right outer column
+ *   40 41     its outer thumb keys (the encoders' pushes)
+ *
+ * Sensors: the Aurora's two encoders. The Waterfowl's extra keys and its
+ * encoders aren't mapped yet.
+ */
+
+#define KEYS_L  0 1 2 3 4 10 11 12 13 14 20 21 22 23 24 34 35 36
+#define KEYS_R  5 6 7 8 9 15 16 17 18 19 25 26 27 28 29 37 38 39
+#define THUMBS  30 31 32 33 40 41
+
+// the same arguments as CORNE() (splitkb_aurora_corne_layout.h), in this
+// keymap's order
+#define SHARED(O_LT, O_LH, O_LB, O_RT, O_RH, O_RB, X_LT, X_RT, k00, k01, k02, k03, k04, k05, k06, k07, k08, k09, k10, k11, k12, k13, k14, k15, k16, k17, k18, k19, k20, k21, k22, k23, k24, k25, k26, k27, k28, k29, k30, k31, k32, k33) \
+    k00 k01 k02 k03 k04  k05 k06 k07 k08 k09 \
+    k10 k11 k12 k13 k14  k15 k16 k17 k18 k19 \
+    k20 k21 k22 k23 k24  k25 k26 k27 k28 k29 \
+                k30 k31  k32 k33 \
+    O_LT O_LH O_LB  O_RT O_RH O_RB  X_LT X_RT
+// the Aurora's outer keys as on its own keymap (splitkb_aurora_corne_layout.dtsi)
+#define KB_LAYOUT_BASE(...) SHARED(&kp TAB, &ts LCTRL ESC, &kp LSHFT, \
+                                   &kp DEL, &kp SQT, &ts RSHFT RET, \
+                                   &kp C_MUTE, &kp C_PP, __VA_ARGS__)
+#define KB_LAYOUT(...)      SHARED(___, ___, ___, ___, ___, ___, ___, ___, __VA_ARGS__)
+
+#define SENSORS       sensor-bindings = <&inc_dec_kp C_VOL_DN C_VOL_UP &inc_dec_kp UP DOWN>;
+#define SENSORS_LOWER sensor-bindings = <&inc_dec_kp C_VOL_DN C_VOL_UP &inc_dec_kp PG_UP PG_DN>;
+
+/* The Forager's dongle/Bluetooth switch (zmk-dual-mode, keymap.dtsi): its
+ * left half's keys, and the one held at power-on to start on Bluetooth. Only
+ * a board with the switch acts on it (src/shared_dongle.c). */
+#define DUAL_MODE_POSITIONS 0 1 2 3 4 10 11 12 13 14 20 21 22 23 24 30 31
+#define DUAL_MODE_OVERRIDE 0
+
+#include "keymap.dtsi"

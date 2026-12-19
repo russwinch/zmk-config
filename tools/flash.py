@@ -75,6 +75,13 @@ TARGETS: dict[str, list[Device]] = {
         Device("left", "Aurora Corne LEFT half", "splitkb_aurora_corne_left", "nice_nano"),
         Device("right", "Aurora Corne RIGHT half", "splitkb_aurora_corne_right", "nice_nano"),
     ],
+    # the shared dongle (one for every board; README "One dongle for every
+    # board"), here with the Aurora's halves
+    "aurora-shared": [
+        Device("dongle", "Prospector dongle", "shared_dongle", "xiao_ble"),
+        Device("left", "Aurora Corne LEFT half", "splitkb_aurora_corne_left_peripheral_for_dongle", "nice_nano"),
+        Device("right", "Aurora Corne RIGHT half", "splitkb_aurora_corne_right", "nice_nano"),
+    ],
     # one set for both: a key switches between the dongle and Bluetooth
     "forager": [
         Device("dongle", "Prospector dongle", "forager_dongle", "xiao_ble"),

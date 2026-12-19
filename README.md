@@ -153,16 +153,17 @@ then flash the firmware again.
 
 ### One dongle for every board
 
-Being tried on a branch, not on hardware yet. The Forager's dongle runs a
-firmware for every board (`forager_dongle prospector_adapter` with
-`config/forager_dongle.conf`): up to eight halves, so four boards, each half
-kept in a place of its own. The screens show the board last typed on. The
-Urchin's and the Forager's keys are right; the Waterfowl's and the Aurora's
-extra keys and encoders aren't yet.
+Being tried on a branch, not on hardware yet. One dongle firmware for every
+board (`shared_dongle prospector_adapter`), for any Prospector dongle: up to
+eight halves, so four boards, each half kept in a place of its own. The
+screens show the board last typed on. The Urchin's, the Forager's and the
+Aurora Corne's keys and encoders are right; the Waterfowl's extra keys and
+encoders aren't yet.
 
-- It takes over from the Forager's dongle without a reset: the Forager's
-  halves stay paired. Flash the Forager's halves too, so they say which board
-  and side they are.
+- It takes over from a board's own dongle without a reset: that board's
+  halves stay paired. Flash the halves too (the dongle builds, the table
+  above), so they say which board and side they are; until they do, the
+  Aurora's outer keys type the wrong thing.
 - **Pairing another board:** settings reset its halves and flash them with the
   dongle builds (the table above), then press Pair (`.` on the Config layer)
   and switch the board on. P shows in place of the profile number, with the
