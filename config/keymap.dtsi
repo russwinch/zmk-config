@@ -144,6 +144,15 @@
             bindings = <&kp>, <&kp>;
         };
 
+        // The shared dongle's Pair: for two minutes a new board, or a half
+        // that was reset, may pair with it (src/shared_dongle.c). Does
+        // nothing on any other dongle or without one.
+        sd_pair: sd_pair {
+            compatible = "zmk,behavior-shared-dongle-pair";
+            #binding-cells = <0>;
+            display-name = "Pair with the dongle";
+        };
+
         // Next and previous screen on the Prospector dongle: the Keys
         // screen, the Debug screen and the animations, and round again
         // (src/dongle_screen_fx.c). They do nothing without the dongle.
@@ -268,13 +277,14 @@
 
         // Config: Lower + Raise held together. OS switch, battery,
         // Bluetooth, the dongle's screen; top left switches between the
-        // dongle and Bluetooth on a board that can (DUAL_MODE). Shown as "Shit" on the screens, which is what we call it.
+        // dongle and Bluetooth on a board that can (DUAL_MODE); beside
+        // Bluetooth clear, the shared dongle's Pair. Shown as "Shit" on the screens, which is what we call it.
         config_layer {
             display-name = "Shit";
             bindings = <KB_LAYOUT(
     DUAL_MODE,     XXX,           XXX,           XXX,           XXX,               &scr_prev,     &scr_next,     &scr_theme_prev, &scr_theme,  &scr_bright,
     XXX,           XXX,           XXX,           XXX,           XXX,               XXX,           XXX,           XXX,           XXX,           XXX,
-    XXX,           &to L_MAC,     &to L_WIN,     XXX,           IND_BAT,           &bt BT_PRV,    &bt BT_NXT,    XXX,           XXX,           &bt BT_CLR,
+    XXX,           &to L_MAC,     &to L_WIN,     XXX,           IND_BAT,           &bt BT_PRV,    &bt BT_NXT,    XXX,           &sd_pair,      &bt BT_CLR,
                                                  ___,           ___,               ___,           ___
             )>;
             SENSORS

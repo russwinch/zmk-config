@@ -94,6 +94,9 @@ include:
   - board: xiao_ble//zmk
     shield: forager_right rgbled_adapter
     cmake-args: -DCONFIG_ZMK_SPLIT_BLE_ANY_CENTRAL=y -DCONFIG_BT_MAX_PAIRED=3
+  # The shared dongle, for every board (config/forager_dongle.conf, README
+  # "One dongle for every board"): built on the Forager's dongle, which it
+  # replaces without a settings reset.
   # forager_dongle is the forager module's own keyless shield. No layer
   # relay: the halves have no screen to show it on, and anything the dongle
   # sends a half has to wait for the link to be set up (CLAUDE.md,

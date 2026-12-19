@@ -44,8 +44,9 @@ manifest:
     - name: zmk-dual-mode
       remote: russwinch
       # branch claude/loving-pascal-46sx9t: settings_reset then the firmware
-      # resets the left half, as on every other half
-      revision: 455263cfda77051cfab41ab9cb7aaf12eee7b872
+      # resets the left half, as on every other half; and the switch hooks
+      # the shared dongle defines (src/shared_dongle.c)
+      revision: 921e3e0b78db69a843e3f89d919380ab830e8a0d
     # the right half stays paired with both the left half and the dongle
     - name: zmk-multi-dongle
       remote: russwinch
