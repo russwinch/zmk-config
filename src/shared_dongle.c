@@ -457,11 +457,12 @@ BT_CONN_CB_DEFINE(shared_dongle_conn_cb) = {
 /* --- zmk-dual-mode's switch, one board at a time --------------------------------- */
 
 // &dual_mode pressed on the half in slot `from`: send it on to `slot`?
-// Only to the same board's halves (all of them while `from`'s isn't known).
-// Replaces zmk-dual-mode's own (every slot).
+// Only to the same board's halves, and only on a board with the switch
+// (all of them while `from`'s isn't known). Replaces zmk-dual-mode's own
+// (every slot).
 bool dual_mode_same_board(uint8_t from, uint8_t slot) {
     const struct slot_id a = id_of(from), b = id_of(slot);
-    return a.board == HALF_BOARD_UNKNOWN || a.board == b.board;
+    return a.board == HALF_BOARD_UNKNOWN || (SWITCHES(a) && a.board == b.board);
 }
 
 static atomic_t letting_go; // bit per board: its right halves to let go of
@@ -497,8 +498,12 @@ static void let_go_of_right_halves(int board) {
 // for that long).
 void dual_mode_let_go(uint8_t from, int seconds) {
     ARG_UNUSED(seconds);
-    LOG_INF("shared dongle: board %d switching to Bluetooth", id_of(from).board);
-    let_go_of_right_halves(id_of(from).board);
+    const struct slot_id id = id_of(from);
+    if (!SWITCHES(id)) {
+        return; // the key on a board without the switch: nothing went anywhere
+    }
+    LOG_INF("shared dongle: board %d switching to Bluetooth", id.board);
+    let_go_of_right_halves(id.board);
 }
 
 static int shared_dongle_init(void) {
