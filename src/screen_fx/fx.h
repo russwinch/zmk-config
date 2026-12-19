@@ -293,6 +293,7 @@ struct fx_input {
     char combo_key[4];         /* and its key: "S", "4", "TAB", "" if it has no short name */
     const struct fx_status *status; /* for an animation that shows some of it itself */
     const struct fx_debug *debug;   /* for the Debug and Keys screens (fx_is_debug, fx_shows_keys) */
+    const struct fx_boards *boards; /* for the Boards screen (fx_is_boards); NULL but on a shared dongle */
 };
 
 /* Where the board's key positions are: for each, its row << 8 | column, as
@@ -369,6 +370,28 @@ bool fx_is_debug(int fx);
 /* The Keys screen: the same goes for it, but it is drawn as often as an
  * animation is. */
 bool fx_shows_keys(int fx);
+
+/* The boards a shared dongle has paired (src/shared_dongle.c), for the
+ * Boards screen: each with its halves, in the order they were paired. */
+#define FX_MAX_BOARDS 4
+struct fx_board_seen {
+    int8_t board;       /* FX_BOARD_* */
+    bool in_use;        /* the one the other screens show: the last typed on */
+    bool paired[2];     /* left, right: the dongle has it */
+    bool up[2];         /* and it is connected */
+    uint8_t battery[2]; /* percent, 0 = not known */
+    bool charging[2];   /* on USB power */
+};
+struct fx_boards {
+    uint8_t n;
+    uint8_t pairing_s; /* seconds left of the pairing window, 0 shut */
+    struct fx_board_seen board[FX_MAX_BOARDS];
+};
+
+/* The Boards screen: wants fx_input's debug and boards filled in, and is
+ * drawn as the Keys screen is (fx_shows_keys is true for it too). Only for
+ * a shared dongle. */
+bool fx_is_boards(int fx);
 
 /* A 3D screen (Board, Showroom) with its camera close: doubled onto the
  * panel with fx_smooth_rows, not as 2x2 blocks (fx.c, SHOW_SMOOTH_ZOOM). It

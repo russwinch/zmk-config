@@ -31,6 +31,9 @@ int shared_dongle_slot_board(int slot);
 // The slot of the other half of a slot's board; -1 if not known.
 int shared_dongle_partner(int slot);
 
+// A slot's side: 0 left, 1 right (as its half said; 0 until then).
+int shared_dongle_slot_side(int slot);
+
 // A half has said which board and side it is (src/dongle_half_info.c).
 void shared_dongle_identify(int slot, uint8_t board, uint8_t side);
 
@@ -59,6 +62,7 @@ static inline int shared_dongle_board(void) { return 0; }
 static inline int shared_dongle_slot(int half) { return half >= 0 && half < 2 ? half : -1; }
 static inline int shared_dongle_half(int slot) { return slot >= 0 && slot < 2 ? slot : -1; }
 static inline int shared_dongle_partner(int slot) { return slot >= 0 && slot < 2 ? slot ^ 1 : -1; }
+static inline int shared_dongle_slot_side(int slot) { return slot == 1; }
 static inline void shared_dongle_identify(int slot, uint8_t board, uint8_t side) {}
 static inline int shared_dongle_pairing_s(void) { return 0; }
 static inline void shared_dongle_pair(void) {}

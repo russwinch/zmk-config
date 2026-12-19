@@ -1450,8 +1450,9 @@ static bool borrow_memory(void) {
 #define BOARD_SHAPE FX_BOARD_URCHIN
 #endif
 
-static int board_shape(void) {
-    switch (shared_dongle_board()) {
+/* A board as the halves name it (HALF_BOARD_*) as the screens do (FX_BOARD_*). */
+static int shape_of(int half_board) {
+    switch (half_board) {
     case HALF_BOARD_URCHIN:
         return FX_BOARD_URCHIN;
     case HALF_BOARD_FORAGER:
@@ -1461,9 +1462,59 @@ static int board_shape(void) {
     case HALF_BOARD_CORNE:
         return FX_BOARD_CORNE;
     default:
-        return BOARD_SHAPE;
+        return -1;
     }
 }
+
+static int board_shape(void) {
+    const int shape = shape_of(shared_dongle_board());
+    return shape >= 0 ? shape : BOARD_SHAPE;
+}
+
+#if IS_ENABLED(CONFIG_SHARED_DONGLE)
+/* Every board the shared dongle has, for the Boards screen: by its slots,
+ * in their order, a half the dongle has been told the board of. */
+static struct fx_boards boards_seen;
+
+static void read_boards(void) {
+    struct fx_boards *bs = &boards_seen;
+    memset(bs, 0, sizeof(*bs));
+    const int in_use = shared_dongle_board();
+    for (int slot = 0; slot < ZMK_SPLIT_CENTRAL_PERIPHERAL_COUNT; slot++) {
+        const int board = shared_dongle_slot_board(slot), shape = shape_of(board);
+        if (shape < 0) {
+            continue;
+        }
+        struct fx_board_seen *b = NULL;
+        for (int i = 0; i < bs->n; i++) {
+            b = bs->board[i].board == shape ? &bs->board[i] : b;
+        }
+        if (b == NULL) {
+            if (bs->n == FX_MAX_BOARDS) {
+                continue;
+            }
+            b = &bs->board[bs->n++];
+            b->board = (int8_t)shape;
+            b->in_use = board == in_use;
+        }
+        const int side = shared_dongle_slot_side(slot);
+        const bool up = (atomic_get(&halves_connected) & BIT(slot)) != 0;
+        if (b->up[side] && !up) {
+            continue; /* a connected one before one that isn't */
+        }
+        b->paired[side] = true;
+        b->up[side] = up;
+        uint8_t level = 0;
+        zmk_split_central_get_peripheral_battery_level(slot, &level);
+        b->battery[side] = level;
+#if IS_ENABLED(CONFIG_DONGLE_HALF_INFO)
+        b->charging[side] = dongle_slot_charging(slot);
+#endif
+    }
+    const int pairing_s = shared_dongle_pairing_s();
+    bs->pairing_s = (uint8_t)MIN(pairing_s, 255);
+}
+#endif
 
 /* Where each key position is on the board (row << 8 | column), so the
  * animations put a key on the side of the screen it is on; and which key
@@ -1763,6 +1814,12 @@ static void frame_cb(struct k_work *work) {
         debug_shown.fps = fps;
         debug_shown.frame_ms = frame_ms;
         in.debug = &debug_shown;
+#if IS_ENABLED(CONFIG_SHARED_DONGLE)
+        if (fx_is_boards(screen - 1)) {
+            read_boards();
+            in.boards = &boards_seen;
+        }
+#endif
     }
 
     fx_frame(screen - 1, frame, &in);
@@ -2205,7 +2262,9 @@ static K_WORK_DELAYABLE_DEFINE(save_work, save_cb);
 /* A screen the keys step through: not one of the screensavers, and the
  * module's own only if asked for. */
 static bool can_choose(int which) {
-    return which == 0 ? IS_ENABLED(CONFIG_DONGLE_SCREEN_FX_MODULE_SCREEN) : fx_saver_way_in(which - 1) == FX_TR_NONE;
+    return which == 0 ? IS_ENABLED(CONFIG_DONGLE_SCREEN_FX_MODULE_SCREEN)
+                      : fx_saver_way_in(which - 1) == FX_TR_NONE &&
+                            (IS_ENABLED(CONFIG_SHARED_DONGLE) || !fx_is_boards(which - 1)); /* Boards: a shared dongle's */
 }
 
 /* The screen to start on: the saved one if it still exists, or -1. */

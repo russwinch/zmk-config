@@ -200,6 +200,8 @@ int shared_dongle_half(int slot) {
 
 int shared_dongle_slot_board(int slot) { return id_of(slot).board; }
 
+int shared_dongle_slot_side(int slot) { return SIDE(id_of(slot)); }
+
 int shared_dongle_partner(int slot) {
     const struct slot_id id = id_of(slot);
     if (id.board == HALF_BOARD_UNKNOWN) {

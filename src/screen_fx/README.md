@@ -24,6 +24,7 @@ without needing the keyboard to.
 | 2 | Status | the board's keys, batteries, signal and connections at a glance: [below](#status) |
 | 3 | Typist | your typing speed, and the board as it is, its keys lighting as you type: [below](#typist) |
 | 4 | Board | the board in 3D in the theme's colours (cases, keycaps, dials), inked (each face a flat tone by how lit it is, with thin ink lines), flying through space: stars stream past, stretching into hyperspace the faster you type. Filmed like a fight scene: as you type the camera cuts from key to key, closer and quicker the faster you go, and the moment you stop it slows and pulls back. Three shortcuts (a key with Ctrl, Alt or Cmd) or more one after another power it up, like a 90s game on an old set: a flash, a ring of light swelling out from the key and the picture swaying, then the shortcut and its count. The dongle on the desk shows the board flat from above, its keys lighting as you type, and now and then the camera cuts to it. Turning a dial or roller turns it there and lights it up |
+| 5 | Boards | only on the shared dongle: each board it has paired, small, with its name and each half's battery (green charging, `--` not connected). The one in use is framed and its keys light as you type; a connected half's keys are grey, one that isn't is dark. While pairing, `PAIR` and the seconds left flash at the top and in the next free place |
 
 After 15 minutes without a key, or when the lock key is let go, a
 screensaver takes over: **Warp** (stars to light speed), **Code** (an alien
