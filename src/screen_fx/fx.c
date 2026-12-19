@@ -212,6 +212,9 @@ static int key_encoder(int key) {
 #include "boards.h"
 static const struct fx_board *shape = &fx_boards[FX_BOARD_URCHIN];
 
+/* Each board's name, as Showroom captions it and the Boards screen labels it. */
+static const char *const board_names[FX_BOARDS] = {"WATERFOWL", "AURORA CORNE", "URCHIN", "FORAGER"};
+
 void fx_set_board(int which) {
     if (which >= 0 && which < FX_BOARDS) {
         shape = &fx_boards[which];
@@ -1938,6 +1941,151 @@ static void shape_board(uint8_t *fb, const struct fx_input *in, const struct vie
                      encoder >= 0 && knob_heat[encoder] ? DBG_BRIGHT : DBG_BG);
             }
         }
+    }
+    board_fade(in);
+}
+
+/* --- boards: every board a shared dongle has, side by side ----------------------- */
+
+/*
+ * Only on a shared dongle (src/shared_dongle.c), which serves up to four
+ * boards, one at a time: each board it has paired, small, with its name and
+ * each half's battery. The one in use (the last typed on, which the other
+ * screens show) is framed, and its keys light as you type. A connected
+ * half's keys are lit grey, one that isn't connected dark; a half the
+ * dongle hasn't got is left out. A free place says PAIR while the pairing
+ * window is open.
+ */
+
+#define BOARDS_TOP 13 /* the tiles, under the heading */
+#define BOARDS_TILE_W 69
+#define BOARDS_TILE_H 52
+#define BOARDS_PIC_H 28 /* the board in a tile */
+
+/* Every other pixel round (x, y, wide, high). */
+static void dotted_rect(uint8_t *fb, int x, int y, int wide, int high, uint8_t color) {
+    for (int i = 0; i < wide; i += 2) {
+        plot(fb, x + i, y, color);
+        plot(fb, x + i, y + high - 1, color);
+    }
+    for (int i = 0; i < high; i += 2) {
+        plot(fb, x, y + i, color);
+        plot(fb, x + wide - 1, y + i, color);
+    }
+}
+
+/* Board `b` drawn as it is into (x, y, wide, high): its PCB and keys, square
+ * to the screen as on Status. The board in use as Status colours it. */
+static void boards_board(uint8_t *fb, const struct fx_input *in, const struct fx_board_seen *b, int x, int y,
+                         int wide, int high) {
+    const struct fx_board *const was = shape;
+    shape = &fx_boards[b->board];
+    const bool live = b->in_use && shape == was; /* its keys are the ones in `in` */
+    const struct view v = shape_view(x, y, wide, high, 3, true);
+    float pts[2 * 48];
+    for (int right = 0; right < 2; right++) {
+        if (b->paired[right]) {
+            fill_poly(fb, pts, outline_px(&v, shape->outline, shape->n_outline < 48 ? shape->n_outline : 48, right, pts),
+                      DBG_BODY);
+        }
+    }
+    const struct grid g = shape_grid();
+    for (int key = 0; key < shape->n_keys; key++) {
+        const struct fx_part *p = &shape->keys[key];
+        const bool right = p->kind & FX_PART_RIGHT;
+        if (!b->paired[right]) {
+            continue;
+        }
+        uint8_t color = b->up[right] ? DBG_DIM : DBG_EDGE;
+        if (live && key < (int)sizeof(debug_heat)) {
+            const uint8_t down = half_down(in, right);
+            color = down ? down : key_color(in->debug, key);
+        }
+        int kx, ky, kw, kh;
+        part_rect(&v, (p->kind & FX_PART_KIND) == FX_PART_KEY ? &g : NULL, p, &kx, &ky, &kw, &kh);
+        if (p->rot == 0) {
+            fill(fb, kx, ky, kw < 1 ? 1 : kw, kh < 1 ? 1 : kh, color);
+        } else {
+            part_quad(&v, p, right, 0.5f, pts);
+            fill_poly(fb, pts, 4, color);
+        }
+    }
+    shape = was;
+}
+
+/* A half's battery in a tile: its level (green while charging), -- when it
+ * isn't connected or not known, nothing for a half the dongle hasn't got. */
+static void boards_battery(uint8_t *fb, const struct fx_board_seen *b, int half, int edge, int y) {
+    if (!b->paired[half]) {
+        return;
+    }
+    char buf[6];
+    const int level = b->up[half] ? b->battery[half] : 0;
+    if (level) {
+        snprintf(buf, sizeof(buf), "%d%%", level > 100 ? 100 : level);
+    } else {
+        strcpy(buf, "--");
+    }
+    const uint8_t color = !level ? DBG_DIM : b->charging[half] ? DBG_GOOD : battery_color(level);
+    if (half) {
+        put_right(fb, edge, y, buf, color);
+    } else {
+        put(fb, edge, y, buf, color);
+    }
+}
+
+static float boards_clock; /* for PAIR's flash, 30ths of a second */
+
+static void boards_frame(uint8_t *fb, const struct fx_input *in) {
+    memset(fb, DBG_BG, PIXELS);
+    if (in->debug == NULL) {
+        return;
+    }
+    board_heat(in);
+    boards_clock += in->step;
+    const struct fx_boards *bs = in->boards;
+    const int n = bs ? (bs->n < FX_MAX_BOARDS ? bs->n : FX_MAX_BOARDS) : 0;
+    const bool pairing = bs && bs->pairing_s;
+    const bool flash_on = (int)boards_clock % 30 < 20;
+    char buf[16];
+
+    put(fb, 9, 3, "BOARDS", DBG_LABEL); /* clear of the panel's rounded corners */
+    if (pairing) {
+        snprintf(buf, sizeof(buf), "PAIR %dS", bs->pairing_s > 999 ? 999 : bs->pairing_s);
+        put_right(fb, FX_W - 8, 3, buf, flash_on ? DBG_WARN : DBG_DIM);
+    } else {
+        snprintf(buf, sizeof(buf), "%d OF %d", n, FX_MAX_BOARDS);
+        put_right(fb, FX_W - 8, 3, buf, DBG_DIM);
+    }
+
+    for (int i = 0; i < FX_MAX_BOARDS; i++) {
+        const int x = i % 2 ? FX_W - BOARDS_TILE_W : 0, y = BOARDS_TOP + i / 2 * (BOARDS_TILE_H + 1);
+        if (i >= n) {
+            dotted_rect(fb, x + 1, y, BOARDS_TILE_W - 2, BOARDS_TILE_H, DBG_EDGE);
+            const bool here = pairing && i == n; /* where the next board will go */
+            const char *word = here ? "PAIR" : "FREE";
+            put(fb, x + (BOARDS_TILE_W - (5 * (int)strlen(word) - 1)) / 2, y + BOARDS_TILE_H / 2 - 3, word,
+                here ? (flash_on ? DBG_WARN : DBG_DIM) : DBG_EDGE);
+            continue;
+        }
+        const struct fx_board_seen *b = &bs->board[i];
+        if (b->board < 0 || b->board >= FX_BOARDS) {
+            continue;
+        }
+        if (b->in_use) {
+            const int x1 = x + BOARDS_TILE_W - 1, y1 = y + BOARDS_TILE_H - 1;
+            line(fb, x + 1, y, x1 - 1, y, DBG_LABEL);
+            line(fb, x + 1, y1, x1 - 1, y1, DBG_LABEL);
+            line(fb, x, y + 1, x, y1 - 1, DBG_LABEL);
+            line(fb, x1, y + 1, x1, y1 - 1, DBG_LABEL);
+        }
+        boards_board(fb, in, b, x + 3, y + 3, BOARDS_TILE_W - 6, BOARDS_PIC_H);
+        const char *name = board_names[b->board];
+        const bool any_up = b->up[0] || b->up[1];
+        put(fb, x + (BOARDS_TILE_W - (5 * (int)strlen(name) - 1)) / 2, y + BOARDS_PIC_H + 6, name,
+            b->in_use ? DBG_BRIGHT : any_up ? DBG_TEXT : DBG_DIM);
+        boards_battery(fb, b, 0, x + 7, y + BOARDS_PIC_H + 15); /* clear of the rounded corners */
+        boards_battery(fb, b, 1, x + BOARDS_TILE_W - 6, y + BOARDS_PIC_H + 15);
     }
     board_fade(in);
 }
@@ -4639,11 +4787,10 @@ static void showroom_start(uint16_t *palette) {
     if (best >= 0) {
         part_point(show_aim, &shape->keys[best], 0, 0, SHOW_PCB);
     }
-    static const char *const names[FX_BOARDS] = {"WATERFOWL", "AURORA CORNE", "URCHIN", "FORAGER"};
     const int board = (int)(shape - fx_boards);
     snprintf(show_captions[CAPTION_NONE], sizeof(show_captions[0]), "%s", "");
     snprintf(show_captions[CAPTION_NAME], sizeof(show_captions[0]), "%s",
-             board >= 0 && board < FX_BOARDS ? names[board] : "");
+             board >= 0 && board < FX_BOARDS ? board_names[board] : "");
     snprintf(show_captions[CAPTION_KEYS], sizeof(show_captions[0]), "%d KEYS", show_keys);
     if (show_dials && show_rollers) {
         snprintf(show_captions[CAPTION_ENCODERS], sizeof(show_captions[0]), "%d DIALS  %d ROLLERS", show_dials,
@@ -5817,6 +5964,7 @@ static const struct {
     struct fx_theme theme; /* how that text is set out, see fx.h: fx_theme adds the colours */
     bool debug;            /* see fx_is_debug */
     bool keys;             /* see fx_shows_keys */
+    bool boards;           /* see fx_is_boards */
     bool smooth;           /* see fx_smooths */
     uint8_t saver;         /* can be the screensaver: the way into it (FX_TR_*) */
     uint8_t odds;          /* see fx_saver_odds (0 as 1; FX_ODDS_ONLY: no other) */
@@ -5830,6 +5978,7 @@ static const struct {
     {"LIFE", life_start, life_frame, NULL, &life_text, {.dots = true, .drop = CORNER_DROP}, .saver = FX_TR_INFECT},
     {"SHOWROOM", showroom_start, showroom_frame, NULL, &showroom_text, {.dots = true, .drop = CORNER_DROP},
      .saver = FX_TR_COLLAPSE, .smooth = true, .odds = FX_ODDS_ONLY /* while its photographic look is worked on */},
+    {"BOARDS", status_start, boards_frame, debug_colors, NULL, {0}, .keys = true, .boards = true},
 };
 #define FX_COUNT ((int)(sizeof(effects) / sizeof(effects[0])))
 
@@ -5840,6 +5989,8 @@ const char *fx_name(int fx) { return fx >= 0 && fx < FX_COUNT ? effects[fx].name
 bool fx_is_debug(int fx) { return fx >= 0 && fx < FX_COUNT && effects[fx].debug; }
 
 bool fx_shows_keys(int fx) { return fx >= 0 && fx < FX_COUNT && effects[fx].keys; }
+
+bool fx_is_boards(int fx) { return fx >= 0 && fx < FX_COUNT && effects[fx].boards; }
 
 bool fx_smooths(int fx) { return fx >= 0 && fx < FX_COUNT && effects[fx].smooth && show_close; }
 

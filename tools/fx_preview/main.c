@@ -107,6 +107,16 @@ static const char *preview_board(const int8_t **encoders, int *n_encoders) {
     return "Forager";
 }
 
+/* The board preview_board sets, as FX_BOARD_*. */
+static int preview_shape(void) {
+    const char *board = getenv("FX_PREVIEW_BOARD");
+    return !board                          ? FX_BOARD_FORAGER
+           : strcmp(board, "urchin") == 0    ? FX_BOARD_URCHIN
+           : strcmp(board, "waterfowl") == 0 ? FX_BOARD_WATERFOWL
+           : strcmp(board, "corne") == 0     ? FX_BOARD_CORNE
+                                             : FX_BOARD_FORAGER;
+}
+
 static uint8_t saver_fb[FX_W * FX_H], saver_canvas[FX_W * FX_H], saver_old[FX_W * FX_H];
 static uint16_t saver_palette[256], saver_old_palette[256];
 static float saver_fps;
@@ -431,6 +441,23 @@ int main(int argc, char **argv) {
             debug.wpm_log[FX_HISTORY - 1] = (uint8_t)(wpm > 255 ? 255 : wpm);
         }
         in.debug = &debug;
+        /* the Boards screen: the board being drawn in use, another asleep, a
+         * third with only its left half, pairing a fourth */
+        static struct fx_boards boards = {
+            .n = 3, .pairing_s = 87,
+            .board = {{.board = FX_BOARD_URCHIN, .in_use = true, .paired = {true, true}, .up = {true, true},
+                       .battery = {100, 4}},
+                      {.board = FX_BOARD_CORNE, .paired = {true, true}, .battery = {62, 58}},
+                      {.board = FX_BOARD_FORAGER, .paired = {true, false}, .up = {true, false}, .battery = {41, 0},
+                       .charging = {true, false}}},
+        };
+        boards.board[0].board = (int8_t)preview_shape();
+        /* the others: two boards that aren't it */
+        for (int i = 1, next = 0; i < 3; i++, next++) {
+            next += next == boards.board[0].board;
+            boards.board[i].board = (int8_t)next;
+        }
+        in.boards = &boards;
         fx_frame(fx, fb, &in);
         if (named) {
             fx_draw_notice(fb, fx_scheme_name(theme), place);
