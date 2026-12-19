@@ -13,8 +13,9 @@
  *                            (fills extra keys: encoder pushes, outer thumbs...)
  *   KB_LAYOUT(34 keys)       same, for every other layer (extras usually ___)
  *   KEYS_L / KEYS_R / THUMBS  physical key positions, for home-row mods
- * and may define SENSORS / SENSORS_LOWER (encoder bindings) and
- * NO_RGBLED_WIDGET (board has no zmk-rgbled-widget).
+ * and may define SENSORS / SENSORS_LOWER (encoder bindings),
+ * NO_RGBLED_WIDGET (board has no zmk-rgbled-widget) and DUAL_MODE_POSITIONS
+ * with DUAL_MODE_OVERRIDE (board has the dongle/Bluetooth switch).
  */
 
 #include <behaviors.dtsi>
@@ -28,6 +29,24 @@
 #else
 #include <behaviors/rgbled_widget.dtsi>
 #define IND_BAT &ind_bat
+#endif
+
+// The dongle/Bluetooth switch (zmk-dual-mode): a board with it defines
+// DUAL_MODE_POSITIONS (the switching left half's key positions) and
+// DUAL_MODE_OVERRIDE (the key held at power-on to start on Bluetooth); the
+// others get nothing on that key.
+#ifdef DUAL_MODE_POSITIONS
+#include <behaviors/dual_mode.dtsi>
+#define DUAL_MODE &dual_mode
+/ {
+    dual_mode_config: dual_mode_config {
+        compatible = "zmk,dual-mode";
+        override-key-position = <DUAL_MODE_OVERRIDE>;
+        switching-positions = <DUAL_MODE_POSITIONS>;
+    };
+};
+#else
+#define DUAL_MODE &none
 #endif
 
 // layers
@@ -248,11 +267,12 @@
         };
 
         // Config: Lower + Raise held together. OS switch, battery,
-        // Bluetooth, the dongle's screen. Shown as "Shit" on the screens, which is what we call it.
+        // Bluetooth, the dongle's screen; top left switches between the
+        // dongle and Bluetooth on a board that can (DUAL_MODE). Shown as "Shit" on the screens, which is what we call it.
         config_layer {
             display-name = "Shit";
             bindings = <KB_LAYOUT(
-    XXX,           XXX,           XXX,           XXX,           XXX,               &scr_prev,     &scr_next,     &scr_theme_prev, &scr_theme,  &scr_bright,
+    DUAL_MODE,     XXX,           XXX,           XXX,           XXX,               &scr_prev,     &scr_next,     &scr_theme_prev, &scr_theme,  &scr_bright,
     XXX,           XXX,           XXX,           XXX,           XXX,               XXX,           XXX,           XXX,           XXX,           XXX,
     XXX,           &to L_MAC,     &to L_WIN,     XXX,           IND_BAT,           &bt BT_PRV,    &bt BT_NXT,    XXX,           XXX,           &bt BT_CLR,
                                                  ___,           ___,               ___,           ___

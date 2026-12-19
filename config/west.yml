@@ -12,7 +12,7 @@ manifest:
       # forager, prospector
     - name: carrefinho
       url-base: https://github.com/carrefinho
-      # keyboard-writer
+      # keyboard-writer, and forks of zmk-dual-mode and zmk-multi-dongle
     - name: russwinch
       url-base: https://github.com/russwinch
   projects:
@@ -37,6 +37,17 @@ manifest:
     - name: zmk-rgbled-widget
       remote: caksoylar
       revision: e6b467792a1dabef8cfa5c9fd26bfefc9c16662b
+    # The Forager's dongle/Bluetooth switch: the left half holds two firmwares
+    # and a key swaps between them (README, "The Prospector dongle"). Forks
+    # of appleboblin/zmk-dual-mode and kristijanribaric/zmk-multi-dongle,
+    # pinned; the pack job in .github/workflows/build.yml reads the first pin.
+    - name: zmk-dual-mode
+      remote: russwinch
+      revision: cd9e1bca6ac664e8968494b1e97db0ffaf173325
+    # the right half stays paired with both the left half and the dongle
+    - name: zmk-multi-dongle
+      remote: russwinch
+      revision: 2795890071767f8e6f3a0ebdc51dac33e5a6c903
     # Lets the Keyboard Writer app start each device's bootloader over USB
     # (see config/default.overlay).
     - name: keyboard-writer

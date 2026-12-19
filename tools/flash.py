@@ -43,6 +43,9 @@ class Device:
     what: str  # shown to the person
     firmware: str  # first shield in build.yaml, or the entry's artifact-name
     board: str  # "nice_nano" or "xiao_ble" (picks the settings_reset file, checks the drive)
+    # flashed in place of settings_reset with --reset (the Forager's left
+    # half: settings_reset would wipe out its boot stub)
+    reset: str = SETTINGS_RESET
 
 
 # Keep in step with build.yaml. Order matters: it is the flashing (and so the
@@ -75,13 +78,10 @@ TARGETS: dict[str, list[Device]] = {
         Device("left", "Aurora Corne LEFT half", "splitkb_aurora_corne_left", "nice_nano"),
         Device("right", "Aurora Corne RIGHT half", "splitkb_aurora_corne_right", "nice_nano"),
     ],
-    "forager-dongle": [
-        Device("dongle", "Prospector dongle", "forager_dongle", "xiao_ble"),
-        Device("left", "Forager LEFT half", "forager_left_peripheral_for_dongle", "xiao_ble"),
-        Device("right", "Forager RIGHT half", "forager_right", "xiao_ble"),
-    ],
+    # one set for both: a key switches between the dongle and Bluetooth
     "forager": [
-        Device("left", "Forager LEFT half", "forager_left", "xiao_ble"),
+        Device("dongle", "Prospector dongle", "forager_dongle", "xiao_ble"),
+        Device("left", "Forager LEFT half", "forager_left_dual", "xiao_ble", reset="forager_left_dual_init"),
         Device("right", "Forager RIGHT half", "forager_right", "xiao_ble"),
     ],
 }
@@ -302,7 +302,7 @@ def main() -> None:
     plan: list[tuple[Path, Device, str]] = []
     for d in devices:
         if args.reset:
-            plan.append((find_uf2(files, SETTINGS_RESET, d.board), d, "settings reset"))
+            plan.append((find_uf2(files, d.reset, d.board), d, "settings reset"))
         plan.append((find_uf2(files, d.firmware, d.board), d, "firmware"))
 
     print(f"\nPlan ({len(plan)} flash{'es' if len(plan) != 1 else ''}, in this order):")
@@ -310,7 +310,7 @@ def main() -> None:
         print(f"  {i}. {d.what}: {step}  [{uf2.name}]")
     if args.dry_run:
         return
-    if args.reset and args.target.endswith("-dongle"):
+    if args.reset and any(d.name == "dongle" for d in devices):
         print("\nKeep the dongle powered throughout, so each half pairs with it as soon as it "
               "has its firmware (left before right sets the Prospector's battery order).")
 

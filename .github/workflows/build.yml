@@ -52,6 +52,60 @@ jobs:
     if: needs.promote.outputs.promoted == ''
     uses: zmkfirmware/zmk/.github/workflows/build-user-config.yml@4dd95d7840eb3d5a3f59bb29fbf1ab054715ef85  # same ZMK commit as config/west.yml
 
+  # The Forager's left half holds two firmwares, one for the dongle and one
+  # for Bluetooth, behind a small boot stub (zmk-dual-mode, README "The
+  # Prospector dongle"). The build makes the two images; this joins them with
+  # the stub into forager_left_dual.uf2 (updates: keeps the mode and the
+  # pairings) and forager_left_dual_init.uf2 (first install, or in place of
+  # settings_reset, which would wipe out the stub), and takes the two images
+  # out of the firmware: they don't start on their own. The stub and the
+  # packer are the zmk-dual-mode commit config/west.yml pins.
+  pack:
+    needs: build
+    runs-on: ubuntu-latest
+    container:
+      image: zmkfirmware/zmk-build-arm:stable
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read the zmk-dual-mode pin
+        id: pin
+        shell: bash
+        run: |
+          rev=$(python3 -c 'import yaml; p = yaml.safe_load(open("config/west.yml"))["manifest"]["projects"]; print(next(x["revision"] for x in p if x["name"] == "zmk-dual-mode"))')
+          echo "rev=$rev" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: russwinch/zmk-dual-mode
+          ref: ${{ steps.pin.outputs.rev }}
+          path: zmk-dual-mode
+      - uses: actions/download-artifact@v4
+        with:
+          name: firmware
+          path: firmware
+      - name: Build the stub and pack the Forager's left half
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! python3 -c "import intelhex" 2>/dev/null; then
+            python3 -m pip install -q intelhex 2>/dev/null \
+              || python3 -m pip install -q --break-system-packages intelhex 2>/dev/null \
+              || { apt-get update -qq && apt-get install -y -qq python3-intelhex; }
+          fi
+          sdk="${ZEPHYR_SDK_INSTALL_DIR:-$(ls -d /opt/zephyr-sdk-* | head -1)}"
+          zmk-dual-mode/scripts/build_stub.sh "$sdk/arm-zephyr-eabi/bin/arm-zephyr-eabi" "$PWD/zmk-dual-mode" build/stub xiao_ble
+          python3 zmk-dual-mode/scripts/pack.py --board xiao_ble --name forager_left_dual \
+            --stub build/stub/stub.hex \
+            --central firmware/forager_left_dual_central.uf2 \
+            --peripheral firmware/forager_left_dual_peripheral.uf2 \
+            --work-dir build/pack --out-dir firmware
+          rm firmware/forager_left_dual_central.uf2 firmware/forager_left_dual_peripheral.uf2
+          ls -l firmware
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware
+          path: firmware
+          overwrite: true
+
   # A still of each dongle screen as this commit draws it (tools/fx_preview.py
   # --stills), put on the release beside the firmware to look at and draw
   # over (e.g. on an iPad). Its own job, so the firmware is released even if
@@ -78,8 +132,8 @@ jobs:
   # branches are prereleases. The release's target is the commit built, which
   # the app checks for settings-reset/<why> tags (README, Flashing).
   release:
-    needs: [build, screens]
-    if: always() && needs.build.result == 'success' && github.event_name != 'pull_request'
+    needs: [build, pack, screens]
+    if: always() && needs.build.result == 'success' && needs.pack.result == 'success' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: write

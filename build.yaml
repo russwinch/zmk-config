@@ -71,20 +71,31 @@ include:
     artifact-name: waterfowl_left_peripheral_for_dongle
 
   # --- Forager (Seeed XIAO nRF52840, onboard RGB LED, no display) ---
+  # One set of firmware for both ways of using it: a key switches between
+  # the dongle and Bluetooth straight to the computer (zmk-dual-mode). The
+  # left half is built twice, one image per mode; the pack job in
+  # .github/workflows/build.yml joins them into forager_left_dual.uf2 (and
+  # forager_left_dual_init.uf2, its first install and settings reset) and
+  # leaves these two out of the release: they don't start on their own.
   - board: xiao_ble//zmk
-    shield: forager_left rgbled_adapter
+    shield: forager_left rgbled_adapter dual_mode_standalone
+    artifact-name: forager_left_dual_central
+  - board: xiao_ble//zmk
+    shield: forager_left rgbled_adapter dual_mode_peripheral
+    cmake-args: -DCONFIG_ZMK_SPLIT_ROLE_CENTRAL=n
+    artifact-name: forager_left_dual_peripheral
+  # Pairs with the left half and the dongle both, and joins whichever is on
+  # (zmk-multi-dongle).
   - board: xiao_ble//zmk
     shield: forager_right rgbled_adapter
-
-  # --- Forager via Prospector dongle ---
-  # forager_dongle is the forager module's own keyless shield.
+    cmake-args: -DCONFIG_ZMK_SPLIT_BLE_ANY_CENTRAL=y -DCONFIG_BT_MAX_PAIRED=2
+  # forager_dongle is the forager module's own keyless shield. No layer
+  # relay: the halves have no screen to show it on, and anything the dongle
+  # sends a half has to wait for the link to be set up (CLAUDE.md,
+  # Implementation notes), which the relay doesn't.
   - board: xiao_ble//zmk
     shield: forager_dongle prospector_adapter
-    cmake-args: -DCONFIG_ZMK_SLEEP=n
-  - board: xiao_ble//zmk
-    shield: forager_left rgbled_adapter
-    cmake-args: -DCONFIG_ZMK_SPLIT_ROLE_CENTRAL=n
-    artifact-name: forager_left_peripheral_for_dongle
+    cmake-args: -DCONFIG_ZMK_SLEEP=n -DCONFIG_ZMK_DUAL_MODE_LAYER_RELAY=n
 
   # --- settings reset, one per controller type ---
   - board: nice_nano//zmk

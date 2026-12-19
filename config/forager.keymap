@@ -19,4 +19,10 @@
                 k30 k31  k32 k33
 #define KB_LAYOUT_BASE KB_LAYOUT
 
+/* The dongle/Bluetooth switch (zmk-dual-mode, keymap.dtsi): the left half's
+ * keys, and the one held at power-on to start on Bluetooth whatever was
+ * chosen (top left), e.g. when the dongle is missing. */
+#define DUAL_MODE_POSITIONS KEYS_L 30 31
+#define DUAL_MODE_OVERRIDE 0
+
 #include "keymap.dtsi"

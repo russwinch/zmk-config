@@ -95,6 +95,12 @@ commit's subject, so write that line for the person picking a build:
     in `dongle_screen_fx.c`), and the fonts taken from the Prospector
     module (`status_overlay.c`); the forager and prospector modules' pins in
     `config/west.yml`.
+  - The Forager's dongle/Bluetooth switch (zmk-dual-mode, zmk-multi-dongle;
+    forks pinned in `config/west.yml`): multi-dongle declares ZMK's private
+    `zmk_split_transport_peripheral_bt_report_event` (`split/bluetooth/service.c`)
+    and uses the split transport API; dual-mode's left-half images must still
+    fit (396 and 352 KiB; the build fails if not). Pull upstream fixes into
+    the forks before bumping.
   - The power probe only: `z_nrf_clock_control_get_onoff()` and its `refs`
     (`half_power_probe.c`). Build with the snippet to check it still links.
 - `tools/flash.py`'s `TARGETS` mirrors `build.yaml`: when a build is added,

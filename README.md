@@ -43,7 +43,7 @@ Drawn to scale from each maker's CAD files by `tools/boards.py`.
 | Windows | Config layer → Windows | Mac layer with Ctrl and Win swapped |
 | Lower | hold Esc | lock screen (Q), media, browser tabs, desktops, app windows (E), screenshots (X: an area to the clipboard; Z: the whole screen to a file), Mission Control (C), the app switcher (B: Cmd+Tab, V: Cmd+Shift+Tab; Cmd stays held until Lower is let go), £ (comma), arrows, symbols |
 | Raise | hold Enter | numbers, shifted numbers, brackets |
-| Config | hold Esc + Enter | Mac/Windows switch, battery level, Bluetooth, dongle screen prev/next (Y, U), colour theme prev/next (I, O), brightness (P) |
+| Config | hold Esc + Enter | Mac/Windows switch, battery level, Bluetooth, dongle screen prev/next (Y, U), colour theme prev/next (I, O), brightness (P); on the Forager, Q switches between the dongle and Bluetooth |
 
 The battery key blinks each half's level on its RGB LED (green, yellow, red).
 On a dongle the lock key also starts the screensaver.
@@ -90,7 +90,7 @@ and paste in Files fails with error 100093). From a terminal:
 | Urchin | `urchin_left` | `urchin_right` | `urchin_dongle prospector_adapter` | `urchin_left_peripheral_for_dongle` |
 | Aurora Corne | `splitkb_aurora_corne_left` | `splitkb_aurora_corne_right` | `splitkb_aurora_corne_dongle prospector_adapter` | `splitkb_aurora_corne_left_peripheral_for_dongle` |
 | Waterfowl | `waterfowl_left` | `waterfowl_right` | `waterfowl_dongle prospector_adapter` | `waterfowl_left_peripheral_for_dongle` |
-| Forager | `forager_left` | `forager_right` | `forager_dongle prospector_adapter` | `forager_left_peripheral_for_dongle` |
+| Forager | `forager_left_dual` | `forager_right` | `forager_dongle prospector_adapter` | the same: [it switches](#the-forager-switching-without-reflashing) |
 
 ### Settings reset
 
@@ -99,6 +99,10 @@ moving to or from the dongle, when the Bluetooth settings change, or when the
 halves won't pair. It clears every pairing, the computer's too. Commits that
 need one are tagged `settings-reset/<why>` (a plain tag, not `git tag -a`),
 and Keyboard Writer then turns its reset on by itself.
+
+**Never flash `settings_reset` to the Forager's left half**: it wipes out
+the half's boot stub. `forager_left_dual_init` is its settings reset (and
+its first install); Keyboard Writer and `flash.py --reset` use it there.
 
 ## The Prospector dongle
 
@@ -127,6 +131,28 @@ The screens that draw the board, on each board's dongle:
 | Forager | <img src="docs/screens/1_debug_forager.png" width="150" alt="Debug, Forager"> | <img src="docs/screens/2_status_forager.png" width="150" alt="Status, Forager"> | <img src="docs/screens/3_typist_forager.png" width="150" alt="Typist, Forager"> | <img src="docs/screens/4_board_forager.png" width="150" alt="Board, Forager"> | <img src="docs/screens/8_showroom_forager.png" width="150" alt="Showroom, Forager"> |
 | Aurora Corne | <img src="docs/screens/1_debug_corne.png" width="150" alt="Debug, Aurora Corne"> | <img src="docs/screens/2_status_corne.png" width="150" alt="Status, Aurora Corne"> | <img src="docs/screens/3_typist_corne.png" width="150" alt="Typist, Aurora Corne"> | <img src="docs/screens/4_board_corne.png" width="150" alt="Board, Aurora Corne"> | <img src="docs/screens/8_showroom_corne.png" width="150" alt="Showroom, Aurora Corne"> |
 | Waterfowl | <img src="docs/screens/1_debug_waterfowl.png" width="150" alt="Debug, Waterfowl"> | <img src="docs/screens/2_status_waterfowl.png" width="150" alt="Status, Waterfowl"> | <img src="docs/screens/3_typist_waterfowl.png" width="150" alt="Typist, Waterfowl"> | <img src="docs/screens/4_board_waterfowl.png" width="150" alt="Board, Waterfowl"> | <img src="docs/screens/8_showroom_waterfowl.png" width="150" alt="Showroom, Waterfowl"> |
+
+### The Forager: switching without reflashing
+
+The Forager's left half holds two firmwares, one for the dongle and one for
+Bluetooth straight to the computer, and the top-left key on the Config layer
+(Lower + Raise) switches between them: the half restarts in the other mode,
+and the right half follows. Its right half stays paired with both. Holding
+the top-left key while switching the left half on starts it on Bluetooth,
+whatever was chosen (for when the dongle isn't there).
+
+To set it up, keep the dongle unplugged and flash all three with a settings
+reset (Keyboard Writer's Forager, reset on). The halves start on Bluetooth and
+pair with each other; pair the computer with the keyboard. Then plug the
+dongle in and press the switch: the halves pair with it. Later updates need
+no reset, and keep the mode and the pairings.
+
+The left half's bootloader must be 0.7.0 or newer: double-tap reset and look
+in `INFO_UF2.TXT` on its drive. An older one takes the file without complaint
+but the dongle mode never starts; update it with the drag-and-drop
+`update-xiao_nrf52840_ble_bootloader-<version>_nosd.uf2` from
+[Adafruit_nRF52_Bootloader's releases](https://github.com/adafruit/Adafruit_nRF52_Bootloader/releases),
+then flash the firmware again.
 
 ### The halves' nice!views
 
