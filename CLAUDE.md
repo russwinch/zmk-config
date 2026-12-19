@@ -6,6 +6,10 @@
 - When it works and the user is happy, rebase onto `main` if needed and
   push the branch to `main` (`git push origin <branch>:main`). No pull
   request, and don't ask about one. Don't force-push `main`.
+- Once the branch is on `main` (`git branch -r --contains` shows it, or
+  `git cherry origin/main <branch>` lists no `+`), delete it:
+  `git push origin --delete <branch>`. Only your own branch; leave other
+  sessions' branches for the user to clear.
 
 ## Commits
 
