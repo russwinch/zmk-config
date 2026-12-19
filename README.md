@@ -43,7 +43,7 @@ Drawn to scale from each maker's CAD files by `tools/boards.py`.
 | Windows | Config layer → Windows | Mac layer with Ctrl and Win swapped |
 | Lower | hold Esc | lock screen (Q), media, browser tabs, desktops, app windows (E), screenshots (X: an area to the clipboard; Z: the whole screen to a file), Mission Control (C), the app switcher (B: Cmd+Tab, V: Cmd+Shift+Tab; Cmd stays held until Lower is let go), £ (comma), arrows, symbols |
 | Raise | hold Enter | numbers, shifted numbers, brackets |
-| Config | hold Esc + Enter | Mac/Windows switch, battery level, Bluetooth, dongle screen prev/next (Y, U), colour theme prev/next (I, O), brightness (P); on the Forager, Q switches between the dongle and Bluetooth |
+| Config | hold Esc + Enter | Mac/Windows switch, battery level, Bluetooth, dongle screen prev/next (Y, U), colour theme prev/next (I, O), brightness (P); on the Forager, Q switches between the dongle and Bluetooth; on the shared dongle, `.` lets a board pair |
 
 The battery key blinks each half's level on its RGB LED (green, yellow, red).
 On a dongle the lock key also starts the screensaver.
@@ -150,6 +150,30 @@ but the dongle mode never starts; update it with the drag-and-drop
 `update-xiao_nrf52840_ble_bootloader-<version>_nosd.uf2` from
 [Adafruit_nRF52_Bootloader's releases](https://github.com/adafruit/Adafruit_nRF52_Bootloader/releases),
 then flash the firmware again.
+
+### One dongle for every board
+
+Being tried on a branch, not on hardware yet. The Forager's dongle runs a
+firmware for every board (`forager_dongle prospector_adapter` with
+`config/forager_dongle.conf`): up to eight halves, so four boards, each half
+kept in a place of its own. The screens show the board last typed on. The
+Urchin's and the Forager's keys are right; the Waterfowl's and the Aurora's
+extra keys and encoders aren't yet.
+
+- It takes over from the Forager's dongle without a reset: the Forager's
+  halves stay paired. Flash the Forager's halves too, so they say which board
+  and side they are.
+- **Pairing another board:** settings reset its halves and flash them with the
+  dongle builds (the table above), then press Pair (`.` on the Config layer)
+  and switch the board on. P shows in place of the profile number, with the
+  symbol pulsing, for two minutes or until both halves have paired. No new
+  half pairs without it.
+- **A half that was reset:** press Pair, and it pairs again on its own; the
+  other boards aren't touched.
+- **The Forager's switch** sends only the Forager to Bluetooth. The dongle
+  takes its right half only while it has its left half, so the right half
+  goes wherever the left half is: after a switch, after sleep, or after
+  starting the left half on Bluetooth. Nothing waits.
 
 ### The halves' nice!views
 

@@ -20,6 +20,14 @@ target_sources_ifdef(CONFIG_REG0_LDO app PRIVATE src/reg0_ldo.c)
 target_sources_ifdef(CONFIG_ENCODER_REST_PULLS_OFF app PRIVATE src/encoder_rest.c)
 target_sources_ifdef(CONFIG_BATTERY_REFRESH_ON_UNPLUG app PRIVATE src/battery_refresh.c)
 target_sources_ifdef(CONFIG_DONGLE_HALF_INFO app PRIVATE src/dongle_half_info.c)
+# One dongle for every board (src/shared_dongle.c): ZMK's handler for a
+# half's events (keys onto the one keymap) and where it gives a half a slot
+# (the pairing window) are wrapped at link time.
+if(CONFIG_SHARED_DONGLE)
+  target_sources(app PRIVATE src/shared_dongle.c)
+  zephyr_ld_options(-Wl,--wrap=zmk_split_transport_central_peripheral_event_handler
+                    -Wl,--wrap=zmk_ble_put_peripheral_addr)
+endif()
 # The --wrap options below don't hold with CONFIG_LTO (calls inside one
 # object, or inlined, bypass them): keep LTO off.
 #
@@ -86,3 +94,4 @@ endif()
 target_sources_ifdef(CONFIG_BEHAVIOR_SCREEN_NEXT app PRIVATE src/behavior_screen_next.c)
 target_sources_ifdef(CONFIG_BEHAVIOR_APP_SWITCH app PRIVATE src/behavior_app_switch.c)
 target_sources_ifdef(CONFIG_BEHAVIOR_WHEEL app PRIVATE src/behavior_wheel.c)
+target_sources_ifdef(CONFIG_BEHAVIOR_SHARED_DONGLE_PAIR app PRIVATE src/behavior_shared_dongle_pair.c)

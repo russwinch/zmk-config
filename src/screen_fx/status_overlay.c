@@ -321,7 +321,7 @@ static void render(const struct fx_status *status) {
     if (dots) {
         return;
     }
-    const bool solid = status->usb ? status->profile_connected : status->host_connected;
+    const bool solid = !status->pairing && (status->usb ? status->profile_connected : status->host_connected);
     const lv_font_t *symbols = solid ? &Symbols_Bold_26 : &Symbols_Regular_28;
     /* both symbol fonts end up on the same baseline, one above the number's */
     const int symbol_top = line_bottom - 7 - (symbols->line_height - symbols->base_line);
@@ -330,7 +330,8 @@ static void render(const struct fx_status *status) {
                solid ? ACCENT : SEARCH, true);
     add_shadow(&symbol);
 
-    const char number[2] = {(char)('0' + status->profile % 10), '\0'};
+    /* P while the shared dongle's pairing window is open */
+    const char number[2] = {status->pairing ? 'P' : (char)('0' + status->profile % 10), '\0'};
     if (pixel_font) {
         draw_pixel_text(&number_area, number, NUMBER_X + 4, pixel_top, PIXEL_SCALE, solid ? INK : DIM, true);
     } else {
@@ -345,7 +346,7 @@ unsigned overlay_update(const struct fx_status *status, uint32_t ms) {
 
     /* a change to the output is shown, whatever was hidden */
     if (have_drawn && (status->profile != drawn.profile || status->usb != drawn.usb ||
-                       status->host_connected != drawn.host_connected)) {
+                       status->host_connected != drawn.host_connected || status->pairing != drawn.pairing)) {
         revealed = true;
         revealed_at = ms;
     }
@@ -368,6 +369,7 @@ unsigned overlay_update(const struct fx_status *status, uint32_t ms) {
         drawn.host_open = status->host_open;
         drawn.profile_connected = status->profile_connected;
         drawn.profile = status->profile;
+        drawn.pairing = status->pairing;
         have_drawn = true;
         stale = false;
         changed = (1u << OVERLAY_AREAS) - 1;
@@ -387,7 +389,11 @@ unsigned overlay_update(const struct fx_status *status, uint32_t ms) {
                          fx_battery_flash_off(drawn.battery[half], ms);
         now[half ? OVERLAY_RIGHT : OVERLAY_LEFT] = off ? 0 : FULL;
     }
-    if (drawn.usb) {
+    if (drawn.pairing) {
+        /* the shared dongle pairing: P, and the symbol pulsing, until it shuts */
+        now[OVERLAY_SYMBOL] = (uint8_t)pulse_at(ms);
+        now[OVERLAY_NUMBER] = FULL;
+    } else if (drawn.usb) {
         /* typing over USB: nothing to see but a change of profile */
         now[OVERLAY_SYMBOL] = now[OVERLAY_NUMBER] = (uint8_t)fading;
     } else if (drawn.host_connected) {

@@ -128,8 +128,28 @@ config DONGLE_HALF_INFO
       charging. Also on a left half with a nice!view that is the central
       itself (no dongle), for the right half's bolt on its screen.
 
+config SHARED_DONGLE
+    bool "One dongle for every board: up to eight halves, a pairing window"
+    depends on SHIELD_PROSPECTOR_ADAPTER && DONGLE_HALF_INFO
+    help
+      The dongle is the split central for any of the boards (as many halves
+      as ZMK_SPLIT_BLE_CENTRAL_PERIPHERALS, its bonds BT_MAX_PAIRED, both
+      set beside this in config/forager_dongle.conf): each half says which
+      board and side it is, the screens show the board last typed on, and
+      a new half only pairs after the Pair key (&sd_pair, on the Config
+      layer), which also lets a half that was reset pair again. The
+      dongle/Bluetooth switch (zmk-dual-mode) acts on the one board, and
+      on such a board the dongle takes the right half only while it has
+      the left.
+      src/shared_dongle.c.
+
+config SHARED_DONGLE_PAIR_WINDOW_S
+    int "Seconds the Pair key lets a new board (or a reset half) pair"
+    default 120
+    depends on SHARED_DONGLE
+
 config HALF_BUILD_NUMBER
-    bool "Tell the dongle which build this half runs"
+    bool "Tell the dongle which build, board and side this half is"
     default y
     depends on ZMK_SPLIT && !ZMK_SPLIT_ROLE_CENTRAL && BT
     help
@@ -302,6 +322,11 @@ config BEHAVIOR_SCREEN_NEXT
     bool
     default y
     depends on DT_HAS_ZMK_BEHAVIOR_SCREEN_NEXT_ENABLED
+
+config BEHAVIOR_SHARED_DONGLE_PAIR
+    bool
+    default y
+    depends on DT_HAS_ZMK_BEHAVIOR_SHARED_DONGLE_PAIR_ENABLED
 
 config BEHAVIOR_WHEEL
     bool

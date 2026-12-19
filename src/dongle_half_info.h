@@ -1,5 +1,6 @@
-/* What the dongle hears from each half (0 left, 1 right) beyond ZMK's own:
- * whether it is on USB power, and its battery's voltage. src/dongle_half_info.c. */
+/* What the dongle hears from each half (0 left, 1 right, of the board in use
+ * on a shared dongle: src/shared_dongle.h) beyond ZMK's own: whether it is
+ * on USB power, and its battery's voltage. src/dongle_half_info.c. */
 #pragma once
 
 #include <stdbool.h>
@@ -68,3 +69,8 @@ bool dongle_half_info_quiet(void);
 // A reference to the half's link (bt_conn_unref it), or NULL when it isn't
 // connected. src/dongle_half_info.c.
 struct bt_conn *dongle_half_info_conn(int half);
+
+// The same two by ZMK's peripheral slot rather than half, for what goes to
+// each half (src/dongle_half_status.c).
+bool dongle_slot_charging(int slot);
+bool dongle_slot_info_set_up(int slot);
