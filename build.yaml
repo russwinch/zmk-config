@@ -88,10 +88,12 @@ include:
     cmake-args: -DCONFIG_ZMK_SPLIT_ROLE_CENTRAL=n
     artifact-name: forager_left_dual_peripheral
   # Pairs with the left half and the dongle both, and joins whichever is on
-  # (zmk-multi-dongle).
+  # (zmk-multi-dongle). Three bonds, not two: a third central (a dongle
+  # re-paired, say) would otherwise push out the oldest, likely the left
+  # half's, and Bluetooth mode would stop working without a word.
   - board: xiao_ble//zmk
     shield: forager_right rgbled_adapter
-    cmake-args: -DCONFIG_ZMK_SPLIT_BLE_ANY_CENTRAL=y -DCONFIG_BT_MAX_PAIRED=2
+    cmake-args: -DCONFIG_ZMK_SPLIT_BLE_ANY_CENTRAL=y -DCONFIG_BT_MAX_PAIRED=3
   # forager_dongle is the forager module's own keyless shield. No layer
   # relay: the halves have no screen to show it on, and anything the dongle
   # sends a half has to wait for the link to be set up (CLAUDE.md,
