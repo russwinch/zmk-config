@@ -52,14 +52,15 @@ jobs:
     if: needs.promote.outputs.promoted == ''
     uses: zmkfirmware/zmk/.github/workflows/build-user-config.yml@4dd95d7840eb3d5a3f59bb29fbf1ab054715ef85  # same ZMK commit as config/west.yml
 
-  # The Forager's left half holds two firmwares, one for the dongle and one
-  # for Bluetooth, behind a small boot stub (zmk-dual-mode, README "The
-  # Prospector dongle"). The build makes the two images; this joins them with
-  # the stub into forager_left_dual.uf2 (updates: keeps the mode and the
-  # pairings) and forager_left_dual_init.uf2 (first install, or in place of
-  # settings_reset, which would wipe out the stub), and takes the two images
-  # out of the firmware: they don't start on their own. The stub and the
-  # packer are the zmk-dual-mode commit config/west.yml pins.
+  # A left half with the dongle/Bluetooth switch (zmk-dual-mode, README "The
+  # Prospector dongle") holds two firmwares behind a small boot stub. Each
+  # such half is two build.yaml entries: shield `... dual_mode_standalone`
+  # with artifact-name `<name>_central`, and `... dual_mode_peripheral` with
+  # `<name>_peripheral`. This joins every such pair with the stub into
+  # <name>.uf2 and takes the pair out of the firmware (they don't start on
+  # their own). The packer's <name>_init.uf2 is left out too: settings_reset
+  # then <name>.uf2 resets the half, as on any other. The stub and packer are
+  # the zmk-dual-mode commit config/west.yml pins.
   pack:
     needs: build
     runs-on: ubuntu-latest
@@ -67,23 +68,36 @@ jobs:
       image: zmkfirmware/zmk-build-arm:stable
     steps:
       - uses: actions/checkout@v4
-      - name: Read the zmk-dual-mode pin
-        id: pin
+      - name: Find the halves to pack, and the zmk-dual-mode pin
+        id: find
         shell: bash
         run: |
-          rev=$(python3 -c 'import yaml; p = yaml.safe_load(open("config/west.yml"))["manifest"]["projects"]; print(next(x["revision"] for x in p if x["name"] == "zmk-dual-mode"))')
-          echo "rev=$rev" >> "$GITHUB_OUTPUT"
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import yaml
+          pins = yaml.safe_load(open("config/west.yml"))["manifest"]["projects"]
+          print("rev=" + next(p["revision"] for p in pins if p["name"] == "zmk-dual-mode"))
+          halves = []
+          for e in yaml.safe_load(open("build.yaml"))["include"]:
+              if "dual_mode_standalone" in e["shield"].split():
+                  name = e.get("artifact-name", "")
+                  if not name.endswith("_central"):
+                      raise SystemExit(f"{e['shield']}: give it an artifact-name ending in _central")
+                  halves.append(name[: -len("_central")] + ":" + e["board"].split("//")[0])
+          print("halves=" + " ".join(halves))
+          PY
       - uses: actions/checkout@v4
         with:
           repository: russwinch/zmk-dual-mode
-          ref: ${{ steps.pin.outputs.rev }}
+          ref: ${{ steps.find.outputs.rev }}
           path: zmk-dual-mode
       - uses: actions/download-artifact@v4
         with:
           name: firmware
           path: firmware
-      - name: Build the stub and pack the Forager's left half
+      - name: Build the stubs and pack each half
         shell: bash
+        env:
+          HALVES: ${{ steps.find.outputs.halves }}
         run: |
           set -euo pipefail
           if ! python3 -c "import intelhex" 2>/dev/null; then
@@ -92,13 +106,17 @@ jobs:
               || { apt-get update -qq && apt-get install -y -qq python3-intelhex; }
           fi
           sdk="${ZEPHYR_SDK_INSTALL_DIR:-$(ls -d /opt/zephyr-sdk-* | head -1)}"
-          zmk-dual-mode/scripts/build_stub.sh "$sdk/arm-zephyr-eabi/bin/arm-zephyr-eabi" "$PWD/zmk-dual-mode" build/stub xiao_ble
-          python3 zmk-dual-mode/scripts/pack.py --board xiao_ble --name forager_left_dual \
-            --stub build/stub/stub.hex \
-            --central firmware/forager_left_dual_central.uf2 \
-            --peripheral firmware/forager_left_dual_peripheral.uf2 \
-            --work-dir build/pack --out-dir firmware
-          rm firmware/forager_left_dual_central.uf2 firmware/forager_left_dual_peripheral.uf2
+          for half in $HALVES; do
+            name="${half%%:*}"; board="${half##*:}"
+            [ -f "build/stub-$board/stub.hex" ] ||
+              zmk-dual-mode/scripts/build_stub.sh "$sdk/arm-zephyr-eabi/bin/arm-zephyr-eabi" "$PWD/zmk-dual-mode" "build/stub-$board" "$board"
+            python3 zmk-dual-mode/scripts/pack.py --board "$board" --name "$name" \
+              --stub "build/stub-$board/stub.hex" \
+              --central "firmware/${name}_central.uf2" \
+              --peripheral "firmware/${name}_peripheral.uf2" \
+              --work-dir "build/pack-$name" --out-dir firmware
+            rm "firmware/${name}_central.uf2" "firmware/${name}_peripheral.uf2" "firmware/${name}_init.uf2"
+          done
           ls -l firmware
       - uses: actions/upload-artifact@v4
         with:

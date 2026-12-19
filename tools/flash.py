@@ -43,9 +43,6 @@ class Device:
     what: str  # shown to the person
     firmware: str  # first shield in build.yaml, or the entry's artifact-name
     board: str  # "nice_nano" or "xiao_ble" (picks the settings_reset file, checks the drive)
-    # flashed in place of settings_reset with --reset (the Forager's left
-    # half: settings_reset would wipe out its boot stub)
-    reset: str = SETTINGS_RESET
 
 
 # Keep in step with build.yaml. Order matters: it is the flashing (and so the
@@ -81,7 +78,7 @@ TARGETS: dict[str, list[Device]] = {
     # one set for both: a key switches between the dongle and Bluetooth
     "forager": [
         Device("dongle", "Prospector dongle", "forager_dongle", "xiao_ble"),
-        Device("left", "Forager LEFT half", "forager_left_dual", "xiao_ble", reset="forager_left_dual_init"),
+        Device("left", "Forager LEFT half", "forager_left_dual", "xiao_ble"),
         Device("right", "Forager RIGHT half", "forager_right", "xiao_ble"),
     ],
 }
@@ -302,7 +299,7 @@ def main() -> None:
     plan: list[tuple[Path, Device, str]] = []
     for d in devices:
         if args.reset:
-            plan.append((find_uf2(files, d.reset, d.board), d, "settings reset"))
+            plan.append((find_uf2(files, SETTINGS_RESET, d.board), d, "settings reset"))
         plan.append((find_uf2(files, d.firmware, d.board), d, "firmware"))
 
     print(f"\nPlan ({len(plan)} flash{'es' if len(plan) != 1 else ''}, in this order):")

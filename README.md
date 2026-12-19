@@ -100,10 +100,6 @@ halves won't pair. It clears every pairing, the computer's too. Commits that
 need one are tagged `settings-reset/<why>` (a plain tag, not `git tag -a`),
 and Keyboard Writer then turns its reset on by itself.
 
-**Never flash `settings_reset` to the Forager's left half**: it wipes out
-the half's boot stub. `forager_left_dual_init` is its settings reset (and
-its first install); Keyboard Writer and `flash.py --reset` use it there.
-
 ## The Prospector dongle
 
 The dongle becomes the central (runs the keymap, plugs into the computer) and
@@ -141,11 +137,12 @@ and the right half follows. Its right half stays paired with both. Holding
 the top-left key while switching the left half on starts it on Bluetooth,
 whatever was chosen (for when the dongle isn't there).
 
-To set it up, keep the dongle unplugged and flash all three with a settings
-reset (Keyboard Writer's Forager, reset on). The halves start on Bluetooth and
-pair with each other; pair the computer with the keyboard. Then plug the
-dongle in and press the switch: the halves pair with it. Later updates need
-no reset, and keep the mode and the pairings.
+To set it up, flash all three with a settings reset (Keyboard Writer's
+Forager, reset on), and unplug the dongle once it is done. The halves start on
+Bluetooth and pair with each other; pair the computer with the keyboard. Then
+plug the dongle in and press the switch: the halves pair with it. Later
+updates need no reset, and keep the mode and the pairings. A settings reset
+clears both modes' pairings.
 
 The left half's bootloader must be 0.7.0 or newer: double-tap reset and look
 in `INFO_UF2.TXT` on its drive. An older one takes the file without complaint

@@ -73,10 +73,13 @@ include:
   # --- Forager (Seeed XIAO nRF52840, onboard RGB LED, no display) ---
   # One set of firmware for both ways of using it: a key switches between
   # the dongle and Bluetooth straight to the computer (zmk-dual-mode). The
-  # left half is built twice, one image per mode; the pack job in
-  # .github/workflows/build.yml joins them into forager_left_dual.uf2 (and
-  # forager_left_dual_init.uf2, its first install and settings reset) and
-  # leaves these two out of the release: they don't start on their own.
+  # left half is built twice, one image per mode (the artifact-names' _central
+  # and _peripheral are what the pack job in .github/workflows/build.yml
+  # looks for); it joins them into forager_left_dual.uf2 and leaves these two
+  # out of the release: they don't start on their own. Another keyboard gets
+  # the switch the same way: these entries, its keymap's DUAL_MODE_* lines,
+  # CONFIG_ZMK_DUAL_MODE=y in its .conf, and the right half's and dongle's
+  # cmake-args below.
   - board: xiao_ble//zmk
     shield: forager_left rgbled_adapter dual_mode_standalone
     artifact-name: forager_left_dual_central
