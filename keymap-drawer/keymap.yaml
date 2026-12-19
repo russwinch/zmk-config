@@ -71,7 +71,7 @@ layers:
   Config:
   - ['', '', '', '', '', Screen prev, Screen next, Theme prev, Theme next, Screen bright]
   - ['', '', '', '', '', '', '', '', '', '']
-  - ['', Mac, Windows, '', Battery, BT prev, BT next, '', '', BT clear]
+  - ['', Mac, Windows, '', Battery, BT prev, BT next, '', '&sd_pair', BT clear]
   - - {type: held}
     - {t: ▽, type: trans}
     - {t: ▽, type: trans}
