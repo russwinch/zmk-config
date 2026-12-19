@@ -65,9 +65,16 @@
 #define TREND_N (SETTLE_MIN + 1) // the readings back to SETTLE_MIN ago
 #define TAPER_PERCENT 80    // charging at half the rate above this
 
+static int8_t sampled_slot[2] = {-1, -1};
+
+// A half's battery, mAh, and charge current, mA: the board's (on a shared
+// dongle the slot's, src/shared_dongle.c), else this keyboard's .conf.
+#define MAH(half) shared_dongle_battery_mah(sampled_slot[half])
+#define CHARGE_MA(half) shared_dongle_charge_ma(sampled_slot[half])
+
 // Charge left at `tenths` of a millivolt, in mAh.
-static double charge_mah(uint32_t tenths) {
-    return battery_curve_percent(tenths) / 100.0 * CONFIG_HALF_BATTERY_MAH;
+static double charge_mah(int half, uint32_t tenths) {
+    return battery_curve_percent(tenths) / 100.0 * MAH(half);
 }
 
 // A least-squares line through (hours, mAh from the first), as running sums.
@@ -92,12 +99,12 @@ static uint8_t start_level[2]; // the level it started charging from; 0 not know
 static uint32_t plugged_ms[2]; // uptime then
 static uint8_t held_level[2];  // and once unplugged, the estimate then
 // The slot each half was last read from: on a shared dongle another board's
-// halves can take over (src/shared_dongle.c), and all of the above starts again.
-static int8_t sampled_slot[2] = {-1, -1};
+// halves can take over (src/shared_dongle.c), and all of the above starts
+// again (sampled_slot, at the top).
 
 // The level after charging from `from` for `ms`.
-static uint8_t charged_level(uint8_t from, uint32_t ms) {
-    double percent = from + ms / 3600000.0 * CONFIG_HALF_CHARGE_MA * 100 / CONFIG_HALF_BATTERY_MAH;
+static uint8_t charged_level(int half, uint8_t from, uint32_t ms) {
+    double percent = from + ms / 3600000.0 * CHARGE_MA(half) * 100 / MAH(half);
     const double taper_from = MAX(from, TAPER_PERCENT);
     if (percent > taper_from) {
         percent = taper_from + (percent - taper_from) / 2;
@@ -110,7 +117,7 @@ static uint8_t estimate_now(int half, uint32_t now) {
     if (!was_charging[half]) {
         return held_level[half];
     }
-    return start_level[half] ? charged_level(start_level[half], now - plugged_ms[half]) : 0;
+    return start_level[half] ? charged_level(half, start_level[half], now - plugged_ms[half]) : 0;
 }
 
 static void sample_cb(struct k_work *work);
@@ -177,10 +184,10 @@ static void sample_cb(struct k_work *work) {
             }
             if (f->n == 0) {
                 f->start_ms = now;
-                f->e0 = charge_mah(tenths);
+                f->e0 = charge_mah(half, tenths);
             }
             const double t = (now - f->start_ms) / 3600000.0;
-            const double e = charge_mah(tenths) - f->e0;
+            const double e = charge_mah(half, tenths) - f->e0;
             f->n++;
             f->last_ms = now;
             f->last_tenths = tenths;
@@ -224,7 +231,7 @@ int dongle_half_drain_hundredths_mw(int half, bool *rough) {
         // finer), at least one step over the time they span
         const double sse = MAX(syy - sxy * sxy / sxx, 0);
         double out = 2 * sqrt(sse / (f->n - 2) / sxx);
-        const double step_mah = charge_mah(f->last_tenths) - charge_mah(f->last_tenths - STEP_TENTHS);
+        const double step_mah = charge_mah(half, f->last_tenths) - charge_mah(half, f->last_tenths - STEP_TENTHS);
         if (sqrt(syy / f->n) < step_mah) {
             const double span_h = (f->last_ms - f->start_ms) / 3600000.0;
             out = MAX(out, step_mah / span_h);

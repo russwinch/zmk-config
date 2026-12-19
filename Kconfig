@@ -50,10 +50,11 @@ endif
 config WATERFOWL_DONGLE_HALF_STATUS
     bool "Send the Bluetooth profile and battery levels to the halves"
     default y
-    depends on SHIELD_WATERFOWL_DONGLE || SHIELD_SPLITKB_AURORA_CORNE_DONGLE
+    depends on SHIELD_WATERFOWL_DONGLE || SHIELD_SPLITKB_AURORA_CORNE_DONGLE || SHIELD_SHARED_DONGLE
     depends on ZMK_SPLIT_ROLE_CENTRAL && ZMK_SPLIT_BLE_CENTRAL_BATTERY_LEVEL_FETCHING
     help
-      Not the Forager's or Urchin's dongles: their halves have no display. The dongle tells each half the active profile (and which profiles are
+      Not the Forager's or Urchin's dongles: their halves have no display
+      (the shared dongle sends to the Aurora's and Waterfowl's). The dongle tells each half the active profile (and which profiles are
       connected/paired), whether it is typing over USB, and the other half's
       battery and whether it is charging. Used by WATERFOWL_HALF_STATUS_SCREEN
       on the left half.
@@ -134,7 +135,7 @@ config SHARED_DONGLE
     help
       The dongle is the split central for any of the boards (as many halves
       as ZMK_SPLIT_BLE_CENTRAL_PERIPHERALS, its bonds BT_MAX_PAIRED, both
-      set beside this in config/forager_dongle.conf): each half says which
+      set by the shared_dongle shield, which turns this on): each half says which
       board and side it is, the screens show the board last typed on, and
       a new half only pairs after the Pair key (&sd_pair, on the Config
       layer), which also lets a half that was reset pair again. The

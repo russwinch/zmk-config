@@ -25,6 +25,9 @@ int shared_dongle_slot(int half);
 // Which half of the board in use a slot is; -1 for another board's.
 int shared_dongle_half(int slot);
 
+// A slot's board (HALF_BOARD_*), HALF_BOARD_UNKNOWN until its half has said.
+int shared_dongle_slot_board(int slot);
+
 // The slot of the other half of a slot's board; -1 if not known.
 int shared_dongle_partner(int slot);
 
@@ -41,6 +44,15 @@ void shared_dongle_pair(void);
 // zmk_ble_put_peripheral_addr here). Only for an address ZMK already has.
 int shared_dongle_slot_of_addr(const bt_addr_le_t *addr);
 
+// A key position on the dongle's keymap (an event's), as the board in use
+// numbers it, for the screens; -1 if that board has no such key.
+int shared_dongle_local_position(uint32_t position);
+
+// A slot's half's battery, mAh, and charge current, mA, by its board; this
+// build's CONFIG_HALF_BATTERY_MAH and _CHARGE_MA while it isn't known.
+int shared_dongle_battery_mah(int slot);
+int shared_dongle_charge_ma(int slot);
+
 #else
 
 static inline int shared_dongle_board(void) { return 0; }
@@ -52,5 +64,8 @@ static inline int shared_dongle_pairing_s(void) { return 0; }
 static inline void shared_dongle_pair(void) {}
 int zmk_ble_put_peripheral_addr(const bt_addr_le_t *addr);
 static inline int shared_dongle_slot_of_addr(const bt_addr_le_t *addr) { return zmk_ble_put_peripheral_addr(addr); }
+static inline int shared_dongle_local_position(uint32_t position) { return (int)position; }
+static inline int shared_dongle_battery_mah(int slot) { return CONFIG_HALF_BATTERY_MAH; }
+static inline int shared_dongle_charge_ma(int slot) { return CONFIG_HALF_CHARGE_MA; }
 
 #endif

@@ -203,8 +203,8 @@ user's own computer: a cloud session can't see USB drives.
   unplugging, times the voltage now, and the charging estimate adds `CONFIG_HALF_CHARGE_MA`
   over `CONFIG_HALF_BATTERY_MAH` (per keyboard `.conf`) to the last level
   before plugging in.
-- The shared dongle (`src/shared_dongle.c`, `CONFIG_SHARED_DONGLE`, on the
-  Forager's dongle through `config/forager_dongle.conf`): ZMK's peripheral
+- The shared dongle (`src/shared_dongle.c`, `CONFIG_SHARED_DONGLE`, the
+  `shared_dongle` shield and `config/shared_dongle.keymap`): ZMK's peripheral
   slot is the half for good, and `dongle_half_info.c` keeps everything per
   slot. Each half says its board and side (and whether its board has the
   dual-mode switch) in bytes 2-3 of its build value (`half_build.c`), saved
@@ -214,8 +214,15 @@ user's own computer: a cloud session can't see USB drives.
   Typing never waits on identity: before it is known, keys pass through as
   they are. The dual-mode fork only gets two weak hooks
   (`dual_mode/handoff.h`), defined here; keep the fork's changes to that.
-  `dongle_half_status.c` (the nice!view relay) still assumes slots 0 and 1:
-  fix it with the Waterfowl's and the Aurora's tables.
+  The keymap is the 34 core keys, then the Aurora's eight more; each
+  board's positions are moved onto it by a table (the Aurora's built from
+  `CORNE()` in `config/splitkb_aurora_corne_layout.h`), and the screens
+  move them back (`shared_dongle_local_position`) and draw the board in
+  use's own grid and knobs. The Waterfowl still needs its table, places and
+  sensors. Its physical layouts are the Aurora's two, 6-column chosen at
+  index 1, as the Aurora's halves number them. Each board's battery mAh and
+  charge mA are repeated in `shared_dongle.c` (the dongle reads no board's
+  `.conf`).
 - The 32 MHz crystal: started with USB power (after flashing), the
   bootloader hands over with it running, Zephyr's clock driver never sees it
   start and keeps it on for good (~0.25 mA, a half's whole budget again).

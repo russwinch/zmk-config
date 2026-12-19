@@ -1438,37 +1438,6 @@ static bool borrow_memory(void) {
     return true;
 }
 
-/* Where each key position is on this keyboard, from the matrix transform
- * its keymap goes by (the physical layout's if it has one, as ZMK does), so
- * the animations put a key on the side of the screen it is on. */
-#if DT_HAS_CHOSEN(zmk_physical_layout)
-#define KEY_TRANSFORM DT_PHANDLE(DT_CHOSEN(zmk_physical_layout), transform)
-#elif DT_HAS_CHOSEN(zmk_matrix_transform)
-#define KEY_TRANSFORM DT_CHOSEN(zmk_matrix_transform)
-#endif
-#ifdef KEY_TRANSFORM
-static const uint16_t key_places[] = DT_PROP(KEY_TRANSFORM, map);
-#endif
-
-/* Which key position pressing each encoder is, in the order of the dongle
- * overlay's &sensors (the halves' own order), so the Keys and Debug screens
- * draw those keys as knobs. -1 for an encoder with no push. */
-#if IS_ENABLED(CONFIG_SHIELD_WATERFOWL_DONGLE)
-/* left roller, left dial, right dial, right roller: the rollers' pushes at
- * the outer ends of the bottom row, the dials' inside them */
-static const int8_t encoder_keys[] = {30, 34, 35, 39};
-#define HAS_ENCODER_KEYS
-/* ZMK's positive turn is anticlockwise on these, as the knob is seen */
-#define ENCODER_TURN_SIGN -1
-#elif IS_ENABLED(CONFIG_SHIELD_SPLITKB_AURORA_CORNE_DONGLE)
-/* left, right: in place of the outer thumb keys */
-static const int8_t encoder_keys[] = {36, 41};
-#define HAS_ENCODER_KEYS
-#endif
-#ifndef ENCODER_TURN_SIGN
-#define ENCODER_TURN_SIGN 1
-#endif
-
 /* The board as it is, for the Keys and Status screens (boards.h): this
  * dongle's own, or on a shared dongle the board in use (board_shape). */
 #if IS_ENABLED(CONFIG_SHIELD_WATERFOWL_DONGLE)
@@ -1495,6 +1464,90 @@ static int board_shape(void) {
         return BOARD_SHAPE;
     }
 }
+
+/* Where each key position is on the board (row << 8 | column), so the
+ * animations put a key on the side of the screen it is on; and which key
+ * position pressing each encoder is, in the order of its &sensors (the
+ * halves' own order), so the Keys and Debug screens draw those keys as
+ * knobs, -1 for an encoder with no push. The positions are the board's own:
+ * on a shared dongle, the board in use's, which the screens get keys in
+ * (shared_dongle_local_position). */
+#define PLACE(row, col) ((row) << 8 | (col))
+/* left, right: in place of the outer thumb keys */
+static const int8_t corne_encoders[] = {36, 41};
+#if IS_ENABLED(CONFIG_SHARED_DONGLE)
+/* the Urchin's and the Forager's: three rows of ten, two thumb keys a side */
+static const uint16_t places_34[] = {
+    PLACE(0, 0), PLACE(0, 1), PLACE(0, 2), PLACE(0, 3), PLACE(0, 4), PLACE(0, 5), PLACE(0, 6), PLACE(0, 7), PLACE(0, 8), PLACE(0, 9),
+    PLACE(1, 0), PLACE(1, 1), PLACE(1, 2), PLACE(1, 3), PLACE(1, 4), PLACE(1, 5), PLACE(1, 6), PLACE(1, 7), PLACE(1, 8), PLACE(1, 9),
+    PLACE(2, 0), PLACE(2, 1), PLACE(2, 2), PLACE(2, 3), PLACE(2, 4), PLACE(2, 5), PLACE(2, 6), PLACE(2, 7), PLACE(2, 8), PLACE(2, 9),
+    PLACE(3, 3), PLACE(3, 4), PLACE(3, 5), PLACE(3, 6),
+};
+/* the Aurora's: three rows of twelve, three thumb keys a side
+ * (splitkb_aurora_corne_dongle.overlay's 6-column transform) */
+static const uint16_t places_corne[] = {
+    PLACE(0, 0), PLACE(0, 1), PLACE(0, 2), PLACE(0, 3), PLACE(0, 4), PLACE(0, 5),
+    PLACE(0, 6), PLACE(0, 7), PLACE(0, 8), PLACE(0, 9), PLACE(0, 10), PLACE(0, 11),
+    PLACE(1, 0), PLACE(1, 1), PLACE(1, 2), PLACE(1, 3), PLACE(1, 4), PLACE(1, 5),
+    PLACE(1, 6), PLACE(1, 7), PLACE(1, 8), PLACE(1, 9), PLACE(1, 10), PLACE(1, 11),
+    PLACE(2, 0), PLACE(2, 1), PLACE(2, 2), PLACE(2, 3), PLACE(2, 4), PLACE(2, 5),
+    PLACE(2, 6), PLACE(2, 7), PLACE(2, 8), PLACE(2, 9), PLACE(2, 10), PLACE(2, 11),
+    PLACE(3, 3), PLACE(3, 4), PLACE(3, 5), PLACE(3, 6), PLACE(3, 7), PLACE(3, 8),
+};
+static const uint16_t *key_places_of(int shape, int *count) {
+    if (shape == FX_BOARD_CORNE) {
+        *count = ARRAY_SIZE(places_corne);
+        return places_corne;
+    }
+    /* the Waterfowl's isn't mapped on the shared dongle yet */
+    *count = ARRAY_SIZE(places_34);
+    return places_34;
+}
+#else
+/* from the matrix transform this dongle's keymap goes by (the physical
+ * layout's if it has one, as ZMK does) */
+#if DT_HAS_CHOSEN(zmk_physical_layout)
+#define KEY_TRANSFORM DT_PHANDLE(DT_CHOSEN(zmk_physical_layout), transform)
+#elif DT_HAS_CHOSEN(zmk_matrix_transform)
+#define KEY_TRANSFORM DT_CHOSEN(zmk_matrix_transform)
+#endif
+#ifdef KEY_TRANSFORM
+static const uint16_t key_places[] = DT_PROP(KEY_TRANSFORM, map);
+static const uint16_t *key_places_of(int shape, int *count) {
+    *count = ARRAY_SIZE(key_places);
+    return key_places;
+}
+#else
+static const uint16_t *key_places_of(int shape, int *count) {
+    *count = 0;
+    return NULL;
+}
+#endif
+/* left roller, left dial, right dial, right roller: the rollers' pushes at
+ * the outer ends of the bottom row, the dials' inside them */
+static const int8_t waterfowl_encoders[] = {30, 34, 35, 39};
+#endif
+#undef PLACE
+
+static const int8_t *encoder_keys_of(int shape, int *count) {
+    switch (shape) {
+    case FX_BOARD_CORNE:
+        *count = ARRAY_SIZE(corne_encoders);
+        return corne_encoders;
+#if !IS_ENABLED(CONFIG_SHARED_DONGLE)
+    case FX_BOARD_WATERFOWL:
+        *count = ARRAY_SIZE(waterfowl_encoders);
+        return waterfowl_encoders;
+#endif
+    default:
+        *count = 0;
+        return NULL;
+    }
+}
+
+/* ZMK's positive turn is anticlockwise on the Waterfowl's, as the knob is seen */
+static int encoder_turn_sign(int shape) { return shape == FX_BOARD_WATERFOWL ? -1 : 1; }
+
 static int board_shown = -1; /* the shape the animation showing was started with */
 
 static void begin_animation(void) {
@@ -1508,14 +1561,13 @@ static void begin_animation(void) {
         }
     }
     uint16_t *const native = native_palette;
-#ifdef KEY_TRANSFORM
-    fx_set_keys(key_places, ARRAY_SIZE(key_places));
-#endif
     board_shown = board_shape();
+    int count;
+    const uint16_t *const places = key_places_of(board_shown, &count);
+    fx_set_keys(places, count);
     fx_set_board(board_shown);
-#ifdef HAS_ENCODER_KEYS
-    fx_set_encoders(encoder_keys, ARRAY_SIZE(encoder_keys));
-#endif
+    const int8_t *const knobs = encoder_keys_of(board_shown, &count);
+    fx_set_encoders(knobs, count);
     fx_set_scheme(atomic_get(&wanted_theme));
     fx_start(screen - 1, native);
     overlay_set_theme(fx_theme(screen - 1));
@@ -2309,15 +2361,16 @@ static uint8_t mods_of(uint32_t encoded) {
 }
 
 /* A key has gone down: note what its binding can hold. As the keymap does,
- * that is the one on the highest layer that is on and isn't &trans there. */
-static void key_pressed(uint32_t key) {
+ * that is the one on the highest layer that is on and isn't &trans there.
+ * `position` is the keymap's, `key` the board's (where it is noted). */
+static void key_pressed(uint32_t position, uint32_t key) {
     uint8_t holds = HOLDS_NOTHING, what = 0;
     for (int index = ZMK_KEYMAP_LAYERS_LEN - 1; index >= 0; index--) {
         const zmk_keymap_layer_id_t layer = zmk_keymap_layer_index_to_id(index);
         if (layer == ZMK_KEYMAP_LAYER_ID_INVAL || !(zmk_keymap_layer_active(layer) || index == 0)) {
             continue;
         }
-        const struct zmk_behavior_binding *binding = zmk_keymap_get_layer_binding_at_idx(layer, key);
+        const struct zmk_behavior_binding *binding = zmk_keymap_get_layer_binding_at_idx(layer, position);
         if (binding == NULL || binding->behavior_dev == NULL) {
             continue;
         }
@@ -2355,8 +2408,16 @@ static void read_keys(struct fx_debug *d) {
     d->layer = zmk_keymap_highest_layer_active();
     d->layer_name = zmk_keymap_layer_name(zmk_keymap_layer_index_to_id(d->layer));
     d->layers = zmk_keymap_layer_state();
-    d->keyboard = CONFIG_ZMK_KEYBOARD_NAME;
-    d->battery_mah = CONFIG_HALF_BATTERY_MAH;
+    /* on a shared dongle the board in use's */
+    static const char *const board_names[HALF_BOARDS] = {
+        [HALF_BOARD_URCHIN] = "Urchin",
+        [HALF_BOARD_FORAGER] = "Forager",
+        [HALF_BOARD_WATERFOWL] = "Waterfowl",
+        [HALF_BOARD_CORNE] = "Aurora Corne",
+    };
+    const int board = shared_dongle_board();
+    d->keyboard = board > 0 && board < HALF_BOARDS ? board_names[board] : CONFIG_ZMK_KEYBOARD_NAME;
+    d->battery_mah = shared_dongle_battery_mah(shared_dongle_slot(0));
     d->held_mod = d->held_layer = 0;
     for (int key = 0; key < KEY_INFOS; key++) {
         if (!(held & BIT64(key))) {
@@ -2370,10 +2431,12 @@ static void read_keys(struct fx_debug *d) {
     }
 }
 
-static void debug_position(const struct zmk_position_state_changed *pos) {
-    const uint32_t now = k_uptime_get_32(), key = pos->position;
+/* `key`: the position as the board numbers it (-1 if it has none such),
+ * which the screens go by; pos->position is the keymap's. */
+static void debug_position(const struct zmk_position_state_changed *pos, uint32_t key) {
+    const uint32_t now = k_uptime_get_32();
     if (pos->state && key < KEY_INFOS) {
-        key_pressed(key);
+        key_pressed(pos->position, key);
     }
     K_SPINLOCK(&debug_lock) {
         if (key < 64) {
@@ -2483,12 +2546,13 @@ BT_CONN_CB_DEFINE(screen_fx_links) = {
 static int screen_fx_listener(const zmk_event_t *eh) {
     const struct zmk_position_state_changed *pos = as_zmk_position_state_changed(eh);
     if (pos != NULL) {
-        debug_position(pos);
+        const int key = shared_dongle_local_position(pos->position);
+        debug_position(pos, (uint32_t)key); /* -1: past every table */
         if (pos->state) {
             saver_key();
             K_SPINLOCK(&keys_lock) {
-                if (n_keys < FX_MAX_KEYS) {
-                    keys[n_keys++] = (uint8_t)pos->position;
+                if (key >= 0 && n_keys < FX_MAX_KEYS) {
+                    keys[n_keys++] = (uint8_t)key;
                 }
             }
         }
@@ -2554,21 +2618,24 @@ static int screen_fx_listener(const zmk_event_t *eh) {
     const struct zmk_sensor_event *sensor = as_zmk_sensor_event(eh);
     if (sensor != NULL) {
         saver_key(); /* an encoder counts */
+        /* the board's own encoder numbers are the keymap's (the shared
+         * dongle's has only the Aurora's two, src/shared_dongle.c) */
+        const int shape = board_shape();
         K_SPINLOCK(&debug_lock) {
             if (sensor->sensor_index < FX_MAX_ENCODERS) {
-                debug.turned[sensor->sensor_index] += ENCODER_TURN_SIGN * (int16_t)sensor->channel_data[0].value.val1;
+                debug.turned[sensor->sensor_index] += encoder_turn_sign(shape) * (int16_t)sensor->channel_data[0].value.val1;
             }
         }
-#ifdef HAS_ENCODER_KEYS
         /* to the animations a turn is a press of the knob's key position */
-        if (sensor->sensor_index < ARRAY_SIZE(encoder_keys) && encoder_keys[sensor->sensor_index] >= 0) {
+        int n_knobs;
+        const int8_t *const knobs = encoder_keys_of(shape, &n_knobs);
+        if (sensor->sensor_index < n_knobs && knobs[sensor->sensor_index] >= 0) {
             K_SPINLOCK(&keys_lock) {
                 if (n_keys < FX_MAX_KEYS) {
-                    keys[n_keys++] = (uint8_t)encoder_keys[sensor->sensor_index];
+                    keys[n_keys++] = (uint8_t)knobs[sensor->sensor_index];
                 }
             }
         }
-#endif
         K_SPINLOCK(&debug_lock) {
             log_event((struct fx_event){.kind = 'E', .source = 2, .a = sensor->sensor_index,
                                         .b = (uint16_t)(int16_t)sensor->channel_data[0].value.val1},
