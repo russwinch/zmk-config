@@ -9,7 +9,9 @@
 - Once the branch is on `main` (`git branch -r --contains` shows it, or
   `git cherry origin/main <branch>` lists no `+`), delete it:
   `git push origin --delete <branch>`. Only your own branch; leave other
-  sessions' branches for the user to clear.
+  sessions' branches for the user to clear. A cloud session can't (its
+  proxy refuses deleting a branch): say so instead. GitHub's own
+  delete-after-merge setting only acts on pull requests, so it won't.
 
 ## Commits
 
