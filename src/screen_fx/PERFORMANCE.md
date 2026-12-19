@@ -276,6 +276,31 @@ on the sending thread; working out a band while the last is on the wire
 needs a second band buffer (~9 KB, only in the second LVGL buffer) and
 async SPI.
 
+## Board's fight (up to build 585, taken out)
+
+An experiment, taken out for the RAM (~1.2 KB with the lightning) and
+~22 KB of flash: lightning on every shortcut, keycaps knocked off, lasting
+damage, and after a minute of fast typing the halves standing as mechs
+(two-bone IK limbs from blocks) with the dongle huge behind on ribbed
+legs, filmed from fixed angles. Each moving part was drawn through a
+camera moved into its own space, so culling, shading and ink worked
+unchanged; parts sorted far to near by their middles. It is in git at
+build 585 (`737390e`) if wanted again.
+
+What it showed (Forager, emulator; plain Board stayed 27.7 ms):
+
+- The fight started at 46.8 ms (~15 fps on the dongle) and got to 33.6
+  (~20 fps): bones and heads off the picture skipped, no key shadows
+  while upright, blocks square to their axes (faces picked by the
+  camera's side along each axis, normals known), no fringe while moving
+  that much, a ribbed bone's core a flat strip, a third of the stars.
+- Long thin shapes cost rows, not pixels: 24 bones took 10.5 of 14.5 ms
+  even 2 units thick, as each face pays a set-up and a span on every row
+  it crosses. The big remaining idea, for Showroom and Board's keys too:
+  fill a block's outline once and split each row's span by face, about
+  half the rows.
+- Lightning on shortcuts took Board from 28 to ~36 ms while it played.
+
 ## Measure
 
 - **On the dongle** (the only real answer): set

@@ -4840,8 +4840,7 @@ static void showroom_frame(uint8_t *fb, const struct fx_input *in) {
  * streaking on a fast move. Shortcuts (a key with Ctrl, Alt or Cmd)
  * one after another power it up from the third on (board_power_draw):
  * the camera cuts to the key and the picture surges, then the shortcut
- * shows over it with its count. Every shortcut strikes its key with
- * lightning, knocking bits of keycap off into space (board_strike_draw).
+ * shows over it with its count. A single one does nothing of its own.
  * When you stop, it slows at once and pulls back to the whole board,
  * panning slowly.
  *
@@ -4856,7 +4855,6 @@ static void showroom_frame(uint8_t *fb, const struct fx_input *in) {
 #define BOARD_DARK (BOARD_TRAIL + BOARD_TRAILS) /* the shortcut's plate, */
 #define BOARD_LIGHT (BOARD_DARK + 1)            /* its letters, */
 #define BOARD_INK (BOARD_LIGHT + 1)             /* the lines */
-#define BOARD_BOLT (BOARD_INK + 1)              /* lightning: its core, then its glow */
 
 #define BOARD_CALM 24.0f    /* 30ths of a second without a key before it pulls back */
 #define BOARD_POWER 20.0f   /* the power-up's length, 30ths of a second */
@@ -4896,17 +4894,7 @@ _Static_assert(BOARD_FRINGE >= BOARD_STAR_N && BOARD_FRINGE + BOARD_STAR_N <= SH
 #define BOARD_WARP 70.0f     /* flat out, more, */
 #define BOARD_SURGE 140.0f   /* and powering up */
 
-/* lightning on a shortcut, and the bits it knocks off (board_strike_draw) */
-#define BOARD_STRIKE 10.0f   /* the bolt's flickering, 30ths of a second */
-#define BOARD_BITS 14        /* bits a strike knocks off, */
-#define BOARD_BITS_LIFE 36.0f /* flying this long */
-
 static float board_flown, board_speed; /* how far through space, mm, and how fast, mm a 30th of a second */
-static struct {
-    float t; /* 30ths of a second since it struck, or more than BOARD_BITS_LIFE: none */
-    uint8_t key;
-    uint32_t seed;
-} board_strikes[2];
 
 static int direction(float dx, float dy);
 static uint32_t hash(int x, int y);
@@ -4989,7 +4977,7 @@ static int brightness_of(struct color c) { return c.r * 3 + c.g * 6 + c.b; }
  * ink in shadow to a highlight; an ink line round every solid; the pressed
  * keys in its layer colour. The backdrop its background, the stars in its
  * main accent (label) up to white; the shortcut's plate in its darkest and
- * lightest; lightning white (on a light theme, its text) in its glow.
+ * lightest.
  * On a light theme the ink is its text colour. */
 static void board_colors(uint16_t *palette) {
     const struct scheme *t = scheme;
@@ -5042,8 +5030,6 @@ static void board_colors(uint16_t *palette) {
         palette[BOARD_TRAIL + i] = color565(mix(base, t->label, 170 - i * 40));
     }
     palette[BOARD_DARK] = color565(light ? t->text : black);
-    palette[BOARD_BOLT] = color565(light ? t->text : t->bright);
-    palette[BOARD_BOLT + 1] = color565(t->glow);
     palette[BOARD_LIGHT] = color565(light ? t->bg : mix(t->text, t->bright, 128));
 }
 
@@ -5059,7 +5045,6 @@ static void board_start(uint16_t *palette) {
     show_glass = false;
     board_flown = (float)(rnd() % 3000);
     board_speed = BOARD_CRUISE;
-    board_strikes[0].t = board_strikes[1].t = 1000;
     board_looks();
     board_lighter();
     show_glint = -10000; /* no glint sweeping over it */
@@ -5223,142 +5208,6 @@ static void board_floor(uint8_t *fb) {
         }
     }
     board_stars(fb);
-}
-
-/* A small random number generator of its own, so a strike's shape is the
- * same each frame it is drawn. -1..1 */
-static float strike_rndf(uint32_t *s) {
-    *s ^= *s << 13;
-    *s ^= *s >> 17;
-    *s ^= *s << 5;
-    return (int32_t)(*s & 0xffff) / 32768.0f - 1;
-}
-
-/* A jagged bolt from (x0, y0) to (x1, y1): its glow round a white core. */
-static void board_bolt(uint8_t *fb, float x0, float y0, float x1, float y1, uint32_t *s, int forks) {
-    enum { N = 16 };
-    /* static, as the display thread's stack is small: the bolt's, and its forks' */
-    static float paths[2][2][N + 1];
-    float *const px = paths[forks == 0][0], *const py = paths[forks == 0][1];
-    px[0] = x0;
-    py[0] = y0;
-    px[N] = x1;
-    py[N] = y1;
-    const float len = sqrtf((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0));
-    if (len < 1) {
-        return;
-    }
-    const float nx = -(y1 - y0) / len, ny = (x1 - x0) / len;
-    for (int step = N / 2, k = 0; step >= 1; step /= 2, k++) {
-        for (int i = step; i < N; i += 2 * step) {
-            const float off = strike_rndf(s) * len * 0.3f / (1 << k);
-            px[i] = (px[i - step] + px[i + step]) / 2 + nx * off;
-            py[i] = (py[i - step] + py[i + step]) / 2 + ny * off;
-        }
-    }
-    for (int pass = 0; pass < 2; pass++) {
-        for (int i = 0; i < N; i++) {
-            float ax = px[i], ay = py[i], bx = px[i + 1], by = py[i + 1];
-            if (!clip_line(&ax, &ay, &bx, &by)) {
-                continue;
-            }
-            if (pass == 0) {
-                for (int d = -1; d <= 1; d += 2) {
-                    line(fb, (int)ax + d, (int)ay, (int)bx + d, (int)by, BOARD_BOLT + 1);
-                    line(fb, (int)ax, (int)ay + d, (int)bx, (int)by + d, BOARD_BOLT + 1);
-                }
-            } else {
-                line(fb, (int)ax, (int)ay, (int)bx, (int)by, BOARD_BOLT);
-            }
-        }
-    }
-    /* a fork or two off the way down, shorter and heading off to one side */
-    for (int f = 0; f < forks; f++) {
-        const int at = 3 + (int)((strike_rndf(s) + 1) * 4.5f);
-        const float side = strike_rndf(s) < 0 ? -1 : 1, reach = len * (0.18f + 0.1f * strike_rndf(s));
-        const float ex = px[at] + ((x1 - x0) / len * 0.6f + nx * side) * reach;
-        const float ey = py[at] + ((y1 - y0) / len * 0.6f + ny * side) * reach;
-        board_bolt(fb, px[at], py[at], ex, ey, s, 0);
-    }
-}
-
-/* Each strike: lightning down onto its key from high above it, flickering
- * and striking again a little differently twice, the picture flashing a
- * tone up as it first hits; and bits of keycap flying off it, spinning,
- * falling and left behind as the board flies on. In 3D, so they stay on
- * the key as the camera moves. */
-static void board_strike_draw(uint8_t *fb) {
-    const uint8_t *const lighter = OWN(board_own)->lighter;
-    for (int n = 0; n < 2; n++) {
-        const float t = board_strikes[n].t;
-        if (t > BOARD_BITS_LIFE) {
-            continue;
-        }
-        float key[3];
-        board_key_at(board_strikes[n].key, key);
-        for (int c = 0; c < 3; c++) {
-            key[c] -= cam.pos[c];
-        }
-        /* the bits */
-        for (int j = 0; j < BOARD_BITS; j++) {
-            uint32_t s = board_strikes[n].seed + (uint32_t)j * 2654435761u;
-            s = s ? s : 1;
-            const float vx = strike_rndf(&s) * 3.5f, vy = strike_rndf(&s) * 3.5f, vz = 3 + 2 * (strike_rndf(&s) + 1);
-            const float at[3] = {key[0] + vx * t, key[1] + vy * t - 0.004f * board_speed * t * t,
-                                 key[2] + vz * t - 0.13f * t * t};
-            float x, y, depth;
-            if (!board_project(at, &x, &y, &depth)) {
-                continue;
-            }
-            const int size = clamp_int((int)(cam.focal * (5 + (j & 3)) / depth), 2, 6);
-            const bool spark = j % 4 == 0;
-            if (spark && t > 12) {
-                continue;
-            }
-            /* turning over: a different tone of the cap each few frames */
-            const uint8_t c = spark ? BOARD_BOLT : (uint8_t)(SHOW_MAT + MAT_CAP * SHOW_BANDS + 1 + ((j + (int)(t / 3)) % 4));
-            const int x0 = (int)x - size / 2, y0 = (int)y - size / 2;
-            for (int py = y0 - 1; py <= y0 + size; py++) {
-                for (int px = x0 - 1; px <= x0 + size; px++) {
-                    const bool rim = py < y0 || py == y0 + size || px < x0 || px == x0 + size;
-                    if (!rim) {
-                        plot(fb, px, py, c);
-                    } else if (size > 1 && !spark) {
-                        plot(fb, px, py, BOARD_INK);
-                    }
-                }
-            }
-        }
-        /* the bolt, on for a moment, off, and again */
-        const int flick = t < 2.5f ? 0 : t < 4 ? -1 : t < 6 ? 1 : t < 7.5f ? -1 : t < BOARD_STRIKE ? 2 : -1;
-        if (flick < 0) {
-            continue;
-        }
-        if (t < 1) {
-            for (int i = 0; i < PIXELS; i++) {
-                fb[i] = lighter[fb[i]];
-            }
-        }
-        uint32_t s = board_strikes[n].seed ^ 0x9e3779b9u;
-        float sky[3] = {key[0] + strike_rndf(&s) * 120, key[1] + strike_rndf(&s) * 120, key[2] + 700};
-        float kx, ky, kd, sx, sy, sd;
-        if (!board_project(key, &kx, &ky, &kd)) {
-            continue;
-        }
-        if (!board_project(sky, &sx, &sy, &sd) || sy > ky - 20 || sd < 60) {
-            /* the sky above it behind the camera, or below: from the top of the picture */
-            sx = kx + strike_rndf(&s) * 25;
-            sy = -4;
-        }
-        s += (uint32_t)flick * 0x6d2b79f5u;
-        s = s ? s : 1;
-        board_bolt(fb, sx, sy, kx, ky, &s, 3);
-        /* where it hits, a burst of sparks */
-        for (int r = 0; flick == 0 && r < 7; r++) {
-            const float a = r * (TWO_PI / 7) + strike_rndf(&s) * 0.4f, l = 6 + 5 * (strike_rndf(&s) + 1);
-            line(fb, (int)kx, (int)ky, (int)(kx + cosf(a) * l), (int)(ky + sinf(a) * l * 0.7f), r & 1 ? BOARD_BOLT + 1 : BOARD_BOLT);
-        }
-    }
 }
 
 static inline uint8_t board_mat(uint8_t c) {
@@ -5864,13 +5713,6 @@ static void board_frame(uint8_t *fb, const struct fx_input *in) {
     }
     board_shot -= in->step;
 
-    /* each shortcut strikes its key with lightning */
-    if (in->combo_mods) {
-        const int n = board_strikes[0].t < board_strikes[1].t;
-        board_strikes[n].t = 0;
-        board_strikes[n].key = in->n_keys ? in->keys[in->n_keys - 1] : board_aim;
-        board_strikes[n].seed = rnd() | 1;
-    }
     /* how fast through space: cruising, warp as the typing speeds up, more as it powers up */
     const float warp = board_power >= 0 && board_power < BOARD_POWER ? BOARD_SURGE
                                                                        : BOARD_CRUISE + (BOARD_WARP - BOARD_CRUISE) * board_pace * board_pace;
@@ -5950,10 +5792,6 @@ static void board_frame(uint8_t *fb, const struct fx_input *in) {
         board_power_draw(fb, cx, cy, board_power);
         board_power += s;
         stage("PWR");
-    }
-    board_strike_draw(fb);
-    for (int n = 0; n < 2; n++) {
-        board_strikes[n].t += s;
     }
     if (board_shown > 0) {
         board_label_draw(fb);

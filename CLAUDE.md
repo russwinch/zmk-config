@@ -307,17 +307,17 @@ user's own computer: a cloud session can't see USB drives.
   dithered swirl (a dead channel, up to build 541) that showed banding on
   the panel; static and slipping bands (build 412) looked like a faulty
   screen, and scanlines and a rolling bar (412-413) were dropped too.
-  Every shortcut strikes its key (`board_strikes`, two at a time):
-  lightning from the sky above it, a flash a tone up, and keycap bits
-  flying off, all in 3D from a seed, so nothing per bit is kept. Shortcuts
-  reach it as `fx_input`'s `combo_mods`/`combo_key`, filled in
-  `src/dongle_screen_fx.c` (`shortcut`).
+  Lightning on every shortcut, keycaps knocked off, damage and a mech
+  fight (up to build 585) were an experiment, taken out for the RAM: see
+  PERFORMANCE.md, Board's fight. Shortcuts reach it as `fx_input`'s
+  `combo_mods`/`combo_key`, filled in `src/dongle_screen_fx.c`
+  (`shortcut`).
 - Making the screens quicker or steadier: `src/screen_fx/PERFORMANCE.md`
   (where it stands, how to measure, what helped, what didn't, what's next).
   Read it before optimising, and update it after each round.
 - RAM: a dongle has a few hundred bytes to a few KB to spare (the
-  Waterfowl least, ~2.2 KB after build 537: its encoders and scrolling take
-  ~5 KB). Check `_end` in
+  Waterfowl least, ~2.2 KB after build 537 and again once Board's fight
+  was taken out (~1 KB with it): its encoders and scrolling take ~5 KB). Check `_end` in
   the release's `.elf`s (RAM ends at 0x20040000) after adding anything
   static. The C heap is a fixed 4 KB (`config/prospector_adapter.conf`), so
   running out fails the build; big per-animation state goes in `fx_own`.
