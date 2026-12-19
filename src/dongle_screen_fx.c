@@ -106,6 +106,8 @@
 #include "dongle_backlight.h"
 #include "dongle_wpm.h"
 #include "half_goodbye.h"
+#include "half_build.h"
+#include "shared_dongle.h"
 #if IS_ENABLED(CONFIG_DONGLE_HALF_INFO)
 #include "dongle_half_info.h"
 #if IS_ENABLED(CONFIG_HALF_POWER_PROBE)
@@ -164,7 +166,7 @@ static atomic_t static_wanted = ATOMIC_INIT(1);
 static atomic_t last_key_at;   /* uptime, ms */
 static atomic_t saver_drop;    /* the panel went off with the screensaver showing */
 static atomic_t wpm;
-static atomic_t halves_connected; /* bit per half */
+static atomic_t halves_connected; /* bit per ZMK peripheral slot */
 static uint8_t half_away[2];       /* FX_AWAY_*: why each half went, if it said (under debug_lock) */
 
 static struct k_spinlock keys_lock;
@@ -294,14 +296,18 @@ static K_WORK_DELAYABLE_DEFINE(saver_work, saver_cb);
 
 #define BOLT_FLASH_MS 1000 /* a charging half's bolt: on three fifths of this, off the rest */
 
+static void follow_board(void);
+
 static void read_status(void) {
+    follow_board();
     for (int half = 0; half < 2; half++) {
         uint8_t level = 0;
-        if (half < ZMK_SPLIT_CENTRAL_PERIPHERAL_COUNT) {
-            zmk_split_central_get_peripheral_battery_level(half, &level);
+        const int slot = shared_dongle_slot(half); /* of the board in use */
+        if (slot >= 0 && slot < ZMK_SPLIT_CENTRAL_PERIPHERAL_COUNT) {
+            zmk_split_central_get_peripheral_battery_level(slot, &level);
         }
         status.battery[half] = level;
-        status.half_connected[half] = (atomic_get(&halves_connected) & BIT(half)) != 0;
+        status.half_connected[half] = slot >= 0 && (atomic_get(&halves_connected) & BIT(slot)) != 0;
         K_SPINLOCK(&debug_lock) {
             status.half_away[half] = half_away[half];
         }
@@ -317,6 +323,7 @@ static void read_status(void) {
 #endif
     }
 
+    status.pairing = shared_dongle_pairing_s() > 0;
     status.usb = zmk_endpoint_get_selected().transport == ZMK_TRANSPORT_USB;
     status.profile = CLAMP(zmk_ble_active_profile_index(), 0, 8);
     status.host_open = zmk_ble_active_profile_is_open();
@@ -1462,7 +1469,8 @@ static const int8_t encoder_keys[] = {36, 41};
 #define ENCODER_TURN_SIGN 1
 #endif
 
-/* The board as it is, for the Keys and Status screens (boards.h). */
+/* The board as it is, for the Keys and Status screens (boards.h): this
+ * dongle's own, or on a shared dongle the board in use (board_shape). */
 #if IS_ENABLED(CONFIG_SHIELD_WATERFOWL_DONGLE)
 #define BOARD_SHAPE FX_BOARD_WATERFOWL
 #elif IS_ENABLED(CONFIG_SHIELD_SPLITKB_AURORA_CORNE_DONGLE)
@@ -1472,6 +1480,22 @@ static const int8_t encoder_keys[] = {36, 41};
 #else
 #define BOARD_SHAPE FX_BOARD_URCHIN
 #endif
+
+static int board_shape(void) {
+    switch (shared_dongle_board()) {
+    case HALF_BOARD_URCHIN:
+        return FX_BOARD_URCHIN;
+    case HALF_BOARD_FORAGER:
+        return FX_BOARD_FORAGER;
+    case HALF_BOARD_WATERFOWL:
+        return FX_BOARD_WATERFOWL;
+    case HALF_BOARD_CORNE:
+        return FX_BOARD_CORNE;
+    default:
+        return BOARD_SHAPE;
+    }
+}
+static int board_shown = -1; /* the shape the animation showing was started with */
 
 static void begin_animation(void) {
     if (saver == SAVER_IN) {
@@ -1487,7 +1511,8 @@ static void begin_animation(void) {
 #ifdef KEY_TRANSFORM
     fx_set_keys(key_places, ARRAY_SIZE(key_places));
 #endif
-    fx_set_board(BOARD_SHAPE);
+    board_shown = board_shape();
+    fx_set_board(board_shown);
 #ifdef HAS_ENCODER_KEYS
     fx_set_encoders(encoder_keys, ARRAY_SIZE(encoder_keys));
 #endif
@@ -1595,6 +1620,11 @@ static void frame_cb(struct k_work *work) {
         return;
     }
     atomic_inc(&frames_begun);
+#if IS_ENABLED(CONFIG_SHARED_DONGLE)
+    if (!start_pending && saver == SAVER_OFF && board_shown >= 0 && board_shape() != board_shown) {
+        start_pending = true; /* another board in use: the animation again, with it */
+    }
+#endif
     if (start_pending) {
         /* that changes `shown`, the palette and the panel's owner; the
          * screensaver's stages wait where they do (saver_step), so that the
@@ -2349,8 +2379,9 @@ static void debug_position(const struct zmk_position_state_changed *pos) {
         if (key < 64) {
             debug.held = (debug.held & ~BIT64(key)) | (pos->state ? BIT64(key) : 0);
         }
-        if (pos->state && pos->source < 2) {
-            debug.presses[pos->source]++;
+        const int half = shared_dongle_half(pos->source);
+        if (pos->state && half >= 0) {
+            debug.presses[half]++;
         }
         if (key < BOUNCE_KEYS) {
             if (!pos->state) {
@@ -2365,19 +2396,46 @@ static void debug_position(const struct zmk_position_state_changed *pos) {
                 }
             }
         }
-        log_event((struct fx_event){.kind = 'P', .down = pos->state, .source = pos->source, .a = (uint16_t)key}, now);
+        log_event((struct fx_event){.kind = 'P', .down = pos->state, .source = half < 0 ? 2 : half, .a = (uint16_t)key}, now);
     }
 }
 
-/* Which half a connection is: the slot ZMK keeps its address in. */
+/* Which half a connection is, by the slot ZMK keeps its address in: of the
+ * board in use, on a shared dongle; -1 for another board's. */
 static int half_of(struct bt_conn *conn) {
     struct bt_conn_info info;
     if (bt_conn_get_info(conn, &info) != 0 || info.type != BT_CONN_TYPE_LE || info.role != BT_CONN_ROLE_CENTRAL) {
         return -1;
     }
-    const int slot = zmk_ble_put_peripheral_addr(bt_conn_get_dst(conn));
-    return slot >= 0 && slot < 2 ? slot : -1;
+    return shared_dongle_half(shared_dongle_slot_of_addr(bt_conn_get_dst(conn)));
 }
+
+#if IS_ENABLED(CONFIG_SHARED_DONGLE) && IS_ENABLED(CONFIG_DONGLE_HALF_INFO)
+/* Another board in use: the Debug screen's links are its halves' from now
+ * (their drops and history start again). */
+static void follow_board(void) {
+    static int followed = -1;
+    const int board = shared_dongle_board();
+    if (board == followed) {
+        return;
+    }
+    followed = board;
+    for (int half = 0; half < 2; half++) {
+        struct bt_conn *conn = dongle_half_info_conn(half);
+        K_SPINLOCK(&debug_lock) {
+            half_conn[half] = conn;
+            half_away[half] = 0;
+            memset(&debug.half[half], 0, sizeof(debug.half[half]));
+            debug.presses[half] = 0;
+        }
+        if (conn != NULL) {
+            bt_conn_unref(conn);
+        }
+    }
+}
+#else
+static inline void follow_board(void) {}
+#endif
 
 static void link_connected(struct bt_conn *conn, uint8_t err) {
     const int half = err ? -1 : half_of(conn);
@@ -2483,7 +2541,7 @@ static int screen_fx_listener(const zmk_event_t *eh) {
 
     const struct zmk_split_central_status_changed *half = as_zmk_split_central_status_changed(eh);
     if (half != NULL) {
-        if (half->slot < 2) {
+        if (half->slot < 32) {
             if (half->connected) {
                 atomic_set_bit(&halves_connected, half->slot);
             } else {

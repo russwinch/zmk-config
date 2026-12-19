@@ -81,7 +81,11 @@ commit's subject, so write that line for the person picking a build:
     `zephyr,sram` / crash-spot RAM there against the bootloader's RAM map.
   - Link-time wraps (CMakeLists.txt): `sys_reboot` (`half_goodbye.c`), ZMK's
     two USB HID send functions (`dongle_usb_count.c`), `zmk_wpm_get_state`
-    and `raise_zmk_wpm_state_changed` (`dongle_wpm.c`). Each calls its
+    and `raise_zmk_wpm_state_changed` (`dongle_wpm.c`); on the shared dongle
+    `zmk_split_transport_central_peripheral_event_handler` (still called
+    from `split/bluetooth/central.c`, its event still by value?) and
+    `zmk_ble_put_peripheral_addr` (still where ZMK and the Prospector module
+    take a half's slot?) (`shared_dongle.c`). Each calls its
     `__real_` so a rename fails the link; check they still mean the same.
     No `CONFIG_LTO`: it bypasses `--wrap`.
   - ZMK's VDDH driver's private data, read on the halves
@@ -193,6 +197,19 @@ user's own computer: a cloud session can't see USB drives.
   unplugging, times the voltage now, and the charging estimate adds `CONFIG_HALF_CHARGE_MA`
   over `CONFIG_HALF_BATTERY_MAH` (per keyboard `.conf`) to the last level
   before plugging in.
+- The shared dongle (`src/shared_dongle.c`, `CONFIG_SHARED_DONGLE`, on the
+  Forager's dongle through `config/forager_dongle.conf`): ZMK's peripheral
+  slot is the half for good, and `dongle_half_info.c` keeps everything per
+  slot. Each half says its board and side (and whether its board has the
+  dual-mode switch) in bytes 2-3 of its build value (`half_build.c`), saved
+  per slot as `sdongle/ids`. The screens ask by half of the board in use
+  (`shared_dongle_slot`/`_half`); anything that keeps per-half history must
+  start again when the slot behind a half changes (`dongle_half_drain.c`).
+  Typing never waits on identity: before it is known, keys pass through as
+  they are. The dual-mode fork only gets two weak hooks
+  (`dual_mode/handoff.h`), defined here; keep the fork's changes to that.
+  `dongle_half_status.c` (the nice!view relay) still assumes slots 0 and 1:
+  fix it with the Waterfowl's and the Aurora's tables.
 - The 32 MHz crystal: started with USB power (after flashing), the
   bootloader hands over with it running, Zephyr's clock driver never sees it
   start and keeps it on for good (~0.25 mA, a half's whole budget again).

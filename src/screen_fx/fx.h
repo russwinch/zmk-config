@@ -120,6 +120,7 @@ struct fx_status {
     bool host_open;         /* Bluetooth: nothing paired on this profile */
     bool profile_connected; /* the Bluetooth profile's computer is connected, whichever output is in use */
     uint8_t profile;        /* Bluetooth: profile number, from 0 */
+    bool pairing;           /* the shared dongle's pairing window is open: P in the number's place, pulsing */
 };
 
 /* Colours (RGB565) for the status text drawn over an animation

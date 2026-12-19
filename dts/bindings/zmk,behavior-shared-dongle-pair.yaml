@@ -1,0 +1,7 @@
+description: |
+  The shared dongle's Pair key (src/shared_dongle.c): for a couple of
+  minutes a new board, or a half that was reset, may pair with the dongle.
+
+compatible: "zmk,behavior-shared-dongle-pair"
+
+include: zero_param.yaml

@@ -42,6 +42,8 @@
  * in (the dongle started while it charged): not known.
  */
 
+#include <string.h>
+
 #include <zephyr/kernel.h>
 #include <zephyr/init.h>
 #include <zephyr/sys/util.h>
@@ -52,6 +54,7 @@
 
 #include "battery_curve.h"
 #include "dongle_half_info.h"
+#include "shared_dongle.h"
 
 #define SAMPLE_EVERY_S 60
 #define SHOW_AFTER_MIN 1    // of readings, before there is a figure
@@ -88,6 +91,9 @@ static bool estimating[2];     // from plugging in until the voltage has settled
 static uint8_t start_level[2]; // the level it started charging from; 0 not known
 static uint32_t plugged_ms[2]; // uptime then
 static uint8_t held_level[2];  // and once unplugged, the estimate then
+// The slot each half was last read from: on a shared dongle another board's
+// halves can take over (src/shared_dongle.c), and all of the above starts again.
+static int8_t sampled_slot[2] = {-1, -1};
 
 // The level after charging from `from` for `ms`.
 static uint8_t charged_level(uint8_t from, uint32_t ms) {
@@ -115,11 +121,21 @@ static void sample_cb(struct k_work *work) {
     for (int half = 0; half < 2; half++) {
         const bool charging = dongle_half_charging(half);
         const uint32_t tenths = dongle_half_tenths_mv(half); // of a millivolt
+        const int slot = shared_dongle_slot(half);
         uint8_t level = 0;
-        if (half < ZMK_SPLIT_CENTRAL_PERIPHERAL_COUNT) {
-            zmk_split_central_get_peripheral_battery_level(half, &level);
+        if (slot >= 0 && slot < ZMK_SPLIT_CENTRAL_PERIPHERAL_COUNT) {
+            zmk_split_central_get_peripheral_battery_level(slot, &level);
         }
         K_SPINLOCK(&lock) {
+            if (slot != sampled_slot[half]) {
+                // another board's half: nothing heard from it yet
+                sampled_slot[half] = (int8_t)slot;
+                fits[half] = (struct fit){0};
+                memset(trend[half], 0, sizeof(trend[half]));
+                settling[half] = true;
+                was_charging[half] = estimating[half] = false;
+                rest_level[half] = start_level[half] = held_level[half] = 0;
+            }
             trend[half][trend_at] = (uint16_t)MIN(tenths, UINT16_MAX);
             if (charging && !was_charging[half]) {
                 // just plugged in: from the last level on battery, or where it had got to;
