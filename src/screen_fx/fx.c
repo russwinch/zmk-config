@@ -5800,6 +5800,131 @@ static void board_frame(uint8_t *fb, const struct fx_input *in) {
 }
 
 
+/* --- Host: what the Mac sends --------------------------------------------------
+ *
+ * From the Prospector Host app (russwinch/zmk-prospector-host) by way of
+ * src/dongle_host_feed.c:
+ *
+ *   the date, and the time big, the seconds filling a row of dots under it;
+ *   the app in front, as big as fits;
+ *   the volume as a bar (MUTED in its number's place);
+ *   the input source, and MIC and CAM lit while an app uses them;
+ *   the Mac's battery, if it has one, and LINK while the app is sending.
+ *
+ * With nothing coming it says so, and how to start it. It takes the whole
+ * screen, so the status text isn't drawn over it.
+ */
+
+#define HOST_DATE_Y 9
+#define HOST_TIME_Y 19 /* the time, 4 times the size: 28 high */
+#define HOST_DOTS_Y 51
+#define HOST_APP_Y 59
+#define HOST_VOL_Y 80
+#define HOST_KEYS_Y 92
+#define HOST_MAC_Y 104
+
+static void host_start(uint16_t *palette) { debug_start(palette); }
+
+/* Text in the middle of the screen, `scale` times the size. */
+static void host_centred(uint8_t *fb, int y, const char *s, uint8_t color, int scale) {
+    const int wide = 5 * scale * (int)strlen(s) - scale;
+    if (scale == 1) {
+        put(fb, (FX_W - wide) / 2, y, s, color);
+    } else {
+        put_big(fb, (FX_W - wide) / 2, y, s, color, scale);
+    }
+}
+
+/* A word lit (`on_color`) or dim, from x; the next x after a gap. */
+static int host_tag(uint8_t *fb, int x, int y, const char *s, bool on, uint8_t on_color) {
+    return put(fb, x, y, s, on ? on_color : DBG_DIM) + 4;
+}
+
+static void host_frame(uint8_t *fb, const struct fx_input *in) {
+    memset(fb, DBG_BG, PIXELS);
+    const struct fx_host *h = in->host;
+    const bool live = h != NULL && h->live;
+    char buf[24];
+
+    /* the date and time; dashes while not known */
+    static const char *const days[7] = {"SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"};
+    static const char *const months[12] = {"JAN", "FEB", "MAR", "APR", "MAY", "JUN",
+                                           "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"};
+    const bool clock = live && h->clock_known && h->weekday < 7 && h->month >= 1 && h->month <= 12;
+    if (clock) {
+        snprintf(buf, sizeof(buf), "%s %u %s", days[h->weekday], h->day, months[h->month - 1]);
+        host_centred(fb, HOST_DATE_Y, buf, DBG_LABEL, 1);
+        snprintf(buf, sizeof(buf), "%02u:%02u", h->hour, h->minute);
+    } else {
+        strcpy(buf, "--:--");
+    }
+    host_centred(fb, HOST_TIME_Y, buf, clock ? DBG_TEXT : DBG_DIM, 4);
+    /* the seconds: a dot each, every two pixels across */
+    for (int sec = 0; sec < 60; sec++) {
+        plot(fb, FX_W / 2 - 60 + sec * 2, HOST_DOTS_Y, clock && sec <= h->second ? DBG_HEAT + 15 : DBG_DIM);
+    }
+
+    if (!live) {
+        host_centred(fb, HOST_APP_Y + 4, h == NULL ? "NOT IN THIS BUILD" : "NOTHING FROM THE MAC", DBG_WARN, 1);
+        if (h != NULL) {
+            host_centred(fb, HOST_VOL_Y + 2, "OPEN PROSPECTOR HOST", DBG_LABEL, 1);
+            host_centred(fb, HOST_KEYS_Y + 2, "ON THE MAC", DBG_LABEL, 1);
+        }
+        return;
+    }
+
+    /* the app in front, capitals, twice the size if it fits */
+    int n = 0;
+    for (; h->app[n] && n < (int)sizeof(buf) - 1; n++) {
+        buf[n] = h->app[n] >= 'a' && h->app[n] <= 'z' ? h->app[n] - 32 : h->app[n];
+    }
+    buf[n] = '\0';
+    if (n == 0) {
+        strcpy(buf, "--");
+        n = 2;
+    }
+    if (10 * n - 2 <= FX_W - 8) {
+        host_centred(fb, HOST_APP_Y, buf, DBG_TEXT, 2);
+    } else {
+        host_centred(fb, HOST_APP_Y + 4, buf, DBG_TEXT, 1);
+    }
+
+    /* the volume: a bar of 20 steps, its number (or MUTED) after it */
+    put(fb, 12, HOST_VOL_Y, "VOL", DBG_LABEL);
+    const bool vol_known = h->volume != FX_HOST_UNKNOWN;
+    const int lit = vol_known ? (h->volume + 2) / 5 : 0;
+    for (int step = 0; step < 20; step++) {
+        fill(fb, 30 + step * 4, HOST_VOL_Y + 1, 3, 5,
+             step < lit ? (h->muted ? DBG_LABEL : DBG_HEAT + 15) : DBG_DIM);
+    }
+    if (h->muted) {
+        put_right(fb, FX_W - 10, HOST_VOL_Y, "MUTE", DBG_BAD);
+    } else if (vol_known) {
+        snprintf(buf, sizeof(buf), "%u", h->volume);
+        put_right(fb, FX_W - 10, HOST_VOL_Y, buf, DBG_TEXT);
+    } else {
+        put_right(fb, FX_W - 10, HOST_VOL_Y, "--", DBG_LABEL);
+    }
+
+    /* the input source; the microphone and camera, red while in use */
+    int x = put(fb, 12, HOST_KEYS_Y, "KEYS", DBG_LABEL) + 4;
+    put(fb, x, HOST_KEYS_Y, h->input[0] ? h->input : "--", h->input[0] ? DBG_TEXT : DBG_LABEL);
+    x = FX_W - 10 - (5 * 3 - 1) * 2 - 4;
+    x = host_tag(fb, x, HOST_KEYS_Y, "MIC", h->mic, DBG_BAD);
+    host_tag(fb, x, HOST_KEYS_Y, "CAM", h->camera, DBG_BAD);
+
+    /* the Mac's battery, if it has one; LINK while the app sends */
+    x = put(fb, 16, HOST_MAC_Y, "MAC", DBG_LABEL) + 4;
+    if (h->battery != FX_HOST_UNKNOWN) {
+        snprintf(buf, sizeof(buf), "%u%%%s", h->battery, h->charging ? FX_BOLT : "");
+        put(fb, x, HOST_MAC_Y, buf, battery_color(h->battery ? h->battery : 1));
+    } else {
+        put(fb, x, HOST_MAC_Y, "AC", DBG_TEXT);
+    }
+    put_right(fb, FX_W - 16, HOST_MAC_Y, "LINK", DBG_GOOD);
+}
+
+
 /* --- the list --------------------------------------------------------------- */
 
 /* How far down the status text sits: in the bottom corners, clear of their
@@ -5825,6 +5950,7 @@ static const struct {
     {"STATUS", status_start, status_frame, debug_colors, NULL, {0}, .keys = true},
     {"TYPIST", keys_start, keys_frame, debug_colors, NULL, {0}, .keys = true},
     {"BOARD", board_start, board_frame, board_colors, NULL, {.dots = true, .drop = CORNER_DROP}, .smooth = true},
+    {"HOST", host_start, host_frame, debug_colors, NULL, {0}, .keys = true},
     {"WARP", warp_start, warp_frame, NULL, &warp_text, {.dots = true, .drop = CORNER_DROP}, .saver = FX_TR_HYPERSPACE},
     {"CODE", code_start, code_frame, NULL, &code_text, {.font = FX_FONT_PIXEL, .dots = true, .drop = CORNER_DROP}, .saver = FX_TR_MELT},
     {"LIFE", life_start, life_frame, NULL, &life_text, {.dots = true, .drop = CORNER_DROP}, .saver = FX_TR_INFECT},

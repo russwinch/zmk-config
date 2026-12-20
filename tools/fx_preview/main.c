@@ -431,6 +431,27 @@ int main(int argc, char **argv) {
             debug.wpm_log[FX_HISTORY - 1] = (uint8_t)(wpm > 255 ? 255 : wpm);
         }
         in.debug = &debug;
+        /* what the Mac sends, for Host: the clock going, the volume going up
+         * then muted, apps changing, the microphone on for a while; and from
+         * 92% nothing (FX_PREVIEW_HOST=off: nothing at all) */
+        static struct fx_host host;
+        const char *host_env = getenv("FX_PREVIEW_HOST");
+        const int secs = 14 * 3600 + 7 * 60 + 41 + f / (int)fps;
+        host = (struct fx_host){
+            .live = at < 0.92f && !(host_env && !strcmp(host_env, "off")),
+            .clock_known = true,
+            .hour = (uint8_t)(secs / 3600), .minute = (uint8_t)(secs / 60 % 60), .second = (uint8_t)(secs % 60),
+            .weekday = 0, .day = 20, .month = 12,
+            .volume = (uint8_t)(at < 0.5f ? 30 + at * 100 : 80),
+            .muted = at >= 0.7f && at < 0.8f,
+            .mic = at >= 0.4f && at < 0.75f,
+            .camera = at >= 0.6f && at < 0.75f,
+            .battery = 87,
+            .charging = at >= 0.8f,
+        };
+        snprintf(host.app, sizeof(host.app), "%s", at < 0.3f ? "Ghostty" : at < 0.6f ? "Safari" : "System Settings");
+        snprintf(host.input, sizeof(host.input), "%s", "UK");
+        in.host = &host;
         fx_frame(fx, fb, &in);
         if (named) {
             fx_draw_notice(fb, fx_scheme_name(theme), place);

@@ -279,6 +279,27 @@ struct fx_debug {
     uint8_t n_log;
 };
 
+/* --- what the Mac sends (src/dongle_host_feed.c, the Dongle Link app) --------- */
+
+#define FX_HOST_APP 16 /* the app in front's name, at most this less one */
+#define FX_HOST_INPUT 8 /* the Mac's input source, short: "UK", "US", "DVORAK" */
+
+struct fx_host {
+    bool live;             /* the app has sent something in the last few seconds */
+    bool clock_known;      /* the time below is set */
+    uint8_t hour, minute, second; /* the Mac's local time, kept going between sends */
+    uint8_t weekday;       /* 0 Sunday */
+    uint8_t day, month;    /* 1-31, 1-12 */
+    uint8_t volume;        /* 0-100, FX_HOST_UNKNOWN when not known */
+    bool muted;
+    bool mic, camera;      /* in use by any app */
+    uint8_t battery;       /* the Mac's own, 0-100, FX_HOST_UNKNOWN for none (a desktop) */
+    bool charging;
+    char app[FX_HOST_APP];
+    char input[FX_HOST_INPUT];
+};
+#define FX_HOST_UNKNOWN 255
+
 struct fx_input {
     float step;                /* time since the last frame, in 30ths of a second */
     float energy;              /* 0..1: how hard you are typing */
@@ -293,6 +314,7 @@ struct fx_input {
     char combo_key[4];         /* and its key: "S", "4", "TAB", "" if it has no short name */
     const struct fx_status *status; /* for an animation that shows some of it itself */
     const struct fx_debug *debug;   /* for the Debug and Keys screens (fx_is_debug, fx_shows_keys) */
+    const struct fx_host *host;     /* for the Host screen; NULL in a build without the feed */
 };
 
 /* Where the board's key positions are: for each, its row << 8 | column, as

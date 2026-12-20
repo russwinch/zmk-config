@@ -342,6 +342,13 @@ user's own computer: a cloud session can't see USB drives.
   PERFORMANCE.md, Board's fight. Shortcuts reach it as `fx_input`'s
   `combo_mods`/`combo_key`, filled in `src/dongle_screen_fx.c`
   (`shortcut`).
+- The Host screen shows what the Prospector Host app (russwinch/zmk-prospector-host)
+  sends over the Keyboard Writer module's USB serial port: text lines, one
+  letter then fields (`src/dongle_host_feed.c` lists them; unknown ones are
+  ignored, so the app can run ahead of a build). The module only writes its
+  greeting there, so only `dongle_host_feed.c` reads; while the app holds
+  the port, Keyboard Writer gets no greeting, so the app lets go of it
+  whenever Keyboard Writer runs. Keep the protocol in step with the app's.
 - Making the screens quicker or steadier: `src/screen_fx/PERFORMANCE.md`
   (where it stands, how to measure, what helped, what didn't, what's next).
   Read it before optimising, and update it after each round.

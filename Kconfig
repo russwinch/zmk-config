@@ -265,6 +265,17 @@ config DONGLE_SCREEN_FX
 
 if DONGLE_SCREEN_FX
 
+config DONGLE_HOST_FEED
+    bool "Read what the Prospector Host app on the Mac sends, for the Host screen"
+    default y
+    depends on DT_HAS_ZEPHYR_CDC_ACM_UART_ENABLED
+    select SERIAL
+    help
+      The time, volume, the app in front and so on, sent by the Prospector
+      Host app (russwinch/zmk-prospector-host) over the USB serial port
+      the Keyboard Writer module adds (src/dongle_host_feed.c). Without it
+      the Host screen says the Mac isn't sending.
+
 config DONGLE_SCREEN_FX_MODULE_SCREEN
     bool "Keep the Prospector module's status screen among the screens"
     help

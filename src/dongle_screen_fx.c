@@ -117,6 +117,9 @@
 #if IS_ENABLED(CONFIG_ZMK_USB)
 #include "dongle_usb_count.h"
 #endif
+#ifdef CONFIG_DONGLE_HOST_FEED
+#include "dongle_host_feed.h"
+#endif
 #include "dongle_screen_fx.h"
 #include "screen_fx/fx.h"
 
@@ -1763,6 +1766,11 @@ static void frame_cb(struct k_work *work) {
         debug_shown.fps = fps;
         debug_shown.frame_ms = frame_ms;
         in.debug = &debug_shown;
+#ifdef CONFIG_DONGLE_HOST_FEED
+        static struct fx_host host;
+        dongle_host_feed_get(&host);
+        in.host = &host;
+#endif
     }
 
     fx_frame(screen - 1, frame, &in);

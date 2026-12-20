@@ -69,6 +69,7 @@ target_sources_ifdef(CONFIG_WATERFOWL_HALF_STATUS_SCREEN app PRIVATE
 # all whichever status screen layout is chosen
 target_sources_ifdef(CONFIG_DONGLE_SCREEN_FX app PRIVATE
   src/dongle_screen_fx.c src/screen_fx/fx.c src/screen_fx/status_overlay.c)
+target_sources_ifdef(CONFIG_DONGLE_HOST_FEED app PRIVATE src/dongle_host_feed.c)
 # The animations and the frame sending for speed rather than size (ZMK builds
 # -Os): the frame rate is what they are short of, not flash.
 if(CONFIG_DONGLE_SCREEN_FX)
