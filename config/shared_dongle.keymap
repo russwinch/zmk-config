@@ -29,7 +29,7 @@
     O_LT O_LH O_LB  O_RT O_RH O_RB  X_LT X_RT
 // the Aurora's outer keys as on its own keymap (splitkb_aurora_corne_layout.dtsi)
 #define KB_LAYOUT_BASE(...) SHARED(&kp ESC, &ts LCTRL TAB, &kp LSHFT, \
-                                   &kp BSLH, &kp RET, &kp RSHFT, \
+                                   &kp DEL, &kp RET, &kp RSHFT, \
                                    &kp C_MUTE, &kp C_PP, __VA_ARGS__)
 #define KB_LAYOUT(...)      SHARED(___, ___, ___, ___, ___, ___, ___, ___, __VA_ARGS__)
 
