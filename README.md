@@ -34,7 +34,7 @@ Drawn to scale from each maker's CAD files by `tools/boards.py`.
 
 | Board | Encoders (turn) | Extra keys |
 | --- | --- | --- |
-| Aurora Corne | left: volume; right: up/down (page up/down on Lower) | outer thumbs: mute (left), play/pause (right); outer columns, top to bottom: Tab, Esc (hold: Ctrl), Shift on the left, Del, ', Enter (hold: Shift) on the right |
+| Aurora Corne | left: volume; right: up/down (page up/down on Lower) | outer thumbs: mute (left), play/pause (right); outer columns, top to bottom: Esc, Tab (hold: Ctrl), Shift on the left, \\, Enter, Shift on the right |
 | Waterfowl | left roller: scroll up/down; left dial: volume; right dial: up/down (page up/down on Lower); right roller: scroll left/right | pushes: left roller Home, right roller End, left dial mute, right dial play/pause; the outer thumb keys repeat the thumb next to them. Over Bluetooth the computer has to forget and re-pair the keyboard before it scrolls |
 
 | Layer | How to get there | What's on it |

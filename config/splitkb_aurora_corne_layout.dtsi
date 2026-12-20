@@ -2,7 +2,7 @@
  * splitkb Aurora Corne: 42 keys + 2 encoders. Layout glue shared by
  * splitkb_aurora_corne.keymap and splitkb_aurora_corne_dongle.keymap.
  * Layers live in keymap.dtsi.
- * Outer columns, top to bottom: Tab, Esc/Ctrl, Shift | Del, ', Enter/Shift
+ * Outer columns, top to bottom: Esc, Tab/Ctrl, Shift | \, Enter, Shift
  * (transparent on the other layers, so they work everywhere).
  * The outer thumb keys are mute / play-pause.
  *
@@ -26,8 +26,8 @@
 #include "splitkb_aurora_corne_layout.h"
 // &ts (keymap.dtsi): balanced hold-tap, so Ctrl/Shift as soon as another key
 // is pressed and released while held
-#define KB_LAYOUT_BASE(...) CORNE(&kp TAB, &ts LCTRL ESC, &kp LSHFT, \
-                                  &kp DEL, &kp SQT, &ts RSHFT RET, \
+#define KB_LAYOUT_BASE(...) CORNE(&kp ESC, &ts LCTRL TAB, &kp LSHFT, \
+                                  &kp BSLH, &kp RET, &kp RSHFT, \
                                   &kp C_MUTE, &kp C_PP, __VA_ARGS__)
 #define KB_LAYOUT(...)      CORNE(___, ___, ___, ___, ___, ___, ___, ___, __VA_ARGS__)
 
