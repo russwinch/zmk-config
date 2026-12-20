@@ -25,6 +25,9 @@ without needing the keyboard to.
 | 3 | Typist | your typing speed, and the board as it is, its keys lighting as you type: [below](#typist) |
 | 4 | Board | the board in 3D in the theme's colours (cases, keycaps, dials), inked (each face a flat tone by how lit it is, with thin ink lines), flying through space: stars stream past, stretching into hyperspace the faster you type. Filmed like a fight scene: as you type the camera cuts from key to key, closer and quicker the faster you go, and the moment you stop it slows and pulls back. Three shortcuts (a key with Ctrl, Alt or Cmd) or more one after another power it up, like a 90s game on an old set: a flash, a ring of light swelling out from the key and the picture swaying, then the shortcut and its count. The dongle on the desk shows the board flat from above, its keys lighting as you type, and now and then the camera cuts to it. Turning a dial or roller turns it there and lights it up |
 | 5 | Host | what the Mac sends, from the [Prospector Host](https://github.com/russwinch/zmk-prospector-host) app: the date and time (the seconds filling a row of dots), the app in front, the volume (MUTE when muted), the keyboard input source, MIC and CAM lit red while an app uses them, the Mac's battery, and LINK while the app is sending. Without the app it says so |
+| 6 | Segment | the Mac's time as an LCD clock: seven-segment digits, the unlit segments faintly there, the colon blinking, the seconds small under it |
+| 7 | Flip | the Mac's time as a split-flap clock: each card falls as its digit changes |
+| 8 | Words | the Mac's time in words, to five minutes ("TWENTY FIVE MINUTES PAST TWO"), a dot for each minute over |
 
 After 15 minutes without a key, or when the lock key is let go, a
 screensaver takes over: **Warp** (stars to light speed), **Code** (an alien

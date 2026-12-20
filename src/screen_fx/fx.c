@@ -5925,6 +5925,261 @@ static void host_frame(uint8_t *fb, const struct fx_input *in) {
 }
 
 
+/* --- Clocks: the Mac's time three ways ---------------------------------------
+ *
+ * Segment (an LCD's seven-segment digits, the unlit segments faintly there),
+ * Flip (a split-flap clock, each card falling as its digit changes) and
+ * Words (the time in words, to five minutes, a dot for each minute over).
+ * All three from the time the Prospector Host app sends (Host); without it
+ * they show dashes, or nothing lit, and say so. Theme colours: the glow
+ * for what is lit.
+ */
+
+#define CLOCK_LIT (DBG_HEAT + 15)
+#define CLOCK_GHOST DBG_EDGE /* a segment not lit: only just there */
+#define CLOCK_UNLIT DBG_DIM  /* a word not lit */
+
+static const char *const clock_days[7] = {"SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"};
+static const char *const clock_months[12] = {"JAN", "FEB", "MAR", "APR", "MAY", "JUN",
+                                             "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"};
+
+static bool clock_known(const struct fx_input *in) {
+    const struct fx_host *h = in->host;
+    return h != NULL && h->live && h->clock_known && h->weekday < 7 && h->month >= 1 && h->month <= 12;
+}
+
+/* "SUN 20 DEC" in the middle at y, or why there is no time. */
+static void clock_date(uint8_t *fb, const struct fx_input *in, int y) {
+    char buf[16];
+    if (clock_known(in)) {
+        const struct fx_host *h = in->host;
+        snprintf(buf, sizeof(buf), "%s %u %s", clock_days[h->weekday], h->day, clock_months[h->month - 1]);
+        host_centred(fb, y, buf, DBG_LABEL, 1);
+    } else {
+        host_centred(fb, y, in->host == NULL ? "NOT IN THIS BUILD" : "NO TIME FROM THE MAC", DBG_WARN, 1);
+    }
+}
+
+static void clock_start(uint16_t *palette) { debug_start(palette); }
+
+/* -- Segment -- */
+
+/* abcdefg, a in bit 0: the digits, then a dash */
+static const uint8_t segment_bits[11] = {0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f, 0x40};
+
+/* A segment `t` thick (odd) from (x0, y0) to (x1, y1), along x or y, its
+ * ends pointed. */
+static void segment_bar(uint8_t *fb, int x0, int y0, int x1, int y1, int t, uint8_t color) {
+    const int half = t / 2;
+    for (int d = -half; d <= half; d++) {
+        const int in = (d < 0 ? -d : d) + 1;
+        if (y0 == y1) {
+            line(fb, x0 + in, y0 + d, x1 - in, y0 + d, color);
+        } else {
+            line(fb, x0 + d, y0 + in, x0 + d, y1 - in, color);
+        }
+    }
+}
+
+/* Digit `n` (10 a dash) w across and h high from (x, y), `t` thick; the
+ * segments not lit drawn faint. */
+static void segment_digit(uint8_t *fb, int x, int y, int w, int h, int t, int n, uint8_t lit, uint8_t ghost) {
+    const uint8_t bits = segment_bits[n < 0 || n > 10 ? 10 : n];
+    const int l = x + t / 2, r = x + w - 1 - t / 2, top = y + t / 2, mid = y + h / 2, foot = y + h - 1 - t / 2;
+    const int ends[7][4] = {
+        {l, top, r, top}, {r, top, r, mid}, {r, mid, r, foot}, {l, foot, r, foot},
+        {l, mid, l, foot}, {l, top, l, mid}, {l, mid, r, mid},
+    };
+    for (int seg = 0; seg < 7; seg++) {
+        segment_bar(fb, ends[seg][0], ends[seg][1], ends[seg][2], ends[seg][3], t, bits & 1 << seg ? lit : ghost);
+    }
+}
+
+#define SEGMENT_Y 30
+#define SEGMENT_W 24
+#define SEGMENT_H 50
+
+static void segment_frame(uint8_t *fb, const struct fx_input *in) {
+    memset(fb, DBG_BG, PIXELS);
+    const bool known = clock_known(in);
+    const struct fx_host *h = in->host;
+    clock_date(fb, in, 12);
+    static const int at[4] = {10, 38, 78, 106};
+    const int digits[4] = {known ? h->hour / 10 : 10, known ? h->hour % 10 : 10, known ? h->minute / 10 : 10,
+                           known ? h->minute % 10 : 10};
+    for (int i = 0; i < 4; i++) {
+        segment_digit(fb, at[i], SEGMENT_Y, SEGMENT_W, SEGMENT_H, 5, digits[i], known ? CLOCK_LIT : DBG_DIM, CLOCK_GHOST);
+    }
+    /* the colon, lit on even seconds */
+    const uint8_t colon = known && h->second % 2 == 0 ? CLOCK_LIT : CLOCK_GHOST;
+    fill(fb, 68, SEGMENT_Y + 13, 4, 4, colon);
+    fill(fb, 68, SEGMENT_Y + 33, 4, 4, colon);
+    /* the seconds, small, under the minutes */
+    segment_digit(fb, 98, 90, 12, 20, 3, known ? h->second / 10 : 10, known ? DBG_TEXT : DBG_DIM, CLOCK_GHOST);
+    segment_digit(fb, 114, 90, 12, 20, 3, known ? h->second % 10 : 10, known ? DBG_TEXT : DBG_DIM, CLOCK_GHOST);
+}
+
+/* -- Flip -- */
+
+#define FLIP_Y 32
+#define FLIP_W 28
+#define FLIP_H 50
+#define FLIP_STEPS 9.0f /* 30ths of a second a card takes to fall */
+
+static char flip_shown[4], flip_from[4];
+static float flip_t[4]; /* 0..1 through a card's fall; 1 at rest */
+
+static void flip_start(uint16_t *palette) {
+    debug_start(palette);
+    memset(flip_shown, 0, sizeof(flip_shown));
+    for (int i = 0; i < 4; i++) {
+        flip_t[i] = 1;
+    }
+}
+
+/* Row `src` (0..FLIP_H-1) of the card showing `c`, drawn at screen row y. */
+static void flip_row(uint8_t *fb, int x, int y, int src, char c, uint8_t card) {
+    if (y < 0 || y >= FX_H) {
+        return;
+    }
+    line(fb, x, y, x + FLIP_W - 1, y, src == FLIP_H / 2 ? DBG_BG : card);
+    /* the letter 4 across and 6 down to a dot, in from the card's edges */
+    const int gy = src - 4, row = gy / 6;
+    const uint8_t *rows = fx_glyph_rows(c);
+    if (rows == NULL || gy < 0 || row >= 7 || src == FLIP_H / 2) {
+        return;
+    }
+    for (int col = 0; col < 5; col++) {
+        if (rows[row] & (0x10 >> col)) {
+            line(fb, x + 4 + col * 4, y, x + 4 + col * 4 + 3, y, DBG_TEXT);
+        }
+    }
+}
+
+/* Card rows src0..src1 squeezed or stretched into screen rows y0..y1. */
+static void flip_part(uint8_t *fb, int x, int y0, int y1, int src0, int src1, char c, uint8_t card) {
+    const int n = y1 - y0;
+    for (int y = y0; y < y1; y++) {
+        flip_row(fb, x, y, src0 + (y - y0) * (src1 - src0) / (n > 0 ? n : 1), c, card);
+    }
+}
+
+static void flip_frame(uint8_t *fb, const struct fx_input *in) {
+    memset(fb, DBG_BG, PIXELS);
+    const bool known = clock_known(in);
+    const struct fx_host *h = in->host;
+    clock_date(fb, in, 12);
+    char want[5];
+    if (known) {
+        snprintf(want, sizeof(want), "%02u%02u", h->hour, h->minute);
+    } else {
+        memcpy(want, "----", 5);
+    }
+    static const int at[4] = {6, 37, 75, 106};
+    const int mid = FLIP_H / 2;
+    for (int i = 0; i < 4; i++) {
+        if (flip_shown[i] == 0) {
+            flip_shown[i] = want[i]; /* the first frame: no fall */
+        } else if (want[i] != flip_shown[i] && flip_t[i] >= 1) {
+            flip_from[i] = flip_shown[i];
+            flip_shown[i] = want[i];
+            flip_t[i] = 0;
+        }
+        const int x = at[i], y = FLIP_Y;
+        const char now = flip_shown[i];
+        if (flip_t[i] >= 1) {
+            flip_part(fb, x, y, y + FLIP_H, 0, FLIP_H, now, DBG_BODY);
+            continue;
+        }
+        const char was = flip_from[i];
+        const float t = flip_t[i];
+        /* behind: the new card's top, the old one's bottom */
+        flip_part(fb, x, y, y + mid, 0, mid, now, DBG_BODY);
+        flip_part(fb, x, y + mid, y + FLIP_H, mid, FLIP_H, was, DBG_BODY);
+        /* the flap: the old top falling to flat, then the new bottom falling open */
+        if (t < 0.5f) {
+            const int top = y + (int)(mid * 2 * t);
+            flip_part(fb, x, top, y + mid, 0, mid, was, DBG_EDGE);
+        } else {
+            const int foot = y + mid + (int)(mid * (2 * t - 1));
+            flip_part(fb, x, y + mid, foot, mid, FLIP_H, now, DBG_EDGE);
+        }
+        flip_t[i] += in->step / FLIP_STEPS;
+    }
+    const uint8_t colon = known && h->second % 2 == 0 ? CLOCK_LIT : CLOCK_GHOST;
+    fill(fb, 68, FLIP_Y + 15, 4, 4, colon);
+    fill(fb, 68, FLIP_Y + 31, 4, 4, colon);
+    if (known) {
+        char secs[8];
+        snprintf(secs, sizeof(secs), "%02u", h->second);
+        put_big(fb, FX_W / 2 - 9, 92, secs, DBG_LABEL, 2);
+    }
+}
+
+/* -- Words -- */
+
+enum {
+    W_IT, W_IS, W_HALF, W_TEN_M, W_QUARTER, W_TWENTY, W_FIVE_M, W_MINUTES, W_TO, W_PAST,
+    W_ONE, W_TWO, W_THREE, W_FOUR, W_FIVE, W_SIX, W_SEVEN, W_EIGHT, W_NINE, W_TEN, W_ELEVEN, W_TWELVE, W_OCLOCK,
+};
+static const struct {
+    uint8_t line;
+    const char *text;
+} clock_words[] = {
+    {0, "IT"}, {0, "IS"}, {1, "HALF"}, {1, "TEN"}, {1, "QUARTER"}, {2, "TWENTY"}, {2, "FIVE"}, {3, "MINUTES"},
+    {3, "TO"}, {3, "PAST"}, {4, "ONE"}, {4, "TWO"}, {4, "THREE"}, {4, "FOUR"}, {5, "FIVE"}, {5, "SIX"},
+    {5, "SEVEN"}, {5, "EIGHT"}, {6, "NINE"}, {6, "TEN"}, {6, "ELEVEN"}, {7, "TWELVE"}, {7, "O'CLOCK"},
+};
+#define WORDS_LINES 8
+#define WORDS_TOP 18
+#define WORDS_GAP 11
+
+static void words_frame(uint8_t *fb, const struct fx_input *in) {
+    memset(fb, DBG_BG, PIXELS);
+    const bool known = clock_known(in);
+    const struct fx_host *h = in->host;
+    uint32_t lit = 0;
+    if (known) {
+        const int five = h->minute / 5;
+        lit = 1u << W_IT | 1u << W_IS;
+        static const uint32_t past[12] = {
+            1u << W_OCLOCK,
+            1u << W_FIVE_M | 1u << W_MINUTES,
+            1u << W_TEN_M | 1u << W_MINUTES,
+            1u << W_QUARTER,
+            1u << W_TWENTY | 1u << W_MINUTES,
+            1u << W_TWENTY | 1u << W_FIVE_M | 1u << W_MINUTES,
+            1u << W_HALF,
+        };
+        lit |= five <= 6 ? past[five] | (five ? 1u << W_PAST : 0) : past[12 - five] | 1u << W_TO;
+        const int hour = ((h->hour + (five > 6 ? 1 : 0)) + 11) % 12; /* 0 is one o'clock */
+        lit |= 1u << (W_ONE + hour);
+    }
+    /* each line in the middle, its words a space apart */
+    for (int l = 0; l < WORDS_LINES; l++) {
+        int wide = -5;
+        for (unsigned w = 0; w < sizeof(clock_words) / sizeof(clock_words[0]); w++) {
+            wide += clock_words[w].line == l ? 5 * (int)strlen(clock_words[w].text) + 5 : 0;
+        }
+        int x = (FX_W - wide) / 2;
+        for (unsigned w = 0; w < sizeof(clock_words) / sizeof(clock_words[0]); w++) {
+            if (clock_words[w].line == l) {
+                x = put(fb, x, WORDS_TOP + l * WORDS_GAP, clock_words[w].text,
+                        lit & 1u << w ? CLOCK_LIT : CLOCK_UNLIT) + 5;
+            }
+        }
+    }
+    /* a dot for each minute past the five */
+    for (int m = 0; m < 4; m++) {
+        fill(fb, FX_W / 2 - 15 + m * 8, WORDS_TOP + WORDS_LINES * WORDS_GAP + 2, 3, 3,
+             known && m < h->minute % 5 ? CLOCK_LIT : CLOCK_UNLIT);
+    }
+    if (!known) {
+        clock_date(fb, in, 6);
+    }
+}
+
+
 /* --- the list --------------------------------------------------------------- */
 
 /* How far down the status text sits: in the bottom corners, clear of their
@@ -5951,6 +6206,9 @@ static const struct {
     {"TYPIST", keys_start, keys_frame, debug_colors, NULL, {0}, .keys = true},
     {"BOARD", board_start, board_frame, board_colors, NULL, {.dots = true, .drop = CORNER_DROP}, .smooth = true},
     {"HOST", host_start, host_frame, debug_colors, NULL, {0}, .keys = true},
+    {"SEGMENT", clock_start, segment_frame, debug_colors, NULL, {0}, .keys = true},
+    {"FLIP", flip_start, flip_frame, debug_colors, NULL, {0}, .keys = true},
+    {"WORDS", clock_start, words_frame, debug_colors, NULL, {0}, .keys = true},
     {"WARP", warp_start, warp_frame, NULL, &warp_text, {.dots = true, .drop = CORNER_DROP}, .saver = FX_TR_HYPERSPACE},
     {"CODE", code_start, code_frame, NULL, &code_text, {.font = FX_FONT_PIXEL, .dots = true, .drop = CORNER_DROP}, .saver = FX_TR_MELT},
     {"LIFE", life_start, life_frame, NULL, &life_text, {.dots = true, .drop = CORNER_DROP}, .saver = FX_TR_INFECT},
